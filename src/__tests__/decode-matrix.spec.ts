@@ -74,7 +74,11 @@ describe(`decodeMatrix`, () => {
     expect(Math.min(...versions)).toBe(1);
     expect(Math.max(...versions)).toBeGreaterThan(27);
     expect(masks.size).toBeGreaterThan(1);
-  });
+    // A hundred encode-and-decode round trips up to version 33. This checks
+    // correctness, not speed, so it gets room: on a four-core CI runner
+    // sharing its cores with the other spec files it ran past the default
+    // five seconds and failed a release as a timeout.
+  }, 30_000);
 
   it(`reads all three supported segment modes`, () => {
     // WHY: numeric packs 3 digits per 10 bits, alphanumeric 2 chars per 11,
