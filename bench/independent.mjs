@@ -14,6 +14,7 @@
  *   node bench/independent.mjs --label new --sets jsqr,dynamsoft
  *   node bench/independent.mjs --label new --workers 1           one image at a time, for budgets on a busy machine
  *   node bench/independent.mjs --label smoke --limit 5           a few images of each set, to check the plumbing
+ *   node bench/independent.mjs --label tune --sets qr-deb-trl --group "both=tune sharp"   one group alone
  */
 
 import { createHash } from "node:crypto";
@@ -301,6 +302,7 @@ if (isMainThread) {
   const dist = resolve(option(`dist`, join(ROOT, `dist`)));
   const budget = Number(option(`budget`, `0`));
   const limit = Number(option(`limit`, `0`));
+  const group = option(`group`)?.split(`=`);
   const workers = Number(
     option(`workers`, String(Math.min(availableParallelism(), 16)))
   );
@@ -315,6 +317,10 @@ if (isMainThread) {
       continue;
     }
     let entries = await SETS[set](root);
+    if (group !== undefined) {
+      const [name, value] = group;
+      entries = entries.filter(({ groups }) => groups[name] === value);
+    }
     if (limit > 0) {
       const step = Math.max(1, Math.floor(entries.length / limit));
       entries = entries.filter((_, index) => index % step === 0);

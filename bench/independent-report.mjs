@@ -3,7 +3,9 @@
  *
  * Every table counts correct / wrong text / not decoded. A reading is correct when it matches any symbol the source records for that image, in a format the decoder was asked for, and wrong otherwise. Where the image holds no symbol of the decoder's formats, a reading that matches nothing is a false positive instead.
  *
- * Usage: node bench/independent-report.mjs [set ...] [--wrong-only]
+ * Usage: node bench/independent-report.mjs [set ...] [--wrong-only] [--label new]
+ *
+ * `--label` names the runs of the build to set against 0.1.0, whose own are labelled `old`.
  */
 
 import { existsSync } from "node:fs";
@@ -13,11 +15,13 @@ import { join } from "node:path";
 import { expandUpcE } from "../src/linear/patterns.ts";
 
 const RESULTS = join(import.meta.dirname, `..`, `results`, `independent`);
+const labelAt = process.argv.indexOf(`--label`);
+const LABEL = labelAt === -1 ? `new` : process.argv[labelAt + 1];
 const RUNS = [
   [`old`, 0],
-  [`new`, 0],
-  [`new`, 1000],
-  [`new`, 120]
+  [LABEL, 0],
+  [LABEL, 1000],
+  [LABEL, 120]
 ];
 const SETS = [
   `jsqr`,
@@ -415,7 +419,9 @@ const wrongList = (set, runs) => {
 
 const args = process.argv.slice(2);
 const wrongOnly = args.includes(`--wrong-only`);
-const named = args.filter((arg) => !arg.startsWith(`--`));
+const named = args.filter(
+  (arg, i) => !arg.startsWith(`--`) && args[i - 1] !== `--label`
+);
 
 for (const set of named.length > 0 ? named : SETS) {
   const runs = await load(set);
