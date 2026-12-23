@@ -34,6 +34,19 @@ It exists because every JavaScript alternative is unmaintained: jsQR's last code
 
 On the 718 photographs of the [BoofCV benchmark][boofcv] it reads 695, or 96.8%, where version 0.1 read 558. The reader was developed against those photographs, so read that figure as an upper bound. It is not set beside other decoders' published figures here, because those were measured in other ways and are not comparable.
 
+The photographs in the next table were never used to develop the reader, and neither version returned wrong text on them: the two readings that differ from the jsQR labels are faults in the labels. The figures are correct reads with no time budget.
+
+| set                                 | images | 0.1 | now |
+| ----------------------------------- | ------ | --- | --- |
+| jsQR test images                    | 203    | 195 | 201 |
+| OpenCV test images                  | 55     | 35  | 54  |
+| Curved surfaces                     | 92     | 41  | 88  |
+| CSQR-D folded prints                | 20     | 0   | 6   |
+| QR_DEB_TRL held-out, sharp          | 747    | 747 | 747 |
+| QR_DEB_TRL held-out, motion-blurred | 501    | 126 | 187 |
+
+[`plan/independent-datasets.md`](plan/independent-datasets.md) has the sources, rules and full results, and `yarn corpus:independent-qr` and `yarn corpus:qr-deb-trl` fetch the sets.
+
 ### What it reads
 
 QR versions 1 to 40 at every error-correction level, in every ISO/IEC 18004 mode: numeric, alphanumeric, byte, Kanji, ECI, FNC1 (GS1 and AIM) and Structured Append, plus the Hanzi mode of GB/T 18284. Micro QR, rMQR and Model 1 are not read.
