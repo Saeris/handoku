@@ -32,6 +32,28 @@ const blank = (width: number): GrayImage => ({
   height: width
 });
 
+/** Three finder patterns and no data: a symbol in view that cannot be read. */
+const unreadable = ({ inverted = false } = {}): GrayImage => {
+  const width = 200;
+  const [paper, ink] = inverted ? [0, 255] : [255, 0];
+  const data = new Uint8ClampedArray(width * width).fill(paper);
+  for (const [cx, cy] of [
+    [40, 40],
+    [160, 40],
+    [40, 160]
+  ]) {
+    for (let y = -21; y < 21; y++) {
+      for (let x = -21; x < 21; x++) {
+        const ring = Math.max(Math.abs(x + 0.5), Math.abs(y + 0.5)) / 6;
+        if (ring < 1.5 || (ring > 2.5 && ring < 3.5)) {
+          data[(cy + y) * width + cx + x] = ink;
+        }
+      }
+    }
+  }
+  return { data, width, height: width };
+};
+
 /**
  * The progressive scanner exists because the retry ladder costs more than one
  * frame can afford: measured on the benchmark corpus, the decoder reads 61.6%
@@ -50,16 +72,58 @@ describe(`progressive scanner`, () => {
     expect(scanner.scan(render(url))?.value).toBe(url);
   });
 
-  it(`raises its budget when a frame does not decode`, () => {
-    // WHY: this is the mechanism. A frame that fails should buy the next one
-    // more time, so a symbol needing more of the ladder than one frame can
-    // afford still gets there within a second at 30fps.
+  it(`raises its budget while a symbol is in view and will not read`, () => {
+    // WHY: this is the mechanism. A frame that shows a symbol but fails should buy the next one more time, so a symbol needing more of the ladder than one frame can afford still gets there within a second at 30fps.
     const scanner = createProgressiveScanner({ initialBudgetMs: 10 });
-    const initial = scanner.budgetMs;
+
+    scanner.scan(unreadable());
+
+    expect(scanner.budgetMs).toBeGreaterThan(10);
+  });
+
+  it(`counts an inverted symbol as in view, since it decodes both polarities`, () => {
+    // WHY: a light-on-dark screen is a supported case. Judging evidence in one polarity would leave those symbols at the cheap budget forever.
+    const scanner = createProgressiveScanner({ initialBudgetMs: 10 });
+
+    scanner.scan(unreadable({ inverted: true }));
+
+    expect(scanner.budgetMs).toBeGreaterThan(10);
+  });
+
+  it(`keeps an empty viewfinder at the cheap budget`, () => {
+    // WHY: a camera pointed at a wall delivers this thirty times a second. Ramping on it parks the preview at the ceiling, with every later frame costing ten times what it should.
+    const scanner = createProgressiveScanner({ initialBudgetMs: 10 });
+
+    for (let frame = 0; frame < 10; frame++) scanner.scan(blank(200));
+
+    expect(scanner.budgetMs).toBe(10);
+  });
+
+  it(`drops back to the cheap budget when the symbol leaves the frame`, () => {
+    // WHY: effort earned by a symbol belongs to that symbol. Keeping it once the camera has moved away is the same stall by another route.
+    const scanner = createProgressiveScanner({ initialBudgetMs: 10 });
+    scanner.scan(unreadable());
+    scanner.scan(unreadable());
 
     scanner.scan(blank(200));
-    expect(scanner.budgetMs).toBeGreaterThan(initial);
+
+    expect(scanner.budgetMs).toBe(10);
   });
+
+  it.each([
+    { initialBudgetMs: 0 },
+    { initialBudgetMs: 0.4 },
+    { initialBudgetMs: Number.NaN },
+    { maxBudgetMs: 10 },
+    { growth: 0.5 },
+    { growth: Number.NaN }
+  ])(
+    `rejects %o, which would mean an unlimited, shrinking or meaningless budget`,
+    (options) => {
+      // WHY: the decoder reads 0 as "no limit", so a budget that rounds to 0 turns the cheapest setting into the most expensive one.
+      expect(() => createProgressiveScanner(options)).toThrow(/^handoku:/u);
+    }
+  );
 
   it(`stops raising the budget at its ceiling`, () => {
     // WHY: unbounded growth would eventually stall the preview for seconds on
@@ -70,8 +134,8 @@ describe(`progressive scanner`, () => {
       maxBudgetMs: 50
     });
 
-    for (let frame = 0; frame < 20; frame++) scanner.scan(blank(200));
-    expect(scanner.budgetMs).toBeLessThanOrEqual(50);
+    for (let frame = 0; frame < 20; frame++) scanner.scan(unreadable());
+    expect(scanner.budgetMs).toBe(50);
   });
 
   it(`returns to the cheap budget after a successful read`, () => {
@@ -81,8 +145,8 @@ describe(`progressive scanner`, () => {
     const scanner = createProgressiveScanner({ initialBudgetMs: 10 });
     const url = `https://example.com/link?user_code=TFKS`;
 
-    scanner.scan(blank(200));
-    scanner.scan(blank(200));
+    scanner.scan(unreadable());
+    scanner.scan(unreadable());
     expect(scanner.budgetMs).toBeGreaterThan(10);
 
     expect(scanner.scan(render(url))?.value).toBe(url);
@@ -95,8 +159,8 @@ describe(`progressive scanner`, () => {
     // earned by one symbol would carry over to an unrelated scene.
     const scanner = createProgressiveScanner({ initialBudgetMs: 10 });
 
-    scanner.scan(blank(200));
-    scanner.scan(blank(200));
+    scanner.scan(unreadable());
+    scanner.scan(unreadable());
     expect(scanner.budgetMs).toBeGreaterThan(10);
 
     scanner.reset();

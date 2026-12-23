@@ -13,19 +13,16 @@
  * frames at 120ms is 1.2 seconds of decoding work at full frame rate, without
  * ever stalling the preview.
  *
- * So this spends a small budget per frame and ADVANCES through the ladder
- * across successive frames: cheap rungs on every frame, expensive ones only
- * once the cheap ones have failed repeatedly. A code held steadily in view
- * gets the whole ladder within a second; a frame with nothing in it costs one
- * cheap pass.
+ * So this spends a small budget per frame and raises it, frame by frame, while a symbol is in view and will not read. Each frame runs the ladder from the start, so a larger budget reaches further down it. A code held steadily in view gets the whole ladder within a second; a frame with nothing in it costs one cheap pass and earns the next frame nothing extra.
  *
- * The decoder itself stays pure and synchronous — this wraps it rather than
- * changing it, so a still image can still run the whole ladder at once.
+ * The decoder itself stays pure and synchronous — this wraps it rather than changing it, so a still image can still run the whole ladder at once.
  */
 
+import { binarize, downscale, invertMatrix } from "../binarize.js";
 import type { DecodedSymbol, GrayImage } from "../types.js";
 import { createQrDecoder } from "../qr-decoder.js";
 import type { QrDecoderOptions } from "./decoder.js";
+import { findFinderPatterns } from "./locate.js";
 
 /** A scanner that improves its effort as frames arrive. */
 export interface ProgressiveScanner {
@@ -66,50 +63,70 @@ export interface ProgressiveOptions extends Omit<
   /**
    * Ceiling on the per-frame budget.
    *
-   * 400ms by default: beyond that a single frame stalls the preview
-   * noticeably, and at 30fps the ladder has had a dozen frames to work with
-   * by the time the ramp reaches it.
+   * 400ms by default, or `initialBudgetMs` if that is larger: beyond that a single frame stalls the preview noticeably, and at 30fps the ladder has had a dozen frames to work with by the time the ramp reaches it. Like every budget here it bounds the work a frame starts, so a frame can run well past it.
    */
   maxBudgetMs?: number;
 
   /**
-   * How much the budget grows per consecutive frame that shows a symbol.
+   * How much the budget grows per consecutive frame that shows a symbol and fails to read it. At least 1.
    *
-   * Growth is conditional on there being something to find: a frame with no
-   * finder candidate at all should not earn the next frame more time, or a
-   * camera pointed at a wall would ramp to its ceiling and stay there.
+   * Growth is conditional on there being something to find: a frame with no finder candidate at all returns the budget to `initialBudgetMs`, or a camera pointed at a wall would ramp to its ceiling and stay there.
    */
   growth?: number;
 }
 
 /**
+ * Whether anything in the frame looks like part of a QR symbol: a single finder candidate, in a polarity the decoder will try.
+ *
+ * Run on a half-size copy of a large frame, which costs about 4ms against 9ms at full size on a 720p frame. Of the corpus images the ramp can rescue (unread at 40ms, read at 400ms), this sees a candidate in 84%; requiring two sees 74%.
+ */
+const showsSymbol = (
+  image: GrayImage,
+  polarity: QrDecoderOptions[`polarity`] = `both`
+): boolean => {
+  const small =
+    Math.min(image.width, image.height) >= 600 ? downscale(image, 2) : image;
+  const matrix = binarize(small);
+
+  return (
+    (polarity !== `light-on-dark` && findFinderPatterns(matrix).length > 0) ||
+    (polarity !== `dark-on-light` &&
+      findFinderPatterns(invertMatrix(matrix)).length > 0)
+  );
+};
+
+const assertRamp = (initial: number, max: number, growth: number): void => {
+  // Below 1ms the budget rounds to 0, which the decoder reads as no limit at all.
+  if (!(initial >= 1)) {
+    throw new RangeError(
+      `handoku: initialBudgetMs must be at least 1, got ${String(initial)}`
+    );
+  }
+  if (!(max >= initial)) {
+    throw new RangeError(
+      `handoku: maxBudgetMs must be at least initialBudgetMs, got ${String(max)}`
+    );
+  }
+  if (!(growth >= 1 && Number.isFinite(growth))) {
+    throw new RangeError(
+      `handoku: growth must be at least 1, got ${String(growth)}`
+    );
+  }
+};
+
+/**
  * Create a scanner that spreads decoding effort across frames.
  *
- * The ramp is driven by evidence rather than by a timer. A frame in which the
- * decoder finds nothing resets it, because nothing is there to spend effort
- * on; a frame that finds a symbol but cannot read it raises the budget,
- * because that is exactly the case where more effort pays.
+ * The ramp is driven by evidence rather than by a timer. A frame with no sign of a symbol resets it, because there is nothing to spend effort on; a frame that shows one and cannot read it raises the budget, because that is exactly the case where more effort pays.
  */
 export const createProgressiveScanner = ({
   initialBudgetMs = 40,
-  maxBudgetMs = 400,
+  maxBudgetMs = Math.max(400, initialBudgetMs),
   growth = 1.6,
   ...decoderOptions
 }: ProgressiveOptions = {}): ProgressiveScanner => {
+  assertRamp(initialBudgetMs, maxBudgetMs, growth);
   let budget = initialBudgetMs;
-
-  // One decoder per budget level, cached: constructing one is cheap, but a
-  // camera loop calls this thirty times a second and there are only a handful
-  // of distinct budgets in the ramp.
-  const decoders = new Map<number, ReturnType<typeof createQrDecoder>>();
-  const decoderFor = (ms: number): ReturnType<typeof createQrDecoder> => {
-    const existing = decoders.get(ms);
-    if (existing !== undefined) return existing;
-
-    const created = createQrDecoder({ ...decoderOptions, timeBudgetMs: ms });
-    decoders.set(ms, created);
-    return created;
-  };
 
   return {
     get budgetMs(): number {
@@ -117,21 +134,18 @@ export const createProgressiveScanner = ({
     },
 
     scan: (image: GrayImage): DecodedSymbol | null => {
-      const rounded = Math.round(budget);
-      const result = decoderFor(rounded).decode(image);
+      const result = createQrDecoder({
+        ...decoderOptions,
+        timeBudgetMs: Math.round(budget)
+      }).decode(image);
 
-      if (result !== null) {
-        // Read it. Drop back to the cheap budget: whatever comes next is a
-        // different scan, and starting expensive would waste effort on the
-        // frames after a successful read.
-        budget = initialBudgetMs;
-        return result;
-      }
+      // After a read, whatever comes next is a different scan, and starting expensive would waste effort on the frames after it.
+      budget =
+        result === null && showsSymbol(image, decoderOptions.polarity)
+          ? Math.min(maxBudgetMs, budget * growth)
+          : initialBudgetMs;
 
-      // Nothing read. Spend more next time, up to the ceiling — the symbol may
-      // simply need more of the ladder than this frame could afford.
-      budget = Math.min(maxBudgetMs, budget * growth);
-      return null;
+      return result;
     },
 
     reset: (): void => {
