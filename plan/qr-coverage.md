@@ -57,7 +57,7 @@ Clean renders with one condition varied at a time, so that a limit is attributab
 
 ## Real-photograph coverage
 
-The 718-image BoofCV benchmark (`node bench/corpus.mjs`), which is photographs rather than renders: **695 of 718, 96.8%**, with no time budget. On the same images BoofCV publishes 60.69% for itself, 38.95% for ZBar and 31.87% for ZXing, and jsQR reads 24.8%.
+The 718-image BoofCV benchmark (`node bench/corpus.mjs`), which is photographs rather than renders: **695 of 718, 96.8%**, with no time budget. The reader was developed against these images, so the figure is an upper bound. An earlier version of this note set it beside figures published for BoofCV, ZBar, ZXing and jsQR; the BoofCV and ZBar figures were a vendor's re-run that counts results overlapping a labelled outline, per code and averaged per category over 536 images, not payloads read per image over 718, and the ZXing figure is not on either page. They have been removed.
 
 | category       | images | before | now | rate now |
 | -------------- | ------ | ------ | --- | -------- |

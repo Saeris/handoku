@@ -32,15 +32,7 @@ ESM only, Node 22 or later, and no dependencies.
 
 It exists because every JavaScript alternative is unmaintained: jsQR's last code commit was August 2021, qr-scanner's November 2022, and `BarcodeDetector` is still a WICG incubation that Safari has never shipped.
 
-Measured against the 718-image [BoofCV benchmark][boofcv] — photographs, not renders:
-
-| Decoder     | Recognition |
-| ----------- | ----------- |
-| **handoku** | **96.8%**   |
-| BoofCV      | 60.69%      |
-| ZBar        | 38.95%      |
-| ZXing       | 31.87%      |
-| jsQR        | 24.8%       |
+On the 718 photographs of the [BoofCV benchmark][boofcv] it reads 695, or 96.8%, where version 0.1 read 558. The reader was developed against those photographs, so read that figure as an upper bound. It is not set beside other decoders' published figures here, because those were measured in other ways and are not comparable.
 
 ### What it reads
 
