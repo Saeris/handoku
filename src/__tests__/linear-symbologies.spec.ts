@@ -1,4 +1,11 @@
-import { encodeCode128, encodeGS1128, encodeITF, encodeITF14 } from "etiket";
+import {
+  encodeCode128,
+  encodeCode39,
+  encodeCode39Extended,
+  encodeGS1128,
+  encodeITF,
+  encodeITF14
+} from "etiket";
 import { describe, expect, it } from "vite-plus/test";
 import {
   createLinearDecoder,
@@ -185,10 +192,54 @@ describe(`interleaved 2 of 5`, () => {
   });
 });
 
+describe(`code 39`, () => {
+  const formats = [`code_39`] as const;
+
+  it(`reads every character of its alphabet, without the asterisks that frame it`, () => {
+    for (const text of [
+      `0123456789`,
+      `ABCDEFGHIJKLM`,
+      `NOPQRSTUVWXYZ`,
+      `A-B. C$/+%`
+    ]) {
+      const symbol = read(encodeCode39(text), { formats });
+      expect(symbol?.value).toBe(text);
+      expect(symbol?.format).toBe(`code_39`);
+      expect(symbol?.symbologyIdentifier).toBe(`]A0`);
+    }
+  });
+
+  it(`verifies and removes the check character when told there is one, and refuses a code without`, () => {
+    // WHY: turned on for codes that have none, it must not eat their last character.
+    const options = { formats, code39: { checkCharacter: true } };
+    const symbol = read(encodeCode39(`CODE39`, { checkDigit: true }), options);
+    expect(symbol?.value).toBe(`CODE39`);
+    expect(symbol?.symbologyIdentifier).toBe(`]A3`);
+    expect(read(encodeCode39(`CODE39`), options)).toBeNull();
+  });
+
+  it(`spells out full ASCII only when asked, because "+A" is also just a plus and an A`, () => {
+    const widths = encodeCode39Extended(`aB$1!`);
+    const plain = read(widths, { formats });
+    const ascii = read(widths, { formats, code39: { fullAscii: true } });
+    expect(plain?.value).toBe(`+AB/D1/A`);
+    expect(ascii?.value).toBe(`aB$1!`);
+    expect(ascii?.symbologyIdentifier).toBe(`]A4`);
+  });
+
+  it(`leaves a value as printed when it turns out not to be full ASCII`, () => {
+    expect(
+      read(encodeCode39(`5% OFF`), { formats, code39: { fullAscii: true } })
+        ?.value
+    ).toBe(`5% OFF`);
+  });
+});
+
 describe(`asking for formats`, () => {
   const samples = {
     code_128: encodeCode128(`HELLO-128`),
-    itf: encodeITF(`00012345678905`)
+    itf: encodeITF(`00012345678905`),
+    code_39: encodeCode39(`HELLO39`)
   } as const;
   const names = Object.keys(samples) as (keyof typeof samples)[];
 

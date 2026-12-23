@@ -11,6 +11,8 @@ export type { LinearDecoderOptions } from "./decoder.js";
 export { composeLinearDecoder } from "./compose.js";
 export type { ComposeOptions, SweepOptions } from "./compose.js";
 export { code128 } from "./symbologies/code-128.js";
+export { code39 } from "./symbologies/code-39.js";
+export type { Code39Options } from "./symbologies/code-39.js";
 export { eanUpc } from "./symbologies/ean-upc.js";
 export type { EanUpcFormat, EanUpcOptions } from "./symbologies/ean-upc.js";
 export { itf } from "./symbologies/itf.js";
