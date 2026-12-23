@@ -6,7 +6,7 @@ import {
   encodeGS1DataBarOmni,
   encodeITF
 } from "etiket";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { composeLinearDecoder } from "../linear/compose.js";
 import { createLinearDecoder } from "../linear/decoder.js";
 import {
@@ -18,6 +18,7 @@ import {
 } from "../linear/patterns.js";
 import { code128 } from "../linear/symbologies/code-128.js";
 import { eanUpc } from "../linear/symbologies/ean-upc.js";
+import type { Symbology } from "../linear/symbology.js";
 import type { BarcodeFormat, GrayImage } from "../types.js";
 import {
   noise,
@@ -87,13 +88,29 @@ describe(`the time budget`, () => {
     expect(fastest(() => decoder.decode(frame))).toBeLessThan(30);
   });
 
-  it(`holds with every symbology asked for, because each one adds work to a row`, () => {
-    const frame = noise(1280, 720, 7);
-    const decoder = createLinearDecoder({
-      timeBudgetMs: 20,
-      formats: SAMPLES.map(([format]) => format)
+  it(`is looked at before every row, because each symbology asked for adds work to one`, () => {
+    // WHY: a clock that only reading moves. On a real one this passed with the check taken out, because preparing the first pass had already used up the budget.
+    let now = 0;
+    const clock = vi.spyOn(performance, `now`).mockImplementation(() => now);
+    const slow = (symbology: Symbology): Symbology => ({
+      ...symbology,
+      read: (row) => {
+        now++;
+        return symbology.read(row);
+      }
     });
-    expect(fastest(() => decoder.decode(frame))).toBeLessThan(30);
+    try {
+      const decoder = composeLinearDecoder({
+        timeBudgetMs: 20,
+        symbologies: [slow(eanUpc()), slow(code128())]
+      });
+      expect(decoder.decode(noise(640, 480, 7))).toBeNull();
+      // Two symbologies in two directions, so a row takes four, and the budget can be passed by no more than one row.
+      expect(now).toBeGreaterThan(20);
+      expect(now).toBeLessThanOrEqual(24);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it(`refuses a budget that is not one, rather than treating it as no limit`, () => {
@@ -123,6 +140,32 @@ describe(`composing a decoder`, () => {
       decoder.decode({ data: new Uint8ClampedArray(10), width: 4, height: 4 })
     ).toThrow(/handoku:/);
   });
+});
+
+/** A picture forty rows tall in which `height` of them cross the bars. */
+const glimpsed = (widths: readonly number[], height: number): GrayImage => {
+  const symbol = renderWidths(widths, { height });
+  return place(symbol, 0, 5, symbol.width, 40);
+};
+
+describe(`agreement`, () => {
+  it.each(SAMPLES)(
+    `asks more rows of the formats with less to vouch for them: %s`,
+    (format, widths) => {
+      // WHY: a check digit passes one wrong reading in ten, and eight digits, or no check at all, leave less for the rest of the symbol to object to.
+      const weak = [`ean_8`, `upc_e`, `itf`, `code_39`, `codabar`];
+      const decoder = createLinearDecoder({
+        timeBudgetMs: 0,
+        agreement: 10,
+        formats: [format]
+      });
+      expect(decoder.decode(glimpsed(widths, 24))?.format).toBe(format);
+      // Enough for ten and not for twenty, even in the pass that averages rows and so smears these over six more.
+      expect(decoder.decode(glimpsed(widths, 12))?.format).toBe(
+        weak.includes(format) ? undefined : format
+      );
+    }
+  );
 });
 
 describe(`where a symbol is`, () => {
@@ -190,18 +233,16 @@ describe(`a product code inside another`, () => {
     expect(inner.decode(renderWidths(spoilt))).toBeNull();
   });
 
-  it(`still reads when the frame crops its quiet zone away, but not when artwork touches it`, () => {
+  it(`needs clear space beside it in the picture, whether it is artwork or the edge of the frame that is too close`, () => {
+    // WHY: the edge of the frame says nothing about what is behind it, and what is behind it may be the rest of a longer symbol.
     const decoder = createLinearDecoder({ timeBudgetMs: 0 });
     const widths = ean13(`0023942431015`);
-    expect(decoder.decode(renderWidths(widths, { quiet: 0 }))?.value).toBe(
-      `023942431015`
-    );
-    expect(
-      decoder.decode(renderWidths(widths, { quiet: 1, surround: 0 }))
-    ).toBeNull();
-    expect(
-      decoder.decode(renderWidths(widths, { quiet: 4, surround: 0 }))?.value
-    ).toBe(`023942431015`);
+    for (const surround of [0, 255]) {
+      const read = (quiet: number): string | undefined =>
+        decoder.decode(renderWidths(widths, { quiet, surround }))?.value;
+      expect(read(1)).toBeUndefined();
+      expect(read(4)).toBe(`023942431015`);
+    }
   });
 
   it(`reads a 6 as a 6 when its bars have thinned, which run by run looks more like a 0`, () => {

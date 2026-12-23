@@ -8,6 +8,7 @@
  * **GS1-128 is not a separate symbology.** It is a Code 128 whose first character is FNC1. The value is reported the way ISO/IEC 15417 transmits it and ZXing-C++ returns it, which is what the BarcodeDetector polyfills built on ZXing hand back as `rawValue`: the leading FNC1 is not in the value, and any later one is an ASCII group separator (`\u001D`), which is what ends a variable-length element such as a batch number. The fact that it was GS1 is reported as the symbology identifier `]C1`, because the value alone cannot say it.
  */
 
+import { isApart } from "../quiet-zone.js";
 import type { ScanRow, Symbology, SymbologyMatch } from "../symbology.js";
 import {
   characterWidth,
@@ -126,8 +127,8 @@ export const code128 = (): Symbology => {
     if (bar < space || bar < next) return null;
     const width = characterWidth(row, at);
     const quiet = (width * QUIET) / 11;
-    // A symbol cropped by the frame has no quiet zone to measure, and the check character still stands.
-    if (at > 1 && widths[at - 1] < quiet) return null;
+    // Checked again at the other end with the rest. Here it turns away most positions before they cost anything.
+    if (widths[at - 1] < quiet) return null;
     if (!readCharacter(row, at, table)) return null;
     if (found.character < START_A || found.character > START_C) return null;
 
@@ -155,7 +156,7 @@ export const code128 = (): Symbology => {
     // The bar that ends the stop pattern, and then nothing.
     if (codes.length < 3 || cursor + 1 >= count) return null;
     if (widths[cursor] > previous / 4 + 1) return null;
-    if (cursor + 2 < count && widths[cursor + 1] < quiet) return null;
+    if (!isApart(row, at, cursor + 1, quiet)) return null;
 
     let sum = codes[0];
     for (let i = 1; i < codes.length - 1; i++) sum += codes[i] * i;

@@ -16,6 +16,7 @@ import {
   expandUpcE,
   isValid
 } from "../patterns.js";
+import { isApart } from "../quiet-zone.js";
 import type { ScanRow, Symbology } from "../symbology.js";
 
 /**
@@ -96,19 +97,32 @@ const RIGHT: Alphabets = [2, 3];
 const QUIET_LONG = 2.5;
 const QUIET_SHORT = 5;
 
-/** Whether there is clear space either side of the runs from `at` to `end`. A symbol that reaches the frame has none to measure and is let through. */
-const isApart = (
-  { widths, edges, count }: ScanRow,
+/**
+ * How much wider or narrower than its neighbour a digit may be, as a share, with a pixel either way for rounding.
+ *
+ * Every digit is seven modules, so neighbours are as wide as each other but for the angle the picture was taken at. Four runs of some other symbology add up to whatever they add up to. Nothing else here looks at the size of a digit, and without this a whole Code 128, ITF or Codabar passed for an EAN-13 about once in seven thousand, and a DataBar for a UPC-E once in five hundred.
+ *
+ * It costs 3 photographs in 894. At 0.15 it costs 5, and more below that.
+ */
+const UNEVENNESS = 0.2;
+
+/** Whether the digits are as wide as each other, `perSide` of them before the centre guard, if there is one, and the rest after it. */
+const isEven = (
+  { edges }: ScanRow,
   at: number,
-  end: number,
-  modules: number,
-  quiet: number
+  perSide: number,
+  digits: number
 ): boolean => {
-  const needed = ((edges[end] - edges[at]) / modules) * quiet;
-  return (
-    (at === 1 || widths[at - 1] >= needed) &&
-    (end + 1 >= count || widths[end] >= needed)
-  );
+  let previous = 0;
+  for (let i = 0; i < digits; i++) {
+    const start = at + 3 + i * 4 + (i < perSide ? 0 : 5);
+    const width = edges[start + 4] - edges[start];
+    if (i > 0 && Math.abs(width - previous) > previous * UNEVENNESS + 1) {
+      return false;
+    }
+    previous = width;
+  }
+  return true;
 };
 
 /**
@@ -225,7 +239,9 @@ const readUpcE = (
     // Two things must agree: the check digit the parity claimed, and the one the expanded digits compute to. A coincidence rarely satisfies both.
     const full = expandUpcE(digits, system);
     if (full === null || full.at(-1) !== check) continue;
-    if (!isApart(row, at, cursor + 6, 51, QUIET_SHORT)) continue;
+    const quiet = ((row.edges[cursor + 6] - row.edges[at]) / 51) * QUIET_SHORT;
+    if (!isApart(row, at, cursor + 6, quiet)) return null;
+    if (!isEven(row, at, 6, 6)) return null;
 
     return {
       digits: full,
@@ -304,8 +320,10 @@ const readFrom = (
     // The check digit is the whole verification. There is no error correction in this family, so a symbol either reads consistently or is discarded — returning a plausible-looking wrong number would be far worse than returning nothing.
     if (!isValid(digits)) continue;
 
-    const quiet = perSide === 6 ? QUIET_LONG : QUIET_SHORT;
-    if (!isApart(row, at, cursor + 3, 11 + perSide * 14, quiet)) continue;
+    const unit = (edges[cursor + 3] - edges[at]) / (11 + perSide * 14);
+    const quiet = unit * (perSide === 6 ? QUIET_LONG : QUIET_SHORT);
+    if (!isApart(row, at, cursor + 3, quiet)) continue;
+    if (!isEven(row, at, perSide, perSide * 2)) continue;
 
     return {
       digits,

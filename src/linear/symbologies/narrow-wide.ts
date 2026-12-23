@@ -4,6 +4,7 @@
  * Here a run is one of only two widths, so nothing has to be measured in modules, only sorted. Bars and spaces are sorted apart, because ink spreads: every bar gains what the space beside it loses, and one threshold over both would put a fat narrow bar among the wide ones.
  */
 
+import { isApart } from "../quiet-zone.js";
 import type { ScanRow } from "../symbology.js";
 
 /** The widest that still counts as narrow, for bars and for spaces. */
@@ -83,7 +84,7 @@ export interface DiscreteText {
 /**
  * Read a symbol whose characters stand apart, each with a narrow gap after it: Code 39 and Codabar.
  *
- * `isEnd` says whether a character opens or closes a symbol. Quiet zones are required on both sides, except where the frame itself ends: cutting a symbol short cannot make one of its data characters into a start or a stop, so a tight crop is not the danger it is for Interleaved 2 of 5.
+ * `isEnd` says whether a character opens or closes a symbol. Quiet zones are required on both sides.
  */
 export const readDiscrete = (
   row: ScanRow,
@@ -96,7 +97,7 @@ export const readDiscrete = (
   const { widths, edges, count } = row;
   if (at + length > count) return null;
   let width = edges[at + length] - edges[at];
-  if (at > 1 && widths[at - 1] < width * quietShare) return null;
+  if (widths[at - 1] < width * quietShare) return null;
 
   let text = table.get(wideBits(row, at, length)) ?? ``;
   if (text === `` || !isEnd(text)) return null;
@@ -117,6 +118,6 @@ export const readDiscrete = (
     if (isEnd(character)) break;
   }
 
-  if (cursor + 1 < count && widths[cursor] < width * quietShare) return null;
+  if (!isApart(row, at, cursor, width * quietShare)) return null;
   return { text, end: cursor };
 };
