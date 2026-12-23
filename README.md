@@ -40,6 +40,14 @@ Measured against the 718-image [BoofCV benchmark][boofcv] — photographs, not r
 | ZXing       | 31.87%      |
 | jsQR        | 24.8%       |
 
+### What it reads
+
+QR versions 1 to 40 at every error-correction level, in every ISO/IEC 18004 mode: numeric, alphanumeric, byte, Kanji, ECI, FNC1 (GS1 and AIM) and Structured Append, plus the Hanzi mode of GB/T 18284. Micro QR, rMQR and Model 1 are not read.
+
+There are no character-set tables. Text is decoded by the platform's `TextDecoder`: a symbol that declares a character set through ECI is read in that set, and byte data that declares none is read as UTF-8 if it is valid UTF-8, as Shift JIS if it shows clear signs of Japanese, and as ISO-8859-1 otherwise.
+
+`decodeMatrix`, which reads an already sampled module grid, also returns the payload `bytes`, the `segments` with their modes and character sets, and the `fnc1` and `structuredAppend` headers where a symbol has them. Where this runtime cannot decode a character set, `textComplete` is `false`, the text holds U+FFFD in that place, and the bytes are still exact. Structured Append symbols are reported one at a time, and joining them is up to the caller: join `bytes` rather than text, because a character can straddle two symbols.
+
 ### Decoding one image
 
 ```ts
