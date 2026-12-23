@@ -1,7 +1,7 @@
 /**
  * Turning payload bytes into text, using only what the platform already knows.
  *
- * There are no charset tables here. Every mapping comes from `TextDecoder`, apart from the two that are arithmetic (ASCII and ISO-8859-1 are the first 128 and 256 code points). The rule throughout is that a character set this runtime cannot decode yields `null`, never an approximation from a neighbouring one: the caller still has the bytes, and a wrong string that looks right is the one outcome a reader must not produce.
+ * There are no charset tables here. Every mapping comes from `TextDecoder`, apart from the three that are arithmetic: ASCII and ISO-8859-1 are the first 128 and 256 code points, and UTF-8 spells code points out. The rule throughout is that a character set this runtime cannot decode yields `null`, never an approximation from a neighbouring one: the caller still has the bytes, and a wrong string that looks right is the one outcome a reader must not produce.
  */
 
 /**
@@ -41,6 +41,43 @@ export const eciCharset = (eci: number): string | undefined => {
 export const latin1 = (bytes: Uint8Array): string =>
   Array.from(bytes, (byte) => String.fromCharCode(byte)).join(``);
 
+/**
+ * Whether bytes are well-formed UTF-8, by the table in RFC 3629.
+ *
+ * Checked here because some runtimes cannot: a Node built without ICU rejects `fatal`, and a decoder that is not strict turns anything at all into text.
+ */
+const isUtf8 = (bytes: Uint8Array): boolean => {
+  let i = 0;
+  while (i < bytes.length) {
+    const lead = bytes[i++];
+    if (lead < 0x80) continue;
+    if (lead < 0xc2 || lead > 0xf4) return false;
+    // The second byte is what rules out overlong forms, surrogates and code points past the last.
+    const low = lead === 0xe0 ? 0xa0 : lead === 0xf0 ? 0x90 : 0x80;
+    const high = lead === 0xed ? 0x9f : lead === 0xf4 ? 0x8f : 0xbf;
+    if (!(bytes[i] >= low && bytes[i] <= high)) return false;
+    i++;
+    const more = lead < 0xe0 ? 0 : lead < 0xf0 ? 1 : 2;
+    for (let n = 0; n < more; n++, i++) {
+      if (!(bytes[i] >= 0x80 && bytes[i] <= 0xbf)) return false;
+    }
+  }
+  return true;
+};
+
+/** Decode well-formed UTF-8, dropping a leading byte order mark as `TextDecoder` does. */
+const utf8 = (bytes: Uint8Array): string => {
+  let text = ``;
+  for (let i = 0; i < bytes.length;) {
+    const lead = bytes[i++];
+    const more = lead < 0xc0 ? 0 : lead < 0xe0 ? 1 : lead < 0xf0 ? 2 : 3;
+    let point = more === 0 ? lead : lead & (0x3f >> more);
+    for (let n = 0; n < more; n++) point = (point << 6) | (bytes[i++] & 0x3f);
+    text += String.fromCodePoint(point);
+  }
+  return text.startsWith(`\ufeff`) ? text.slice(1) : text;
+};
+
 const isC1 = (byte: number): boolean => byte >= 0x80 && byte <= 0x9f;
 
 /**
@@ -51,7 +88,7 @@ const isC1 = (byte: number): boolean => byte >= 0x80 && byte <= 0x9f;
 const strictDecoder = (label: string): TextDecoder | null => {
   try {
     const decoder = new TextDecoder(label, { fatal: true });
-    if (label !== `utf-8` && decoder.encoding === `utf-8`) return null;
+    if (decoder.encoding === `utf-8`) return null;
     if (
       label === `shift_jis` &&
       decoder.decode(Uint8Array.of(0x93, 0xfa)) !== `日`
@@ -78,6 +115,7 @@ export const decodeText = (
     return latin1(bytes);
   }
   if (label === `us-ascii`) return null;
+  if (label === `utf-8`) return isUtf8(bytes) ? utf8(bytes) : null;
 
   const decoder = strictDecoder(label);
   if (decoder === null) return null;
@@ -86,7 +124,11 @@ export const decodeText = (
   const restoreControls = label === `iso-8859-9` || label === `iso-8859-11`;
 
   try {
-    if (!restoreControls) return decoder.decode(bytes);
+    if (!restoreControls) {
+      const text = decoder.decode(bytes);
+      // What a decoder that ignores `fatal` writes where it should have thrown.
+      return text.includes(`\uFFFD`) ? null : text;
+    }
 
     const text = decoder.decode(
       bytes.map((byte) => (isC1(byte) ? 0x20 : byte))
@@ -98,6 +140,9 @@ export const decodeText = (
     return null;
   }
 };
+
+/** Half-width katakana in a row that settle it on their own. Three is what ZXing asks, and makes `ÄÖÜ` and `°±²` Japanese. */
+const MIN_KANA = 5;
 
 /** What a run of bytes offers as evidence that it is Shift JIS, or `null` if it cannot be. */
 const shiftJisEvidence = (
@@ -125,7 +170,7 @@ const shiftJisEvidence = (
     // Half-width katakana letters. 0xA1-0xA5 are left out: they are Japanese punctuation, and in Latin-1 the likes of an inverted exclamation mark, which people repeat.
     if (lead >= 0xa6 && lead <= 0xdf) {
       kanaRun.push(lead);
-      kana ||= kanaRun.length >= 3 && new Set(kanaRun).size > 1;
+      kana ||= kanaRun.length >= MIN_KANA && new Set(kanaRun).size > 2;
     } else {
       kanaRun = [];
     }
@@ -142,7 +187,7 @@ const shiftJisEvidence = (
  * 1. UTF-8, if every run is strictly valid UTF-8. This includes pure ASCII.
  * 2. Shift JIS, if every run is valid Shift JIS and there is positive evidence of Japanese, either of:
  *    - a byte in 0x80-0x9F, where ISO-8859-1 has only control characters, together with two adjacent double-byte characters somewhere. Kana and common kanji lead with exactly those bytes, and requiring a pair keeps a stray windows-1252 apostrophe or quotation mark from being read as a kanji;
- *    - three half-width katakana in a row, not all the same. In Latin-1 that is three accented capitals or symbols together, which running text does not do.
+ *    - five half-width katakana in a row, three of them different. In Latin-1 that is five accented capitals or symbols together, which running text does not do. A shorter word in half-width katakana and nothing else reads as Latin-1, because it cannot be told from one.
  * 3. ISO-8859-1 otherwise. It accepts any byte, so it has to come last.
  *
  * The choice is made once over every undeclared run in a symbol, so one message is not read two ways. It is still a guess, and the bytes in the result are what to use when it matters.
