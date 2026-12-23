@@ -174,19 +174,13 @@ export interface WorkerScanner {
  */
 export const createWorkerScanner = (
   worker: {
-    // Declared as an overload pair, mirroring the DOM's own signature.
-    //
     // This package compiles without the DOM lib on purpose, so the type is
-    // written out rather than referencing `Worker`. It has to be written out
-    // FAITHFULLY: the DOM declares postMessage as two overloads, one of which
-    // takes a REQUIRED transfer list. A single signature with an optional
-    // `transfer?` cannot match that — parameters are contravariant — so a real
-    // `new Worker(...)` fails to compile against it under `strict` while
-    // working perfectly at runtime, which is the worst kind of type error.
-    postMessage: {
-      (message: unknown, transfer: never[]): void;
-      (message: unknown, options?: unknown): void;
-    };
+    // written out rather than referencing `Worker`, and it describes only the
+    // one call made below. Anything wider is a claim about the worker that a
+    // real one may not meet: parameters are contravariant, so asking for an
+    // optional or `unknown` second argument rejects both the DOM's `Worker`
+    // and Node's under `strict`, while working perfectly at runtime.
+    postMessage: (message: unknown, transfer: ArrayBuffer[]) => void;
     addEventListener?: (
       type: string,
       listener: (event: { data: unknown }) => void
