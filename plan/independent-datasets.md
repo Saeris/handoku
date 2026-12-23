@@ -4,19 +4,19 @@ Sets the reader was not developed on, scored to find out how far the figures in 
 
 ## Sources
 
-| set               | source                                                                                   | pin                                     | licence                                                         | ground truth                                                                                                 |
-| ----------------- | ---------------------------------------------------------------------------------------- | --------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `jsqr`            | `github.com/cozmo/jsQR`, `tests/end-to-end/`                                             | `8e6a036beafa`                          | Apache-2.0                                                      | `output.json`: what jsQR itself read, so a disagreement needs checking by hand; `null` where it read nothing |
-| `opencv-qr`       | `github.com/opencv/opencv_extra`, `testdata/cv/qrcode/`                                  | `74abb8ed2d0c`                          | no licence file, so never commit these images or copies of them | `info` in each `dataset_config.json`; images without an entry have none                                      |
-| `csqr-d`          | `github.com/Akula538/CSQR-D`, `data/qr/data1`, `data3`, `data4`                          | `424a2a313a3f`                          | MIT                                                             | `data3/manifest.json` gives the text of 20 folded prints; `data1` (169) and `data4` (68) have none           |
-| `curved-surfaces` | `data.mendeley.com/datasets/m6mfwc52vk/1`, `flat` and `random`                           | archive SHA-256 `706352654a74…aae7523`  | CC BY 4.0                                                       | `bitmaps/1.json` gives the text; all 92 photographs are of that one symbol                                   |
-| `dynamsoft`       | `github.com/Dynamsoft/datasets-from-dynamsoft`, `synthetic-benchmark/dataset-by-format/` | `20116d3295d4`, and a SHA-256 per image | CC BY 4.0                                                       | `manifest.jsonl`: format and text of every symbol; synthetic renders, not photographs                        |
+| set               | source                                                                                                             | pin                                                                    | licence                                                         | ground truth                                                                                                 |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `jsqr`            | `github.com/cozmo/jsQR`, `tests/end-to-end/`                                                                       | `8e6a036beafa`                                                         | Apache-2.0                                                      | `output.json`: what jsQR itself read, so a disagreement needs checking by hand; `null` where it read nothing |
+| `opencv-qr`       | `github.com/opencv/opencv_extra`, `testdata/cv/qrcode/`                                                            | `74abb8ed2d0c`                                                         | no licence file, so never commit these images or copies of them | `info` in each `dataset_config.json`; images without an entry have none                                      |
+| `csqr-d`          | `github.com/Akula538/CSQR-D`, `data/qr/data1`, `data3`, `data4`                                                    | `424a2a313a3f`                                                         | MIT                                                             | `data3/manifest.json` gives the text of 20 folded prints; `data1` (169) and `data4` (68) have none           |
+| `curved-surfaces` | `data.mendeley.com/datasets/m6mfwc52vk/1`, `flat` and `random`                                                     | archive SHA-256 `706352654a74…aae7523`                                 | CC BY 4.0                                                       | `bitmaps/1.json` gives the text; all 92 photographs are of that one symbol                                   |
+| `qr-deb-trl`      | Google Drive folder `1tKBJlFb34EyO09QVZq4hT7_R2pXC0vUD`, `photos/`, linked from `github.com/zengzhi2015/qr-deblur` | SHA-256 of the metadata and of the list of hashes, in the fetch script | CC BY 4.0                                                       | `capture_metadata.csv`: payload of each pair, read from its still photograph                                 |
+| `dynamsoft`       | `github.com/Dynamsoft/datasets-from-dynamsoft`, `synthetic-benchmark/dataset-by-format/`                           | `20116d3295d4`, and a SHA-256 per image                                | CC BY 4.0                                                       | `manifest.jsonl`: format and text of every symbol; synthetic renders, not photographs                        |
 
-`yarn corpus:independent-qr` and `yarn corpus:dynamsoft` fetch them into `.corpus/`, which is ignored by git. Mendeley Data refuses Node's `fetch`, so that one archive is downloaded with `curl`.
+`yarn corpus:independent-qr`, `yarn corpus:dynamsoft` and `yarn corpus:qr-deb-trl` (about 8 GB) fetch them into `.corpus/`, which is ignored by git. Mendeley Data refuses Node's `fetch`, so that one archive is downloaded with `curl`.
 
 Not fetched:
 
-- QR_DEB_TRL_DATASET (CC BY 4.0, Google Drive folder `1tKBJlFb34EyO09QVZq4hT7_R2pXC0vUD`): 2,389 photographs, about 7.95 GB (mean size of a sample of 40, times the count), which is over the 5 GB set for this round. It can be listed and downloaded without signing in. A fetch would need about 8 GB of disk, a walker over the Drive folders, and its own SHA-256 manifest written on the first download, since Drive publishes no hashes.
 - BarBeR: needs an account and is licensed for non-commercial use only.
 
 ## Rules
@@ -26,6 +26,7 @@ Not fetched:
 - A `jsqr` image with bytes recorded but empty text is excluded: jsQR leaves the text empty when the bytes are not UTF-8.
 - An `opencv-qr` image that lists a symbol as `SKIP` is excluded, its labels being incomplete.
 - An image with no recorded text is counted only as decoded or not.
+- `qr-deb-trl` is divided into a `tune` and a `held-out` half; see its section for the rule and what each half may be used for.
 - 0.1.0 reads QR and EAN/UPC only, so it has no figure for the other symbologies.
 - A run with a time budget decodes the `opencv-qr` top-level images with no budget first, in every worker, so that the budget is not spent compiling. This rule was added after the first run; see below.
 
@@ -37,6 +38,8 @@ Not fetched:
 - On the synthetic set the two builds read QR and EAN/UPC about equally, and what changed is safety: the default decoder's false positives fell from 123 to 1, and `upc_e`'s from 841 to 2.
 - The linear reader is weakest on rotation (41.5% of images with any rotation effect, over the symbologies it supports), then combined effects, blur stacks and low resolution. It sweeps rows only.
 - `itf` reads none of the set's ITF symbols by default because they are 8, 10, 12 and 16 digits long and it reads 14 until told otherwise. Asked for every even length it reads 264 of 319 with no wrong text.
+
+- On `qr-deb-trl`, added later and scored on a later build, the new reader reads more motion-blurred photographs (325 of 955 against 229) but loses 27 sharp ones that 0.1.0 reads, and at the default budget of 120 ms it reads 540 of 1,428 sharp ones. See its section.
 
 ## Wrong text
 
@@ -59,7 +62,7 @@ Every reading by the new build that matches nothing recorded for its image, afte
 - `csqr-d`'s `data1` and `data4` have no recorded text, so their counts are of images decoded. All readings of one printed symbol agreed, across images and builds.
 - `jsqr`'s labels are one decoder's output over images that decoder could read, plus 40 it could not.
 - `dynamsoft` is rendered. Its `rotation`, `blur` and `occlusion` are a generator's, not a camera's.
-- 16 workers ran at once on a 32-core desktop processor, and other work may have been running on it. Time-budget figures depend on the machine; 0.1.0 was not run with a budget.
+- Except for `qr-deb-trl`, 16 workers ran at once on a 32-core desktop processor, and other work may have been running on it. Time-budget figures depend on the machine; 0.1.0 was not run with a budget.
 - The first budgeted runs gave each worker nothing to compile against beforehand, which on the small sets measured compiling more than reading. Both sets of figures are below; the tables after use the warmed ones. No-budget figures are unaffected.
 
 | set             | scored | cold 1000 ms | warm 1000 ms | cold 120 ms | warm 120 ms |
@@ -173,6 +176,61 @@ Cells are correct / wrong text / not decoded unless the table says otherwise. In
 | flat perspective | 42     | 39 / 0 / 3  | 42 / 0 / 0    | 42 / 0 / 0 | 38 / 0 / 4  |
 | random cylindric | 36     | 2 / 0 / 34  | 32 / 0 / 4    | 30 / 0 / 6 | 29 / 0 / 7  |
 | random surface   | 14     | 0 / 0 / 14  | 14 / 0 / 0    | 14 / 0 / 0 | 12 / 0 / 2  |
+
+### qr-deb-trl
+
+QR_DEB_TRL_DATASET, Copyright (c) 2026 Zhi Zeng, CC BY 4.0: the data for Zeng et al., "Decoding Motion-Blurred QR Codes: Motion-Parameter Error Tolerance and Model-Based Recovery", arXiv:2610.34788. It holds 1,195 pairs of handheld photographs of printed QR cards, each a still reference and an observation, taken with four phone models in eight sessions. It was added after the sets above and scored once, on the build at `cc13373`, which has the review fixes the other tables do not.
+
+- 2,389 files, 8,061,774,442 bytes. One pair, `s03_translation_021`, has no reference, so its payload was read from the blurred photograph itself. 1,192 pairs have a payload, all distinct and all of the form `RID-0697|AGENCY`; the other three pairs have none.
+- `blurred` is the observation of a translation, zoom, rotation or free motion pair: 955 with a payload, the authors' own evaluation set. `sharp` is every reference, and both shots of a `static` pair. The names follow from how a photograph was taken, and nobody checked how it looks.
+- The metadata has no measure of blur. The nearest are the kind of motion and the shutter time, and the shutter is tied to the phone, so its rows are not a scale of severity.
+- The split: a symbol is in `tune` when the first byte of the SHA-256 of its payload is even, and in `held-out` otherwise, using the pair id where there is no payload. All photographs of one symbol are on the same side. The rule is `splitOf` in `bench/independent.mjs`, and it was committed before the set was scored. It puts 569 of the 1,195 pairs in `tune`.
+- `tune` may be looked at and developed against. `held-out` may only be scored: do not open its images or study its individual failures. When this was written no image of either half had been opened.
+- There is no wrong text from either build, so there was nothing to judge between reader and label.
+- The new build misses 27 sharp photographs that 0.1.0 reads, with no time budget. All are from `session_03` (iQOO 7), 20 in `tune` and 7 in `held-out`, and it gives up on them after about 1.6 seconds. This is a regression to look into, starting from the `tune` ones. Among blurred photographs it gains 101 and loses 5.
+- At 120 ms, the default budget, most sharp photographs run out of time. In the 1000 ms run, one image at a time, a sharp photograph that decoded took 202 ms at the median, and 450 of 1,428 were done within 120 ms. Other benchmarks were running on the machine, so the exact count is noisy.
+- `sharp` favours any ordinary decoder: the authors kept a payload only where the still could be decoded, and confirmed it with two decoders. 1,428 of 1,428 for 0.1.0 has to be read with that in mind.
+- The runs without a budget used 8 workers, and those with one used a single worker after the warm-up.
+
+2389 images: 2383 scored, 6 with no recorded text, 0 excluded. Cells are correct / wrong / not decoded.
+
+#### Scored
+
+| group                      | images | 0.1.0          | new no budget  | new 1000       | new 120        |
+| -------------------------- | ------ | -------------- | -------------- | -------------- | -------------- |
+| all scored                 | 2383   | 1657 / 0 / 726 | 1726 / 0 / 657 | 1708 / 0 / 675 | 741 / 0 / 1642 |
+| held-out                   | 1248   | 873 / 0 / 375  | 926 / 0 / 322  | 917 / 0 / 331  | 405 / 0 / 843  |
+| tune                       | 1135   | 784 / 0 / 351  | 800 / 0 / 335  | 791 / 0 / 344  | 336 / 0 / 799  |
+| blurred                    | 955    | 229 / 0 / 726  | 325 / 0 / 630  | 310 / 0 / 645  | 201 / 0 / 754  |
+| sharp                      | 1428   | 1428 / 0 / 0   | 1401 / 0 / 27  | 1398 / 0 / 30  | 540 / 0 / 888  |
+| held-out blurred           | 501    | 126 / 0 / 375  | 186 / 0 / 315  | 178 / 0 / 323  | 114 / 0 / 387  |
+| held-out sharp             | 747    | 747 / 0 / 0    | 740 / 0 / 7    | 739 / 0 / 8    | 291 / 0 / 456  |
+| tune blurred               | 454    | 103 / 0 / 351  | 139 / 0 / 315  | 132 / 0 / 322  | 87 / 0 / 367   |
+| tune sharp                 | 681    | 681 / 0 / 0    | 661 / 0 / 20   | 659 / 0 / 22   | 249 / 0 / 432  |
+| blurred free               | 236    | 24 / 0 / 212   | 46 / 0 / 190   | 46 / 0 / 190   | 28 / 0 / 208   |
+| blurred rotation           | 239    | 73 / 0 / 166   | 112 / 0 / 127  | 105 / 0 / 134  | 61 / 0 / 178   |
+| blurred translation        | 241    | 43 / 0 / 198   | 48 / 0 / 193   | 43 / 0 / 198   | 31 / 0 / 210   |
+| blurred zoom               | 239    | 89 / 0 / 150   | 119 / 0 / 120  | 116 / 0 / 123  | 81 / 0 / 158   |
+| sharp reference            | 954    | 954 / 0 / 0    | 938 / 0 / 16   | 936 / 0 / 18   | 368 / 0 / 586  |
+| sharp static               | 474    | 474 / 0 / 0    | 463 / 0 / 11   | 462 / 0 / 12   | 172 / 0 / 302  |
+| blurred HUAWEI Mate 60 Pro | 117    | 26 / 0 / 91    | 42 / 0 / 75    | 41 / 0 / 76    | 22 / 0 / 95    |
+| blurred HUAWEI Mate 80     | 362    | 84 / 0 / 278   | 127 / 0 / 235  | 121 / 0 / 241  | 88 / 0 / 274   |
+| blurred iQOO 7             | 236    | 61 / 0 / 175   | 75 / 0 / 161   | 71 / 0 / 165   | 42 / 0 / 194   |
+| blurred OnePlus Ace 6T     | 240    | 58 / 0 / 182   | 81 / 0 / 159   | 77 / 0 / 163   | 49 / 0 / 191   |
+| sharp HUAWEI Mate 60 Pro   | 176    | 176 / 0 / 0    | 176 / 0 / 0    | 176 / 0 / 0    | 57 / 0 / 119   |
+| sharp HUAWEI Mate 80       | 517    | 517 / 0 / 0    | 517 / 0 / 0    | 517 / 0 / 0    | 191 / 0 / 326  |
+| sharp iQOO 7               | 355    | 355 / 0 / 0    | 328 / 0 / 27   | 325 / 0 / 30   | 30 / 0 / 325   |
+| sharp OnePlus Ace 6T       | 357    | 357 / 0 / 0    | 357 / 0 / 0    | 357 / 0 / 0    | 260 / 0 / 97   |
+| sharp unknown phone        | 23     | 23 / 0 / 0     | 23 / 0 / 0     | 23 / 0 / 0     | 2 / 0 / 21     |
+| blurred 1/15               | 357    | 84 / 0 / 273   | 123 / 0 / 234  | 118 / 0 / 239  | 71 / 0 / 286   |
+| blurred 1/20               | 237    | 62 / 0 / 175   | 76 / 0 / 161   | 72 / 0 / 165   | 42 / 0 / 195   |
+| blurred 1/25               | 361    | 83 / 0 / 278   | 126 / 0 / 235  | 120 / 0 / 241  | 88 / 0 / 273   |
+
+#### No recorded text: images decoded
+
+| group          | images | 0.1.0 | new no budget | new 1000 | new 120 |
+| -------------- | ------ | ----- | ------------- | -------- | ------- |
+| all unlabelled | 6      | 3     | 4             | 4        | 0       |
 
 ### dynamsoft
 

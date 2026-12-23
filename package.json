@@ -84,6 +84,7 @@
     "corpus:blackbox": "node scripts/fetch-blackbox.mjs",
     "corpus:independent-qr": "node scripts/fetch-independent-qr.mjs",
     "corpus:dynamsoft": "node scripts/fetch-dynamsoft.mjs",
+    "corpus:qr-deb-trl": "node scripts/fetch-qr-deb-trl.mjs",
     "demo": "vp pack && yarn workspace @saeris/handoku-example-astro run dev",
     "demo:share": "vp pack && yarn workspace @saeris/handoku-example-astro run share",
     "format": "vp check --fix",
