@@ -7,7 +7,7 @@
  * matrices this reads.
  */
 
-import type { BitMatrix } from "../types.js";
+import type { BitMatrix, QrPayload } from "../types.js";
 import {
   bitsToCodewords,
   blockStructure,
@@ -24,7 +24,7 @@ import { dataBitOrigins, readDataBits } from "./mask.js";
 import { decode as correctBlock, ReedSolomonError } from "./reed-solomon.js";
 
 /** What a successful matrix decode yields. */
-export interface MatrixDecodeResult {
+export interface MatrixDecodeResult extends QrPayload {
   readonly value: string;
   readonly version: number;
   readonly errorCorrectionLevel: ErrorCorrectionLevel;
@@ -127,11 +127,11 @@ export const decodeMatrix = (
     }
   }
 
-  const value = readBitstream(dataBits, version);
-  if (value === null) return null;
+  const payload = readBitstream(dataBits, version);
+  if (payload === null) return null;
 
   return {
-    value,
+    ...payload,
     version,
     errorCorrectionLevel: format.errorCorrectionLevel,
     mask: format.mask

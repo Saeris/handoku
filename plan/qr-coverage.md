@@ -13,26 +13,32 @@ problem, and they are fixed by completely different work.
 
 ## Symbology coverage
 
-Verified by round trip: encode with `etiket`, decode, compare. No pixels.
+Verified by round trip against `etiket`, by bitstreams laid out by hand from ISO/IEC 18004 for what `etiket` cannot emit, and against ZXing's black-box QR sets, which other encoders produced. No pixels are involved in the first two.
 
-| feature              | support                                    | notes                                           |
-| -------------------- | ------------------------------------------ | ----------------------------------------------- |
-| Versions 1-40        | **all 160** version x EC combinations pass |                                                 |
-| EC levels L, M, Q, H | full                                       |                                                 |
-| Mask patterns 0-7    | full                                       |                                                 |
-| Numeric mode         | full                                       |                                                 |
-| Alphanumeric mode    | full                                       |                                                 |
-| Byte mode (ASCII)    | full                                       |                                                 |
-| Byte mode (UTF-8)    | full                                       | including emoji; UTF-8 tried before Latin-1     |
-| Byte mode (Latin-1)  | full                                       | fallback when UTF-8 is invalid                  |
-| Kanji mode           | **not supported**                          | deliberate; returns `null` rather than guessing |
-| ECI                  | **not supported**                          | deliberate                                      |
-| Structured Append    | **not supported**                          | deliberate                                      |
-| Micro QR / rMQR      | **not supported**                          | out of scope                                    |
-| 1D symbologies       | **not supported**                          | out of scope                                    |
+| feature                   | support                                    | notes                                             |
+| ------------------------- | ------------------------------------------ | ------------------------------------------------- |
+| Versions 1-40             | **all 160** version x EC combinations pass |                                                   |
+| EC levels L, M, Q, H      | full                                       |                                                   |
+| Mask patterns 0-7         | full                                       |                                                   |
+| Numeric, alphanumeric     | full                                       |                                                   |
+| Byte mode                 | full                                       | charset rule below                                |
+| Kanji mode                | full                                       | Shift JIS bytes rebuilt, decoded by `TextDecoder` |
+| Hanzi mode (GB/T 18284)   | GB 2312 subset                             | the only subset defined                           |
+| ECI                       | full parsing; text where the platform can  | Cp437 and UTF-32 have no `TextDecoder`            |
+| FNC1 first and second     | full                                       | GS1 `%` rules applied; indicator prefixes text    |
+| Structured Append         | header reported                            | reassembly is the caller's                        |
+| Micro QR / rMQR / Model 1 | **not supported**                          | need different finder and format handling         |
+| 1D symbologies            | separate entry point                       | `@saeris/handoku/linear`                          |
 
-The unsupported modes are what make general-purpose decoders large and
-un-shakeable. Nothing encoding a URL for a sign-in screen uses them.
+No charset tables are shipped: every mapping is the platform's `TextDecoder`, apart from ASCII and ISO-8859-1, which are the first code points of Unicode. A set the runtime cannot decode leaves U+FFFD in the text, sets `textComplete: false` and keeps the bytes exact, so a symbol is never lost and never read in a substitute set.
+
+**Byte data with no ECI** is a guess, made once per symbol: UTF-8 if strictly valid; else Shift JIS if the bytes are valid Shift JIS and show either a byte in 0x80-0x9F with two adjacent double-byte characters, or three differing half-width katakana in a row; else ISO-8859-1. ZXing's guess is looser (it takes a single windows-1252 apostrophe for a kanji, and `GRÖßE` for katakana). The price is that a lone kanji in otherwise ASCII Shift JIS, or a katakana word of one or two letters, reads as Latin-1.
+
+**What it was costing.** On the BoofCV photographs, unchanged imaging went from 534 to 558 of 718 reads with no read lost or altered. The 11 of the 24 new ones inspected are a single UTF-8 byte segment behind ECI 26: ordinary URLs that had been decoded correctly and then thrown away. The imaging figures below predate this.
+
+### ZXing black-box QR sets
+
+`node scripts/fetch-zxing-qr.mjs`, `vp pack`, then `node bench/zxing-qr.mjs`. ZXing commit `f43f8bb`, images at 0 degrees, no time budget: **171 of 179 correct, 0 wrong, 8 not decoded** (recognition failures, before any payload is parsed: `qrcode-3/22`, `3/23`, `4/05`, `4/13`, `4/30`, `4/31`, `4/32`, `4/33`). One expected file, `qrcode-2/13.txt`, disagrees with its own image and is corrected in the bench. The sets exercise numeric, alphanumeric, byte (UTF-8 and Shift JIS), Kanji and Hanzi; they contain no ECI, FNC1 or Structured Append symbols.
 
 ## Imaging coverage
 
