@@ -403,6 +403,31 @@ export const close = (matrix: BitMatrix): BitMatrix => {
   return { bits: output, width, height };
 };
 
+/** {@link downscale} by two, which every frame starts with, written out because the general loop takes several times as long. */
+const halve = (image: GrayImage): GrayImage => {
+  const { data: source, width: stride } = image;
+  const width = Math.max(1, Math.trunc(stride / 2));
+  const height = Math.max(1, Math.trunc(image.height / 2));
+  // A side of one pixel has no second one to average with.
+  const right = stride > 1 ? 1 : 0;
+  const below = image.height > 1 ? stride : 0;
+  const data = new Uint8ClampedArray(width * height);
+  for (let y = 0; y < height; y++) {
+    const from = 2 * y * stride;
+    const to = y * width;
+    for (let x = 0; x < width; x++) {
+      const at = from + 2 * x;
+      data[to + x] =
+        (source[at] +
+          source[at + right] +
+          source[at + below] +
+          source[at + below + right]) /
+        4;
+    }
+  }
+  return { data, width, height };
+};
+
 /**
  * Downscale by box-averaging whole blocks of pixels.
  *
@@ -423,6 +448,7 @@ export const close = (matrix: BitMatrix): BitMatrix => {
  */
 export const downscale = (image: GrayImage, factor: number): GrayImage => {
   if (factor <= 1) return image;
+  if (factor === 2) return halve(image);
 
   const width = Math.max(1, Math.floor(image.width / factor));
   const height = Math.max(1, Math.floor(image.height / factor));
@@ -673,19 +699,22 @@ export const binarize = (
   const { averages, global } = blockAverages(image, blocksWide, blocksHigh);
   const thresholds = smoothThresholds(averages, blocksWide, blocksHigh, global);
 
-  const bits = new Uint8Array(image.width * image.height);
+  const { data, width, height } = image;
+  const bits = new Uint8Array(width * height);
+  const light = invert ? 1 : 0;
 
-  for (let y = 0; y < image.height; y++) {
-    const blockY = Math.min(blocksHigh - 1, Math.floor(y / BLOCK_SIZE));
-
-    for (let x = 0; x < image.width; x++) {
-      const blockX = Math.min(blocksWide - 1, Math.floor(x / BLOCK_SIZE));
-      const threshold = thresholds[blockY * blocksWide + blockX];
-      const dark = image.data[y * image.width + x] < threshold;
-
-      bits[y * image.width + x] = (invert ? !dark : dark) ? 1 : 0;
+  // A run of eight pixels shares a threshold, so it is looked up once for each.
+  for (let y = 0; y < height; y++) {
+    const row = y * width;
+    const blocks = Math.trunc(y / BLOCK_SIZE) * blocksWide;
+    for (let block = 0; block < blocksWide; block++) {
+      const threshold = thresholds[blocks + block];
+      const end = row + Math.min(width, (block + 1) * BLOCK_SIZE);
+      for (let at = row + block * BLOCK_SIZE; at < end; at++) {
+        bits[at] = data[at] < threshold ? 1 - light : light;
+      }
     }
   }
 
-  return { bits, width: image.width, height: image.height };
+  return { bits, width, height };
 };

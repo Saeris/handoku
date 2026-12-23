@@ -23,7 +23,12 @@ import type {
   Point,
   SymbolDecoder
 } from "../types.js";
-import { detectFinders, type FinderCandidate } from "./finders.js";
+import {
+  detectFinders,
+  searchFinders,
+  type FinderCandidate,
+  type FinderSearch
+} from "./finders.js";
 import {
   fitPlane,
   growMesh,
@@ -42,6 +47,7 @@ import {
   refineFinder,
   roughTrio,
   seekAlignment,
+  type CandidateTrio,
   type Pose,
   type SizeGuess,
   type Trio
@@ -75,7 +81,7 @@ interface View {
   readonly scale: number;
   readonly inverted: boolean;
   readonly image: GrayImage;
-  readonly candidates: readonly FinderCandidate[];
+  readonly finders: FinderSearch;
 }
 
 /** Three finders judged to be one symbol, on the image that suits its module size. */
@@ -453,8 +459,8 @@ const readFrame = (
       if (expired()) return;
       const image = imageAt(scale, inverted);
       const matrix = inverted ? invertMatrix(upright) : upright;
-      const candidates = detectFinders(matrix, expired);
-      yield { scale, inverted, image, candidates };
+      const finders = searchFinders(matrix, expired);
+      yield { scale, inverted, image, finders };
     }
   }
 
@@ -486,17 +492,19 @@ const readFrame = (
     return readSighting({ trio, image, scale, sizes }, retries, expired);
   };
 
-  const fromTrios = ({
-    scale,
-    inverted,
-    image,
-    candidates
-  }: View): DecodedSymbol | null => {
-    for (const trio of rankTrios(image, candidates, expired).slice(
-      0,
-      MAX_TRIOS
-    )) {
+  /** Try the likeliest trios of some candidates, apart from those already in `tried`. */
+  const fromTrios = (
+    { scale, inverted, image }: View,
+    candidates: readonly FinderCandidate[],
+    tried: CandidateTrio[]
+  ): DecodedSymbol | null => {
+    const trios = rankTrios(image, candidates, expired).slice(0, MAX_TRIOS);
+    for (const trio of trios) {
       if (expired()) return null;
+      if (tried.some((other) => other.every((one, i) => one === trio[i]))) {
+        continue;
+      }
+      tried.push(trio);
       const module = (trio[0].module + trio[1].module + trio[2].module) / 3;
       const working = workingScale(module * scale);
       const workImage = imageAt(working, inverted);
@@ -509,13 +517,22 @@ const readFrame = (
     return null;
   };
 
+  /** Try the finders that stand out, and then all there are. */
+  const fromFinders = (view: View): DecodedSymbol | null => {
+    const tried: CandidateTrio[] = [];
+    return (
+      fromTrios(view, view.finders.clearest, tried) ??
+      fromTrios(view, view.finders.all(), tried)
+    );
+  };
+
   const fromPairs = ({
     scale,
     inverted,
     image,
-    candidates
+    finders
   }: View): DecodedSymbol | null => {
-    const trios = completePairs(image, candidates, expired);
+    const trios = completePairs(image, finders.all(), expired);
     for (const trio of trios.slice(0, MAX_TRIOS)) {
       if (expired()) return null;
       const working = workingScale(moduleSize(trio.topLeft) * scale);
@@ -551,15 +568,15 @@ const readFrame = (
       views.push(view);
       // A search that was cut short found nothing whatever was there, so it does not count as having looked.
       if (!expired()) {
-        countClear(seen, scale, view.candidates);
+        countClear(seen, scale, view.finders.clearest);
         if (seen.first?.scale === scale) seen.first.left.delete(view.inverted);
       }
-      const symbol = fromTrios(view);
+      const symbol = fromFinders(view);
       if (symbol !== null) return symbol;
     }
   }
   // Not one finder at any scale: a wall, a floor, a hand over the lens.
-  if (views.every(({ candidates }) => candidates.length === 0)) return null;
+  if (views.every(({ finders }) => finders.all().length === 0)) return null;
 
   for (const view of views) {
     if (expired()) return null;
@@ -582,7 +599,7 @@ const readFrame = (
     if (scale > 1 && shortest / scale < MIN_SIDE) continue;
     if (expired()) return null;
     for (const view of viewsAt(scale, threshold)) {
-      const symbol = fromTrios(view) ?? fromPairs(view);
+      const symbol = fromFinders(view) ?? fromPairs(view);
       if (symbol !== null) return symbol;
     }
   }

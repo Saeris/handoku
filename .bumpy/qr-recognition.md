@@ -13,6 +13,7 @@ The QR reader has been rewritten. It reads far more photographs, several times f
 **Changed**
 
 - On the 718-image BoofCV benchmark it reads 97% with no time limit, up from 78%, and 75% within the default 120ms, up from 58%. Curved labels, very dense symbols, glare, blur, mirrored symbols and symbols with a hidden corner gain the most.
+- A textured background, such as cloth, no longer slows a sharp symbol down. The time goes to the symbol and not to everything around it that resembles a finder pattern.
 - `timeBudgetMs` is kept to within a few tens of milliseconds on a desktop, where it used to overrun by seconds. A worker can now have a real limit, and `1000` is a good one.
 - The progressive scanner raises its budget when two clear finder patterns are in view, not one candidate of any quality, and spends at most half its budget again to find out.
 - An unknown `polarity` throws when the decoder is made.

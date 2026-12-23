@@ -18,18 +18,15 @@ export interface FinderCandidate {
 }
 
 const RAYS = 16;
-const COS = Array.from({ length: RAYS }, (_, i) =>
+const COS = Array.from({ length: RAYS / 2 }, (_, i) =>
   Math.cos((i * 2 * Math.PI) / RAYS)
 );
-const SIN = Array.from({ length: RAYS }, (_, i) =>
+const SIN = Array.from({ length: RAYS / 2 }, (_, i) =>
   Math.sin((i * 2 * Math.PI) / RAYS)
 );
 
 /** Below this score a candidate is texture. */
 const MIN_QUALITY = 4;
-
-/** Rows can match this often before the frame is taken to be grain, which holds no finder this scan could pick out. */
-const GRAIN_LIMIT = 6000;
 
 /** Rows that must cross a finder, per pixel of module size. Its core is three modules tall, so a true one has plenty to spare. */
 const MIN_ROWS = 0.8;
@@ -104,6 +101,7 @@ interface Sighting {
   y: number;
   module: number;
   count: number;
+  readonly order: number;
 }
 
 /**
@@ -171,26 +169,78 @@ const confirmColumn = (
   return (top + bottom + 1) / 2;
 };
 
-/** Whether a later row could still cross the same finder. Every limit in {@link nearest} and {@link confirmColumn} is a multiple of the module size, and together they come to less than this. */
-const isWithinReach = (sighting: Sighting, row: number): boolean =>
-  row - sighting.y < 10 * sighting.module + 2;
+/**
+ * The finders a later row could still cross, filed by column so that a row is compared only with what is above it.
+ *
+ * Printed texture, such as cloth or a halftone, matches thousands of times in a photograph. Comparing each match with every other one near its row costs more than the rest of the search together.
+ */
+class OpenSightings {
+  static readonly #COLUMNS = 32;
+  readonly #files: Sighting[][];
 
-/** The sighting of the same finder from an earlier row, if there is one. The latest are the likeliest, so they are tried first. */
-const nearest = (
-  open: readonly Sighting[],
-  x: number,
-  y: number,
-  module: number
-): Sighting | undefined =>
-  open.findLast((other) => {
-    const reach = 1.6 * Math.max(other.module, module);
-    return (
-      Math.abs(other.x - x) < reach &&
-      Math.abs(other.y - y) < reach &&
-      other.module < 2.5 * module &&
-      module < 2.5 * other.module
+  constructor(width: number) {
+    this.#files = Array.from(
+      { length: Math.trunc(width / OpenSightings.#COLUMNS) + 1 },
+      () => []
     );
-  });
+  }
+
+  #fileOf(x: number): number {
+    return Math.max(
+      0,
+      Math.min(this.#files.length - 1, Math.trunc(x / OpenSightings.#COLUMNS))
+    );
+  }
+
+  add(sighting: Sighting): void {
+    this.#files[this.#fileOf(sighting.x)].push(sighting);
+  }
+
+  /** The latest sighting that could be the same finder, if there is one. */
+  nearest(x: number, y: number, module: number): Sighting | undefined {
+    // The two module sizes may differ 2.5 times and the reach is 1.6 of the larger.
+    const farthest = 4 * module;
+    const last = this.#fileOf(x + farthest);
+    let latest: Sighting | undefined;
+    for (let file = this.#fileOf(x - farthest); file <= last; file++) {
+      for (const other of this.#files[file]) {
+        if (latest !== undefined && other.order < latest.order) continue;
+        const reach = 1.6 * Math.max(other.module, module);
+        if (
+          Math.abs(other.x - x) < reach &&
+          Math.abs(other.y - y) < reach &&
+          other.module < 2.5 * module &&
+          module < 2.5 * other.module
+        ) {
+          latest = other;
+        }
+      }
+    }
+    return latest;
+  }
+
+  /** Average another crossing into a sighting. */
+  merge(sighting: Sighting, x: number, y: number, module: number): void {
+    const before = this.#fileOf(sighting.x);
+    sighting.count++;
+    sighting.x += (x - sighting.x) / sighting.count;
+    sighting.y += (y - sighting.y) / sighting.count;
+    sighting.module += (module - sighting.module) / sighting.count;
+    if (this.#fileOf(sighting.x) === before) return;
+    const file = this.#files[before];
+    file.splice(file.indexOf(sighting), 1);
+    this.add(sighting);
+  }
+
+  /** Forget what no row from this one on could cross. Every limit in {@link nearest} and {@link confirmColumn} is a multiple of the module size, and together they come to less than this. */
+  closeAbove(row: number): void {
+    for (const [i, file] of this.#files.entries()) {
+      this.#files[i] = file.filter(
+        ({ y, module }) => row - y < 10 * module + 2
+      );
+    }
+  }
+}
 
 /** Rows to scan between looks at the clock. */
 const ROWS_PER_CHECK = 16;
@@ -203,14 +253,13 @@ const ROWS_PER_CHECK = 16;
 const sightings = (matrix: BitMatrix, expired: () => boolean): Sighting[] => {
   const { bits, width, height } = matrix;
   const found: Sighting[] = [];
-  let open: Sighting[] = [];
+  const open = new OpenSightings(width);
   const starts = new Int32Array(width + 2);
 
   for (let y = 1; y < height; y++) {
     if (y % ROWS_PER_CHECK === 0) {
       if (expired()) return [];
-      const row = y;
-      open = open.filter((sighting) => isWithinReach(sighting, row));
+      open.closeAbove(y);
     }
     const row = y * width;
     let runs = 0;
@@ -244,76 +293,82 @@ const sightings = (matrix: BitMatrix, expired: () => boolean): Sighting[] => {
       const center = confirmColumn(matrix, Math.trunc(x), y, core, module * 12);
       if (center === null) continue;
 
-      const known = nearest(open, x, center, module);
-      if (known === undefined) {
-        if (found.length > GRAIN_LIMIT) return [];
-        const sighting = { x, y: center, module, count: 1 };
-        found.push(sighting);
-        open.push(sighting);
+      const known = open.nearest(x, center, module);
+      if (known !== undefined) {
+        open.merge(known, x, center, module);
         continue;
       }
-      known.count++;
-      known.x += (x - known.x) / known.count;
-      known.y += (center - known.y) / known.count;
-      known.module += (module - known.module) / known.count;
+      const order = found.length;
+      const sighting = { x, y: center, module, count: 1, order };
+      found.push(sighting);
+      open.add(sighting);
     }
   }
   return found;
 };
 
-/** Score a sighting by its rings in every direction, and centre it on them. */
+/** The most a pair of opposite rays can add to a score. */
+const MAX_PER_PAIR = 1.7;
+/** The score a sighting needs before it is centred on its rings, which can only help it so far: of 7,605 that ended above 6, 37 began below this, and none of the 1,401 that ended above 8. */
+const MIN_FIRST = 2;
+
+/** What the outer edge of the dark ring adds, if it was found and is about where a finder has it. */
+const borderScore = (edges: Float64Array): number => {
+  const outer = edges[1];
+  const border = edges[2];
+  if (border === 0) return 0;
+  const spread = Math.abs(Math.log(border / outer / 1.4));
+  return spread < 0.35 ? 0.35 * (1 - spread / 0.35) : 0;
+};
+
+/** Score a sighting by its rings in every direction, and centre it on them. Most are texture, so it stops once the score cannot come to enough. */
 const examine = (
   matrix: BitMatrix,
   { x, y, module, count }: Sighting
-): FinderCandidate => {
+): FinderCandidate | null => {
   const half = RAYS / 2;
-  const inner = new Float64Array(RAYS);
-  const outer = new Float64Array(RAYS);
-  const border = new Float64Array(RAYS);
-  const edges = new Float64Array(3);
+  const reach = module * RAY_REACH;
+  const front = new Float64Array(3);
+  const behind = new Float64Array(3);
   let cx = x;
   let cy = y;
   let score = 0;
 
-  for (let pass = 0; pass < 2; pass++) {
-    for (let ray = 0; ray < RAYS; ray++) {
-      const reach = module * RAY_REACH;
-      const seen = walkRings(matrix, cx, cy, COS[ray], SIN[ray], reach, edges);
-      inner[ray] = seen ? edges[0] : 0;
-      outer[ray] = seen ? edges[1] : 0;
-      border[ray] = seen ? edges[2] : 0;
-    }
-
+  for (const least of [MIN_FIRST, MIN_QUALITY]) {
     score = 0;
     let shiftX = 0;
     let shiftY = 0;
     let used = 0;
     // Opposite rays are judged together, so that perspective pushing the centre off does not count against a true finder.
     for (let ray = 0; ray < half; ray++) {
-      const back = ray + half;
-      if (inner[ray] === 0 || inner[back] === 0) continue;
+      if (score + (half - ray) * MAX_PER_PAIR < least) return null;
+      const dx = COS[ray];
+      const dy = SIN[ray];
+      if (
+        !walkRings(matrix, cx, cy, dx, dy, reach, front) ||
+        !walkRings(matrix, cx, cy, -dx, -dy, reach, behind)
+      ) {
+        continue;
+      }
 
-      const ratio = (outer[ray] + outer[back]) / (inner[ray] + inner[back]);
+      const ratio = (front[1] + behind[1]) / (front[0] + behind[0]);
       const error = Math.abs(Math.log(ratio / (5 / 3)));
       if (error > 0.45) continue;
 
       score += 1 - error / 0.45;
-      score -= Math.min(0.5, Math.abs(Math.log(outer[ray] / outer[back])));
-      for (const side of [ray, back]) {
-        if (border[side] === 0) continue;
-        const spread = Math.abs(Math.log(border[side] / outer[side] / 1.4));
-        if (spread < 0.35) score += 0.35 * (1 - spread / 0.35);
-      }
+      score -= Math.min(0.5, Math.abs(Math.log(front[1] / behind[1])));
+      score += borderScore(front) + borderScore(behind);
 
-      const offset = (outer[ray] - outer[back]) / 2;
+      const offset = (front[1] - behind[1]) / 2;
       if (Math.abs(offset) < module * 1.5) {
-        shiftX += offset * COS[ray];
-        shiftY += offset * SIN[ray];
+        shiftX += offset * dx;
+        shiftY += offset * dy;
         used++;
       }
     }
+    if (score < least) return null;
 
-    if (pass === 0 && used > 3) {
+    if (least === MIN_FIRST && used > 3) {
       cx += (2 * shiftX) / used;
       cy += (2 * shiftY) / used;
     }
@@ -323,20 +378,77 @@ const examine = (
     x: cx,
     y: cy,
     module,
-    quality: score >= MIN_QUALITY ? score + Math.min(2, count / module) : 0,
+    quality: score + Math.min(2, count / module),
     matrix
   };
 };
 
-/** Find the `limit` most finder-like places in a matrix, best first. Finds nothing if `expired` turns true on the way. */
+/** Crossings, per pixel of module size, of a finder seen at once. A whole one has three, and texture that matches by chance seldom has two in line. */
+const SEEN_AT_ONCE = 1.5;
+/** Places to look among first: the three of one symbol and room for what is mistaken for one. */
+const FIRST_LOOK = 12;
+/** Places to consider in the end. */
+const LONG_LOOK = 48;
+/** Rows can match this often before the frame is taken to be covered in texture or grain. A finder that stands out from that is still found, and one that does not cannot be picked out of it. */
+const TEXTURED = 6000;
+
+const best = (
+  candidates: readonly FinderCandidate[],
+  limit: number
+): FinderCandidate[] =>
+  candidates.toSorted((a, b) => b.quality - a.quality).slice(0, limit);
+
+/** A finder search that can stop early. */
+export interface FinderSearch {
+  /** The few places that stand out most, best first. */
+  readonly clearest: readonly FinderCandidate[];
+  /** Everywhere that could be a finder, best first. Examines the places left out so far, unless there is no time to or the frame is so full of texture that nothing faint could be told from it. */
+  readonly all: () => readonly FinderCandidate[];
+}
+
+/**
+ * Look for finders in a matrix, the ones that stand out first.
+ *
+ * Cloth, gravel or a halftone behind a symbol matches the rough test for a finder thousands of times over, and examining each match takes far longer than reading the symbol. The finders of a sharp symbol are not hard to tell apart from it: many rows in line cross them. So those places are examined at once and the rest only if the symbol does not read.
+ *
+ * Finds nothing if `expired` turns true on the way.
+ */
+export const searchFinders = (
+  matrix: BitMatrix,
+  expired: () => boolean = () => false
+): FinderSearch => {
+  const examineAll = (some: readonly Sighting[]): FinderCandidate[] => {
+    const candidates: FinderCandidate[] = [];
+    for (const sighting of some) {
+      if (expired()) return [];
+      const candidate = examine(matrix, sighting);
+      if (candidate !== null) candidates.push(candidate);
+    }
+    return candidates;
+  };
+
+  const clear: Sighting[] = [];
+  const faint: Sighting[] = [];
+  const found = sightings(matrix, expired);
+  for (const sighting of found) {
+    const crossings = sighting.count / sighting.module;
+    if (crossings >= SEEN_AT_ONCE) clear.push(sighting);
+    else if (crossings >= MIN_ROWS) faint.push(sighting);
+  }
+  const examined = examineAll(clear);
+  const clearest = best(examined, FIRST_LOOK);
+  let all = found.length > TEXTURED ? clearest : null;
+  return {
+    clearest,
+    all: () => {
+      all ??= best([...examined, ...examineAll(faint)], LONG_LOOK);
+      return all;
+    }
+  };
+};
+
+/** Find the most finder-like places in a matrix, best first. Finds nothing if `expired` turns true on the way. */
 export const detectFinders = (
   matrix: BitMatrix,
-  expired: () => boolean = () => false,
-  limit = 48
-): FinderCandidate[] =>
-  sightings(matrix, expired)
-    .filter(({ count, module }) => count >= MIN_ROWS * module)
-    .flatMap((sighting) => (expired() ? [] : [examine(matrix, sighting)]))
-    .filter(({ quality }) => quality > 0)
-    .toSorted((a, b) => b.quality - a.quality)
-    .slice(0, limit);
+  expired?: () => boolean
+): readonly FinderCandidate[] => searchFinders(matrix, expired).all();
