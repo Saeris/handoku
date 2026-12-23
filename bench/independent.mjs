@@ -5,16 +5,18 @@
  *
  * Every build is given the same pixels: flattened onto white, converted to sRGB, and capped at 1600 pixels wide as the other benches do.
  *
- * Fetch the images first with `yarn corpus:independent-qr` and `yarn corpus:dynamsoft`.
+ * Fetch the images first with `yarn corpus:independent-qr`, `yarn corpus:dynamsoft` and `yarn corpus:qr-deb-trl`.
  *
  * Usage:
  *   node bench/independent.mjs --label new                       this checkout's `dist/`, no time budget
  *   node bench/independent.mjs --label new --budget 120
  *   node bench/independent.mjs --label old --dist <other>/dist   another build
  *   node bench/independent.mjs --label new --sets jsqr,dynamsoft
+ *   node bench/independent.mjs --label new --workers 1           one image at a time, for budgets on a busy machine
  *   node bench/independent.mjs --label smoke --limit 5           a few images of each set, to check the plumbing
  */
 
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
@@ -43,6 +45,14 @@ const images = async (directory) =>
     .toSorted();
 
 const qr = (text) => ({ format: `qr_code`, text });
+
+/**
+ * Which half of `qr-deb-trl` a symbol is in: `tune` may be looked at and developed against, and `held-out` may only be scored. It follows from the payload (or the pair, where none is recorded), so every photograph of one symbol is on the same side. Do not change it: that would move images already looked at into the held-out half.
+ */
+const splitOf = (symbol) =>
+  createHash(`sha256`).update(symbol).digest()[0] % 2 === 0
+    ? `tune`
+    : `held-out`;
 
 /**
  * Each set as a list of entries: `truth` is the symbols known to be in the image, or `null` where the source does not say what it holds, and `excluded` names the rule that keeps an image out of the score.
@@ -135,6 +145,41 @@ const SETS = {
       }
     }
     return entries;
+  },
+
+  async "qr-deb-trl"(root) {
+    const metadata = await readFile(join(root, `capture_metadata.csv`), `utf8`);
+    const [head, ...rows] = metadata
+      .replace(/^\uFEFF/, ``)
+      .trim()
+      .split(/\r?\n/)
+      .map((line) => line.split(`,`));
+    return rows.map((cells) => {
+      const row = Object.fromEntries(head.map((name, i) => [name, cells[i]]));
+      // Both shots of a static pair were taken with the phone at rest.
+      const kind =
+        row.role === `reference` || row.category === `static`
+          ? `sharp`
+          : `blurred`;
+      const split = splitOf(row.payload || row.pair_id);
+      return {
+        file: row.relative_path,
+        groups: {
+          split,
+          kind,
+          both: `${split} ${kind}`,
+          motion:
+            kind === `blurred`
+              ? `blurred ${row.category}`
+              : `sharp ${row.category === `static` ? `static` : `reference`}`,
+          phone: `${kind} ${row.phone_model || `unknown phone`}`,
+          ...(kind === `blurred` && {
+            shutter: `blurred ${row.shutter || `unknown shutter`}`
+          })
+        },
+        truth: row.payload === `` ? null : [qr(row.payload)]
+      };
+    });
   },
 
   async dynamsoft(root) {
@@ -256,6 +301,9 @@ if (isMainThread) {
   const dist = resolve(option(`dist`, join(ROOT, `dist`)));
   const budget = Number(option(`budget`, `0`));
   const limit = Number(option(`limit`, `0`));
+  const workers = Number(
+    option(`workers`, String(Math.min(availableParallelism(), 16)))
+  );
   const sets = option(`sets`, Object.keys(SETS).join(`,`)).split(`,`);
   await mkdir(RESULTS, { recursive: true });
 
@@ -275,7 +323,7 @@ if (isMainThread) {
     const started = Date.now();
     const results = [];
     const queue = entries.map((entry, index) => ({ entry, index }));
-    const count = Math.min(availableParallelism(), 16, entries.length);
+    const count = Math.min(workers, entries.length);
     // Handed out one at a time, so a slow image holds up one worker and no more.
     const run = async () => {
       const worker = new Worker(import.meta.filename, {

@@ -19,7 +19,14 @@ const RUNS = [
   [`new`, 1000],
   [`new`, 120]
 ];
-const SETS = [`jsqr`, `opencv-qr`, `csqr-d`, `curved-surfaces`, `dynamsoft`];
+const SETS = [
+  `jsqr`,
+  `opencv-qr`,
+  `csqr-d`,
+  `curved-surfaces`,
+  `qr-deb-trl`,
+  `dynamsoft`
+];
 
 const FORMAT = {
   EAN_13: `ean_13`,
