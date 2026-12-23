@@ -51,7 +51,13 @@ export interface Point {
  * lookup against a product database wants to know it has a GTIN-12 rather than
  * a GTIN-13.
  */
-export type BarcodeFormat = `qr_code` | `ean_13` | `ean_8` | `upc_a` | `upc_e`;
+export type BarcodeFormat =
+  | `qr_code`
+  | `ean_13`
+  | `ean_8`
+  | `upc_a`
+  | `upc_e`
+  | `code_128`;
 
 /** What a successful decode yields. */
 export interface DecodedSymbol {

@@ -1,3 +1,4 @@
+import { encodeCode128 } from "etiket";
 import { describe, expect, it } from "vite-plus/test";
 import { composeLinearDecoder } from "../linear/compose.js";
 import { createLinearDecoder } from "../linear/decoder.js";
@@ -8,6 +9,7 @@ import {
   R_CODES,
   UPC_E_PARITY
 } from "../linear/patterns.js";
+import { code128 } from "../linear/symbologies/code-128.js";
 import { eanUpc } from "../linear/symbologies/ean-upc.js";
 import type { BarcodeFormat, GrayImage } from "../types.js";
 import {
@@ -50,7 +52,8 @@ const SAMPLES: readonly (readonly [BarcodeFormat, readonly number[]])[] = [
   [`ean_13`, ean13(`5901234123457`)],
   [`upc_a`, ean13(`0036000291452`)],
   [`ean_8`, ean8(`96385074`)],
-  [`upc_e`, upcE([1, 2, 3, 4, 5, 6], 5)]
+  [`upc_e`, upcE([1, 2, 3, 4, 5, 6], 5)],
+  [`code_128`, encodeCode128(`WHERE`)]
 ];
 
 /** The fastest of several attempts, so that a machine busy with something else does not fail a timing test. */
@@ -85,6 +88,28 @@ describe(`the time budget`, () => {
     for (const timeBudgetMs of [Number.NaN, -1]) {
       expect(() => createLinearDecoder({ timeBudgetMs })).toThrow(/handoku:/);
     }
+  });
+});
+
+describe(`composing a decoder`, () => {
+  it(`reads exactly the symbologies it was given`, () => {
+    const parcel = renderWidths(encodeCode128(`PARCEL-1`));
+    const product = renderWidths(ean13(`5901234123457`));
+
+    const both = composeLinearDecoder({ symbologies: [eanUpc(), code128()] });
+    expect(both.decode(parcel)?.value).toBe(`PARCEL-1`);
+    expect(both.decode(product)?.value).toBe(`5901234123457`);
+
+    const parcels = composeLinearDecoder({ symbologies: [code128()] });
+    expect(parcels.decode(parcel)?.value).toBe(`PARCEL-1`);
+    expect(parcels.decode(product)).toBeNull();
+  });
+
+  it(`refuses an image whose size does not match its data, as every entry point does`, () => {
+    const decoder = composeLinearDecoder({ symbologies: [code128()] });
+    expect(() =>
+      decoder.decode({ data: new Uint8ClampedArray(10), width: 4, height: 4 })
+    ).toThrow(/handoku:/);
   });
 });
 

@@ -6,6 +6,7 @@
 
 import type { BarcodeFormat, DecodedSymbol, GrayImage } from "../types.js";
 import { composeLinearDecoder, type SweepOptions } from "./compose.js";
+import { code128 } from "./symbologies/code-128.js";
 import { eanUpc, type EanUpcFormat } from "./symbologies/ean-upc.js";
 import type { Symbology } from "./symbology.js";
 
@@ -41,7 +42,9 @@ export const createLinearDecoder = ({
     EAN_UPC.has(format)
   );
 
-  const others = new Map<BarcodeFormat, () => Symbology>();
+  const others = new Map<BarcodeFormat, () => Symbology>([
+    [`code_128`, code128]
+  ]);
 
   // A name nothing here reads would otherwise be a decoder that never finds anything, with no sign of why.
   for (const format of formats) {
