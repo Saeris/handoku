@@ -1,110 +1,279 @@
 # What the linear decoder supports
 
-The same split as `qr-coverage.md`, for the same reason. **Symbology
-coverage** is which barcode families the decoder can represent at all.
-**Imaging coverage** is the conditions under which a photograph of one
-actually decodes. A gap in the first is a missing feature; a gap in the
-second is a robustness problem, and they are fixed by different work.
+The same split as `qr-coverage.md`, for the same reason. **Symbology coverage** is which barcode families the decoder can represent at all. **Imaging coverage** is the conditions under which a photograph of one actually decodes. A gap in the first is a missing feature; a gap in the second is a robustness problem, and they are fixed by different work.
 
-One difference from QR matters more than any other here, and most of the
-design follows from it: **a linear barcode has no error correction.** A QR
-symbol carries Reed-Solomon, so it either reconstructs or it does not, and a
-wrong read is essentially impossible. These have a single check digit, which
-one wrong reading in ten passes by chance. The failure this decoder is built
-to avoid is therefore not "no result" — it is a confident wrong number, which
-sends a caller to look up a product that does not exist.
+One difference from QR matters more than any other here, and most of the design follows from it: **a linear barcode has no error correction.** A QR symbol carries Reed-Solomon, so it either reconstructs or it does not, and a wrong read is essentially impossible. These have a check digit at best, which one wrong reading in ten passes by chance. The failure this decoder is built to avoid is therefore not "no result". It is a confident wrong number, which sends a caller to look up a product that does not exist. Zero misreads outranks recognition everywhere below.
 
 ## Symbology coverage
 
-| family      | status            | notes                                        |
-| ----------- | ----------------- | -------------------------------------------- |
-| EAN-13      | full              | includes JAN, ISBN (978/979), ISSN (977)     |
-| UPC-A       | full              | reported as 12 digits, padded to 13 to match |
-| EAN-8       | full              | double agreement required                    |
-| UPC-E       | full              | **opt in**; expanded to the GTIN-12 it means |
-| Code 128    | **not supported** | see "The gap field testing found"            |
-| ITF-14      | **not supported** | see below                                    |
-| GS1 DataBar | **not supported** | see below                                    |
-| Code 39     | **not supported** | see below                                    |
+| family          | format     | default     | what is reported                                                     |
+| --------------- | ---------- | ----------- | -------------------------------------------------------------------- |
+| EAN-13          | `ean_13`   | **on**      | 13 digits; includes JAN, ISBN (978/979), ISSN (977)                  |
+| UPC-A           | `upc_a`    | **on**      | 12 digits, as printed                                                |
+| EAN-8           | `ean_8`    | **on**      | 8 digits                                                             |
+| UPC-E           | `upc_e`    | opt in      | expanded to the GTIN-12 it means                                     |
+| Code 128        | `code_128` | opt in      | text, all three code sets, shifts and FNC4 Latin-1; `]C0`            |
+| GS1-128         | `code_128` | opt in      | as Code 128, `]C1`, leading FNC1 left out and later ones as `\u001d` |
+| ITF, ITF-14     | `itf`      | opt in      | digits; fourteen of them unless other lengths are named              |
+| Code 39         | `code_39`  | opt in      | text; check character and full ASCII by option                       |
+| Codabar         | `codabar`  | opt in      | digits and punctuation, start and stop letters by option             |
+| Code 93         | `code_93`  | opt in      | text, full ASCII always                                              |
+| GS1 DataBar     | `databar`  | opt in      | 14-digit GTIN, from the Omnidirectional and Truncated forms          |
+| DataBar, others | none       | not read    | Stacked and Stacked Omnidirectional, Limited, Expanded               |
+| EAN supplements | none       | not read    | the main symbol beside them is                                       |
+| Code 32, PZN    | `code_39`  | not decoded | the Code 39 they are made of comes back as it is                     |
+
+The names are the W3C `BarcodeDetector` ones. That specification has none for DataBar; `databar` is what the ZXing-based polyfills of it use.
+
+### What is on by default, and why
+
+The default is still `ean_13`, `upc_a` and `ean_8`. Two questions decided it for each format.
+
+**Would the evidence allow it?** This is how often ordinary picture content passes for the symbology.
+
+| format     | structure                                             | integrity check              | rows that must agree | would the evidence allow it on by default?                                  |
+| ---------- | ----------------------------------------------------- | ---------------------------- | -------------------- | --------------------------------------------------------------------------- |
+| `code_128` | 11 modules in 6 elements, fixed bar parity, long stop | mod 103                      | 4                    | yes                                                                         |
+| `code_93`  | 9 modules in 6 elements, 48 of 56 patterns            | two of mod 47                | 4                    | yes                                                                         |
+| `databar`  | two finders, four characters in different alphabets   | mod 79, spelt by the finders | 4                    | yes                                                                         |
+| `itf` (14) | two wide in five, short guards                        | mod 10, and the length       | 8                    | only at fourteen digits; at any length a part of a symbol is a valid symbol |
+| `upc_e`    | six digits and a parity pattern                       | mod 10, spelt by the parity  | 4                    | no                                                                          |
+| `code_39`  | three wide in nine, self-checking                     | none unless asked for        | 8                    | no                                                                          |
+| `codabar`  | two or three wide in seven, self-checking             | none                         | 8                    | no; three characters at least, because one or two are what artwork spells   |
+
+**Would a caller of today want it?** No. A default reader is a product lookup, and it would start receiving parcel tracking numbers from a frame that has both. Changing the default would change what existing code returns, so all of them are asked for by name, including the three strong ones. If a "read anything" preset is ever wanted, `code_128`, `code_93` and `databar` are the ones to put in it.
 
 ### Why UPC-E is off by default
 
-A measurement, not a preference. Six digits plus a parity pattern is thin
-evidence, and a UPC-E's 35 runs fit **inside** a full EAN-13's 59 — so it can
-match a fragment of a longer symbol. Enabled by default it produced 14 false
-positives on a corpus containing no UPC-E at all, which was every misread in
-that run. Tried last and given double agreement it produced one. Asked for
-explicitly, none of them are anyone's surprise.
+Six digits plus a parity pattern is thin evidence, and a UPC-E's 33 runs fit inside a full EAN-13's 59, so it can match a fragment of a longer symbol. As version 0.1 stood, asked for alone, it reported 131 codes that were not there and about 105 misreads over the collections below. Clear space on both sides, digits of even width, digits that have to fit and double agreement took those to none and none. It is still the one product format that errs when a single row is enough: three different fragments of ArTe-Lab's EAN-13s, in four photographs. That is why it stays opt-in.
 
-The parity of its six digits encodes the **check** digit, the inverse of
-EAN-13 where it encodes the first. Reusing the EAN path would not have
-failed — it would have produced a plausible wrong number.
+The parity of its six digits encodes the **check** digit, the inverse of EAN-13 where it encodes the first.
 
 ## Imaging coverage
 
-Measured against the ArTe-Lab Medium 1D corpus (430 images, CC BY 3.0), split
-by whether the camera had autofocus. `yarn corpus:barcodes` fetches it;
-`node bench/barcodes.mjs` scores it.
+### ArTe-Lab
 
-| subset            | images | correct   | misread |
-| ----------------- | ------ | --------- | ------- |
-| With autofocus    | 215    | **91.6%** | 0       |
-| Without autofocus | 215    | **26.5%** | 0       |
-| Total             | 430    | **59.1%** | 1       |
+Photographs of EAN-13 from camera phones (CC BY 3.0), split by whether the camera had autofocus. `yarn corpus:barcodes` fetches it and `yarn bench:barcodes` scores it.
 
-The no-autofocus half is the honest number for a phone in a shop, and it is
-the half worth working on. The gap between 91.6% and 26.5% is almost entirely
-defocus blur.
+| subset            | 0.1             | four rows agreeing | now                 | misread, 0.1 | misread, now |
+| ----------------- | --------------- | ------------------ | ------------------- | ------------ | ------------ |
+| With autofocus    | 197/214 = 92.1% | 197/214 = 92.1%    | **200/214 = 93.5%** | 1            | 0            |
+| Without autofocus | 57/213 = 26.8%  | 60/213 = 28.2%     | **70/213 = 32.9%**  | 0            | 0            |
+| Total             | 254/427 = 59.5% | 257/427 = 60.2%    | **270/427 = 63.2%** | 1            | 0            |
 
-### The one misread
+**The total used to be 430, and is now 427.** The rule is that a photograph whose truth file is empty is not scored, because no answer to it can be right or wrong; there are three, and the bench prints how many it left out. One truth is corrected: `Dataset2/Foto(839).jpg` shows `7321925005431`. Over the old 430 the three totals are 59.1%, 59.8% and 62.8%. The first two columns are the earlier counts over the new number of images, not a new run.
 
-`Dataset1/PICT00daw23.JPG` reads `3434730701253` against an expected
-`3434730707835`. The first eight digits match, so the left half read
-correctly and the right half did not — and the wrong result still passed its
-check digit, which is precisely the one-in-ten case. Pre-existing, not from
-the UPC-E work. Recorded rather than tuned away, because tuning against a
-single corpus image is how a decoder gets fitted to its benchmark.
+The gain is from the rules for small symbols below, which make each row surer of itself, so that fewer have to agree. Asking for rows that share no pixels costs 2 photographs and asking for two rows and not four gives back about 6.
 
-## The gap field testing found
+The half without autofocus is the honest number for a phone in a shop. The gap between the two is almost entirely defocus blur.
 
-Field use surfaced what a corpus could not: **retail packaging often cannot
-fit an EAN-13**, and reaches for a smaller symbology. This is the single
-largest remaining coverage gap, and the corpus above cannot see it — the
-ArTe-Lab images are all EAN-13, so the benchmark scores 100% on a decoder
-that handles none of these.
+### ZXing and zxing-cpp
 
-In rough order of value for a product-identification path:
+The black-box test images of both projects, pinned to a commit each (Apache-2.0). `yarn corpus:blackbox` fetches them and `yarn bench:linear` runs each format **alone** over all 2,984 images of all three collections. Alone is the strict way to ask: a decoder that stops at its first answer hides the wrong ones it would have given next.
 
-- **GS1 DataBar** (Omnidirectional, Stacked, Expanded). Designed for exactly
-  this constraint — small consumer items — and mandatory on US coupons. The
-  highest-value addition.
-- **Code 128** / **GS1-128**. Variable length, very common on cartons and
-  shipping labels, and carries application identifiers rather than a bare
-  GTIN.
-- **ITF-14** for shipping cases; simple to add once run extraction is shared.
-- **Code 39**, older and lower density, still found on library and asset tags.
+| format           | own sets                                                   | correct       | misread | false positives elsewhere |
+| ---------------- | ---------------------------------------------------------- | ------------- | ------- | ------------------------- |
+| `ean_13`         | ArTe-Lab and nine others                                   | 431/651       | 0       | 0                         |
+| `ean_8`          | zxing-cpp-1 5/9, zxing-1 5/8                               | 10/17         | 0       | 0                         |
+| `upc_a`          | nine sets                                                  | 165/243       | 0       | 0                         |
+| `upc_e`          | zxing-cpp-1 3/3, -2 19/26; zxing-1 3/3, -2 38/41, -3 10/11 | 73/84         | 0       | 0                         |
+| `code_128`       | zxing-cpp-1 4/6, -2 12/16; zxing-1 4/7, -2 38/40, -3 0/2   | 58/71 = 81.7% | 0       | 0                         |
+| `itf`, default   | zxing-cpp-1 2/14, -2 0/6; zxing-1 2/14, -2 1/14            | 5/48          | 0       | 0                         |
+| `itf`, 6 to 20   | zxing-cpp-1 11/14, -2 6/6; zxing-1 14/14, -2 13/14         | 44/48 = 91.7% | 0       | 0                         |
+| `code_39`        | zxing-cpp-1 3/4, -2 6/6; zxing-1 3/4, -3 17/17             | 29/31         | 0       | 0                         |
+| `code_39`, ASCII | the same, and zxing-cpp-ext 0/3, zxing-2 0/2               | 29/36         | 0       | 0                         |
+| `codabar`        | zxing-cpp-1 5/11, -2 4/4; zxing-1 7/11                     | 16/26         | 0       | 0                         |
+| `code_93`        | zxing-cpp-1 2/3; zxing-1 2/3                               | 4/6           | 0       | 0                         |
+| `databar`        | zxing-cpp-1 10/13; zxing-1 4/6, -2 6/23                    | 20/42 = 47.6% | 0       | 0                         |
 
-**The expensive parts are already built and are format-agnostic.** The
-binarizer ladder, row sweeping, transposition for sideways symbols, column
-averaging for defocus, and agreement voting all live in
-`src/linear/decoder.ts` and know nothing about EAN. A new symbology is a
-pattern table plus a decode function in the shape of `decodeRow`, reusing
-every rung.
+All together in one decoder the numbers are the same, except that `itf` and `code_39` are then the wider variants.
 
-Two cautions carry over. Variable-length formats like Code 128 have **no
-fixed run count** to sanity-check against, so the guard that keeps UPC-E
-honest does not exist for them — expect to lean harder on agreement. And
-every format added widens the surface for a fragment of one symbology to
-match inside another, which is the mechanism behind every misread this
-decoder has ever produced.
+How to read it:
 
-## Known defect: the time budget is not enforced mid-pass
+- The `ean_13` row counts the default three together, because a UPC-A asked for as an EAN-13 is turned away. Asked for alone it is 424.
+- Many of these pictures are cropped to the bars, and are not read on purpose: see the next section. With the edge of the frame let through as clear space, and before the rules for small symbols, `ean_8` read 16, `code_128` 68, `code_39` 31 and 35, `codabar` 26 and `code_93` 6.
+- Six of the `itf` images hold fourteen digits. The default reads five and misses a slanted one. The other 42 are other lengths, which it is right not to read.
+- `zxing/rss14-1` and `-2` contain stacked symbols and heavy blur. `zxing/ean13-5` and `upca-6` are blurred past reading and score nothing.
+- Many of the sets have fewer than ten images. Six Code 93s say that it works, not how often.
+- `upc_a` was 171 and `ean_8` 12 before the rules for small symbols. At least six of the `upc_a` are between 1.35 and 1.5 pixels per module.
+- `ALSO_PRESENT` in the bench lists the pictures that hold a barcode their collection does not mention, each checked by eye. Without it, correct reads of the barcode on a syrup bottle count as false positives.
 
-`timeBudgetMs` is checked **between** rungs of the ladder, not inside one, so
-a 120ms budget yields roughly a 190ms median and a 1526ms worst case. It
-bounds how many passes are attempted, not how long one takes.
+## Photographs nothing was tuned on
 
-Enforcing it properly cost 6 points of recognition, so it is documented
-rather than fixed. A caller that needs a hard bound should run the decoder in
-a worker, where the deadline can be enforced by not waiting for it — which is
-what `examples/astro` does, and why it passes `timeBudgetMs: 0`.
+Two collections are kept for checking only. They are scored once when a piece of work is finished, and what they miss is not looked at, because after that they would be one more set the decoder was fitted to. A wrong value is looked at, being a bug.
+
+**DEAL** (KAIST, CC BY 4.0), `yarn corpus:deal` and `yarn bench:deal`:
+
+| set                 | images | four rows agreeing | now   | wrong, before | wrong, now |
+| ------------------- | ------ | ------------------ | ----- | ------------- | ---------- |
+| EAN-13 (test split) | 2,000  | 1,478              | 1,444 | 1             | 0          |
+| EAN-8               | 90     | not run            | 70    | not run       | 0          |
+
+Four of its labels disagree with the number printed in the photograph, and are corrected in the bench with what each one shows; its record says that up to 25 are wrong. The one real misread, `5029730074254` as `6122238072254`, is what [the section on small symbols](#small-symbols-and-the-right-kind-with-the-wrong-digits) is about. The price is 34 photographs. How much of that is each rule was not measured, because measuring it would be tuning.
+
+**Dynamsoft's synthetic set**, 8,000 images, each symbology alone. The scripts that fetch and score it are not in this branch yet.
+
+| symbology       | images | before | product codes surer | every format surer |
+| --------------- | ------ | ------ | ------------------- | ------------------ |
+| EAN-13          | 319    | 269    | 258                 | 258                |
+| EAN-8           | 319    | 289    | 284                 | 284                |
+| UPC-A           | 318    | 271    | 268                 | 268                |
+| UPC-E           | 318    | 296    | 297                 | 297                |
+| Codabar         | 319    | 260    | 260                 | 259                |
+| Code 93         | 319    | 236    | 234                 | 218                |
+| Code 128        | 319    | 221    | 221                 | 201                |
+| GS1-128         | 319    | 204    | 202                 | 178                |
+| Code 39         | 319    | 214    | 208                 | 208                |
+| ITF, any length | 319    | 264    | 263                 | 262                |
+
+Nothing in it is read wrong in either of the last two columns, and there are no false positives, for any format. There were four wrong answers before. For the second column it was scored twice, because the first time, with two rows for every format, one Code 93 came back wrong. For the third, once.
+
+The rules for the other formats cost 20 of the Code 128s here, 24 of the GS1-128s and 16 of the Code 93s, where they cost none of the photographs above. DEAL, which has only product codes, reads the same.
+
+## Symbols that do not fit the frame
+
+A camera held too close sees part of a symbol, and part of one symbol can be the whole of another. Nothing in the photographs above shows this, because hardly any of them is cut. `yarn bench:cropped` makes symbols of every format, cuts them, and gives the pieces to every reader. Every row is cut in the same place, so agreement is no defence.
+
+Times read as something else in 2,000,000 symbols of each of the ten formats, every reader alone, at one to six pixels per module. "0.1" is from an earlier run of 200,000 at one and a half to six, times ten; "the frame rules" are the two below, and "now" adds the rules for small symbols, in every format. In 0.1 whole symbols with the right kind and the wrong content came to 300, over every format:
+
+| what was cut   | what it was read as                                                | 0.1   | with the frame rules | now |
+| -------------- | ------------------------------------------------------------------ | ----- | -------------------- | --- |
+| both ends      | UPC-A as `ean_8`                                                   | 1,120 | 0                    | 0   |
+| both ends      | anything as `upc_e`                                                | 8,120 | 0                    | 0   |
+| both ends      | everything else                                                    | 530   | 1                    | 0   |
+| one end        | UPC-A as `ean_8`                                                   | 540   | 0                    | 0   |
+| one end        | anything as `upc_e`                                                | 8,850 | 0                    | 0   |
+| one end        | everything else                                                    | 460   | 2                    | 0   |
+| nothing, whole | a product code as another product code                             |       | 1,532                | 0   |
+| nothing, whole | another kind as a product code                                     | 5,180 | 17                   | 0   |
+| nothing, whole | `code_128`, `code_39`, `code_93`, `databar` with the wrong content |       | 313                  | 0   |
+| nothing, whole | another kind as `codabar`                                          |       | 6                    | 0   |
+
+Two rules did it.
+
+**The edge of the frame is not clear space**, on either side, for any symbology. It was let through because a tight crop would read and because start and stop patterns seemed enough. They are not: a frame cuts between characters as well, and bars from two neighbouring Code 39 characters spell a start. A check character helps, but Code 128 and Code 93 each read part of themselves about once in 750,000. DataBar asks for no clear space, has a fixed number of runs, and was never caught. The cost is every picture cropped to the bars.
+
+**Digits are as wide as their neighbours**, within a fifth and a pixel. A product code was never checked for this, so four runs of anything were a digit, and a whole ITF or Code 128 passed for an EAN-13. It costs 3 of the 894 EAN-13 and UPC-A photographs, one of them in ArTe-Lab.
+
+**What is covered and not cut** cannot be settled here. If something light lies over both ends of a symbol, the piece between has clear space like any other, and nothing in the row says otherwise: a UPC-A comes back as an `ean_8` once in 7,500 of those, where it was once in 2,800, and with `upc_e` asked for an EAN-13 does once in 12,400. A Code 39 comes back as part of itself once in 200,000 and an ITF as a Code 39 once in 330,000.
+
+These are not near misses that a stricter limit would catch. Drawn at 40 to 60 pixels per module, where rounding is nothing, the same pieces read at the same rate, and nearly all fit to a hundredth of a module: the bars between the strips _are_ that other symbol. Refusing a `code_39` of one character would remove half of its share and every real one. What could tell is other rows, if the strip does not cover the whole height, or the digits printed underneath, and neither is in a row of widths. What did not fit exactly, some 40 in 20 million as `codabar` and `code_39`, went with the rules for small symbols.
+
+## Small symbols, and the right kind with the wrong digits
+
+A product code used to come back as another of the same kind, check digit and all. Of what the bench found, 95% was drawn at 2.25 pixels per module or less, and nearly all with bars at least a tenth of a module too wide or narrow. In 73% the wrong digits were a 1 for a 7 or a 2 for an 8 and back, which have their edges in the same places and differ only in how thick the bars are; the rest were one edge off by a module. A check digit catches any single wrong digit, so it took two at once, and it always did.
+
+The photograph that showed it, in DEAL, is a sandwich label at 1.19 pixels per module. Seven neighbouring rows of it had the very same widths, because a compressed picture repeats itself, so any number of them would have agreed. **More rows are no defence where the rows are copies.** What a row says has to be good enough alone.
+
+So once a whole symbol has been read, run by run, it is read again as one:
+
+- **The spread of the ink is measured and taken off.** Bars all grow or shrink alike. The guards and the digits that have no twin have bars of known width, and give the amount. Without the guards, a symbol made mostly of 1, 2, 7 and 8 fooled itself.
+- **Every digit is compared by its runs and by the distance between edges of the same kind**, in which the spread cancels. That is what the reference algorithm of ISO/IEC 15420 does.
+- **The two closest runners-up have to be 6 squared pixels behind in all.** Two, because one wrong digit never passes the check. In pixels, because rounding an edge to one is the error.
+- **A module has to be one and a half pixels.**
+- **The digits and the guards have to fit.** Four runs of anything are nearest to some digit, but in a Code 128 not near. This is what turned away the other kinds.
+
+With that in place a single run may be a whole module out, where it was 0.7, and two rows have to agree, where it was four. An `ean_8` and a `upc_e` need four, where it was eight. The other formats still need four or eight: when they were tried at two, before the rules below, a Code 93 of 1.16 pixels per module in Dynamsoft's set came back as another one. Two averaged rows count as two only if they have no pixel in common.
+
+In the worst band there is, 1.45 to 1.8 pixels per module, one in 32 million is still wrong: twins, with the bars as far out as the bench goes. Over one to six pixels nothing was in 8 million.
+
+### The other formats
+
+They had the same trouble, for three different reasons, and a size floor turned out to be the answer to none of them.
+
+| format              | wrong before    | where                                   | what went wrong                                                                                                    |
+| ------------------- | --------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `code_128`          | 1 in 12,000     | 94% under 1.5 pixels per module         | two characters or more, each the next one along; the first that rounded into place was taken                       |
+| `code_93`           | 1 in 111,000    | the same, some up to 2                  | the same                                                                                                           |
+| `databar`           | 1 in 77,000     | the same, some up to 2.2                | two edges of a character off by a module, and a check that passes one wrong number in 79                           |
+| `code_39`           | 1 in 19,000     | all under 1.25 pixels to the narrow bar | `$`, `/`, `+` or `%` for another character: they have no wide bar, so the wider of the narrow ones passed for wide |
+| others as `codabar` | 6 in 20 million | 1 to 1.75                               | runs of one to four modules sorted into narrow and wide                                                            |
+
+- **`code_128`, `code_93`: read again as one symbol**, as a product code is, with the spread taken off, and refused when the closest runners-up are less than 10 squared pixels behind. Two of them count for a Code 128. For a Code 93 it is three, because two wrong characters cannot satisfy both its checks, up to fourteen characters; from there on a few pairs can.
+- **`databar`: the same measure** against the characters with two edges moved, 12 squared pixels for the two closest.
+- **`code_39`, `codabar`, `itf`: the runs have to be two sizes over the whole symbol**, each nearer to its own than to the other, and not scattered by more than a quarter of the difference. They have no check to pass, so there is no next number to be far from. This costs nothing in the bench down to one pixel.
+
+No photograph of the development sets is lost to any of it. Dynamsoft's set loses some, as listed there. In made-up symbols, reading again gains as well as loses: between 1.75 and 2 pixels per module Code 93 went from 91% read to 96%, and Code 128 and DataBar from 96.5% to 95.4% and 72.3% to 71.5%; between 1.5 and 1.75 they went from 54% to 43%, 72% to 47% and 35% to 26%.
+
+In the worst bands nothing was wrong in 6 million DataBars at 1 to 2.2. One Code 128 in 16 million at 1 to 1.8 pixels was 9.3 squared pixels clear, which is why the limit is 10.
+
+## The module structure
+
+- `symbology.ts` is the interface: a row of widths in, a match or nothing out. A match says how many times the usual agreement it needs (`caution`).
+- `symbologies/` has one module per family, and `modules.ts` and `narrow-wide.ts` for what two or more share.
+- `quiet-zone.ts` is the one rule for clear space.
+- `rows.ts` turns pixels into rows of widths, one row at a time.
+- `compose.ts` is the sweep: which rows, in which order, how much agreement, the budget, the corners. It knows no symbology.
+- `decoder.ts` maps format names to symbologies.
+
+What each costs, minified and gzipped with esbuild, on top of the 5,599 bytes (2,615 gzipped) of the sweep:
+
+| symbology | alone, bytes | alone, gzipped | added to the rest, bytes | added to the rest, gzipped |
+| --------- | ------------ | -------------- | ------------------------ | -------------------------- |
+| `eanUpc`  | 4,958        | 2,204          | 4,784                    | 1,974                      |
+| `code128` | 3,887        | 1,879          | 2,285                    | 916                        |
+| `itf`     | 2,420        | 1,165          | 1,377                    | 555                        |
+| `code39`  | 2,702        | 1,364          | 866                      | 365                        |
+| `codabar` | 2,074        | 996            | 521                      | 206                        |
+| `code93`  | 3,286        | 1,607          | 1,391                    | 460                        |
+| `databar` | 3,158        | 1,528          | 3,073                    | 1,352                      |
+
+`createLinearDecoder` went from 6,692 bytes (2,738 gzipped) to 23,961 (10,613), because names are only known when it runs. A caller of today who wants the old size uses `composeLinearDecoder({ symbologies: [eanUpc()] })`, at 10,557 (4,819).
+
+## The time budget
+
+`timeBudgetMs` is enforced inside a pass, and the stated tolerance is 10 ms. It is checked before every row that is read and every eight rows of pixels while a pass is prepared. A test holds it on 12 megapixels of noise.
+
+The earlier version of this file said the budget was only checked between passes and that enforcing it cost 6 points. By 0.1 the first half was no longer true: rows were checked. What overran was preparing a pass, which thresholded the whole image first, and at 12 megapixels that alone took 100 ms. Rows are now thresholded as they are visited, so there is much less to overrun, and it costs no recognition: ArTe-Lab reads the same at 120 ms as with no limit.
+
+Milliseconds per frame, median and worst, on one desktop (`yarn bench:linear-cost`). These and the budgets below are from before the rules for cut and for small symbols, and were not measured again. Timed side by side on 1280 by 720 of noise, the rules for small symbols took 453 ms of processor time to 140 with the default formats and 890 to 406 with all of them, because a start with too little space before it is now turned away first:
+
+| frames                 | budget | 0.1             | now, default formats | now, all formats |
+| ---------------------- | ------ | --------------- | -------------------- | ---------------- |
+| no barcode (QR photos) | none   | 100.0 / 1301.9  | 37.2 / 127.1         | 42.1 / 218.4     |
+| barcode                | none   | 14.9 / 585.9    | 9.9 / 77.5           | 12.6 / 153.6     |
+| blurred barcode        | none   | 316.3 / 566.6   | 47.3 / 97.0          | 76.6 / 128.0     |
+| noise                  | none   | 1426.4 / 1532.7 | 266.3 / 289.4        | 530.3 / 544.8    |
+| noise, 12 megapixels   | none   | 3752.0 / 3757.5 | 820.0 / 832.3        | 1529.4 / 1549.3  |
+| no barcode (QR photos) | 120    | 97.2 / 149.7    | 36.5 / 116.3         | 42.0 / 120.5     |
+| noise, 12 megapixels   | 30     | 99.5 / 102.1    | 30.1 / 30.1          | 30.0 / 30.1      |
+
+Asking for every format costs 13% on an ordinary frame and doubles pure noise, which is still a third of what three formats used to cost.
+
+### Which budget to give a worker
+
+Correct reads by budget, each format alone, on the same desktop:
+
+| budget   | ArTe-Lab, with and without autofocus | `ean_13` | `code_128` | every other format |
+| -------- | ------------------------------------ | -------- | ---------- | ------------------ |
+| 15 ms    | 77, 42                               |          |            |                    |
+| 30 ms    | 152, 57                              | 407      | 67         | no loss            |
+| 60 ms    | 191, 60                              | 418      | 68         | no loss            |
+| 120 ms   | 198, 60                              | 418      | 68         | no loss            |
+| no limit | 198, 60                              | 418      | 68         | no loss            |
+
+With all formats in one decoder, 120 ms loses one `ean_13` of the 651 and nothing else; 30 ms loses 20, with 3 `upc_a`, 5 `code_128` and 4 `codabar`.
+
+**Give a worker 500 ms.** 120 ms is enough here, but a phone is several times slower, and at a quarter of the speed 120 ms there is the 30 ms row. 500 ms keeps the last row at that speed and still ends the worst frame. That factor is an assumption: nothing here has been timed on a phone.
+
+## Tried and rejected
+
+- **Requiring the clear space the specifications ask for**, 7 to 11 modules. Packaging does not leave it. For a full EAN, 2.5 modules rejects everything that 3 does and keeps two more photographs; at 2 the first QR code gets through (4 false positives over the collections).
+- **Letting the edge of the frame stand in for clear space**, on one side or on both. See above. On one side only it still misreads, and it keeps 4 of the 10 Code 128s.
+- **Holding every digit to the average width** of the symbol. It cost 11 of the 198 focused photographs, because perspective makes one end wider than the other. Holding each to its neighbour costs one.
+- **A looser tolerance on its own.** At 0.85 a Code 128 passed for an EAN-8 31 times in a million, against 4 in two million at 0.7. It only became safe, at 1, once the digits had to fit as a whole.
+- **One row.** With the default formats it now gives no misread in 2,984 images and 7 more of ArTe-Lab, but `upc_e` misreads four, and one row is one accident.
+- **A size floor for the other formats.** 1.5 pixels lost 4 Code 128 photographs of 71, 2 Code 39 of 31, 4 Codabar of 26 and 2 ITF of 48. The rules they have lose none.
+- **A lower floor for product codes.** 1.35 pixels keeps 6 more UPC-A photographs, and lets 7 wrong numbers in 16 million through just above it.
+- **Fitting the grid to nearby digits instead of to each one.** A wider window misread labels on curved packets.
+- **Holding the clear space to the brightness of the paper**, to notice something lying over the end. What covered the one example was darker by 10% of the contrast; a quarter of the real clear spaces in ArTe-Lab are darker by 12% or more.
+- **A check on how far each pair of runs is out**, which was in for a while. The rules for small symbols do its work, and nothing changed when it went.
+- **Reading UPC-E and discarding it when it was not asked for.** That is what 0.1 did, and a fragment that passed for a UPC-E outvoted the EAN-13 it was part of. It caused the one known misread, `Dataset1/PICT00daw23.JPG`, which now reads correctly.
+
+## What to do next
+
+- **Rotation and combined damage**, the weakest groups of Dynamsoft's set when it was first scored, at 41.5% and 49.6%.
+- **DataBar Expanded, then Stacked.** Expanded carries weights and dates on fresh food and coupons. Stacked is the same characters over two rows, and needs the sweep to pair rows, which nothing here does yet.
+- **Blur.** 143 of the 157 misses on ArTe-Lab are the half without autofocus. Every pass thresholds before it measures, and at this blur a narrow bar never crosses a threshold. Matching the grey profile against the expected digits is the way past that, and it needs its own misread budget.
+- **A phone.** Budgets and rates above are one desktop and still images.
+- **The EAN supplements**, for magazines.

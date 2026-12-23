@@ -2,7 +2,7 @@
  * Recognition-rate benchmark for the EAN/UPC decoder.
  *
  * The same shape as `corpus.mjs` — sharded across workers, one decoder each,
- * no shared state — over the ArTe-Lab Medium 1D corpus: 345 photographs of
+ * no shared state — over the ArTe-Lab Medium 1D corpus: 430 photographs of
  * EAN-13 barcodes taken with camera phones, split by whether the camera had
  * autofocus.
  *
@@ -17,13 +17,14 @@
  *   node bench/barcodes.mjs                 both subsets
  *   node bench/barcodes.mjs Dataset1        autofocus only
  *   node bench/barcodes.mjs --budget 120    with a time budget
+ *   node bench/barcodes.mjs --rows 64 --agreement 2   with other sweep settings
  */
 
 // Sequential on purpose: parallelism here is across WORKERS, and doing more at
 // once inside one worker would just contend for the same core.
 import { readFile, readdir } from "node:fs/promises";
 import { availableParallelism } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   Worker,
@@ -39,15 +40,22 @@ const ROOT = fileURLToPath(
   new URL("../.corpus/BarcodeDatasets", import.meta.url)
 );
 
+/** Truth files that disagree with their own photograph, each checked by eye. Listed rather than skipped, so that any other result still counts as wrong. */
+const CORRECTIONS = {
+  // The digits printed under the bars are 7 321925 005431. The file's 5322825005431 passes the check digit as well.
+  "Dataset2/Foto(839).jpg": `7321925005431`
+};
+
 /** Decode one file, and say whether it matched what the corpus expects. */
-const decodeFile = async (decoder, path, maxWidth) => {
-  let expected;
+const decodeFile = async (decoder, { set, path }, maxWidth) => {
+  let expected = CORRECTIONS[`${set}/${basename(path)}`];
   try {
-    expected = (await readFile(`${path}.txt`, `utf8`)).trim();
+    expected ??= (await readFile(`${path}.txt`, `utf8`)).trim();
   } catch {
-    // No ground truth: the image cannot be scored either way.
-    return null;
+    expected = ``;
   }
+  // No ground truth, or a file with nothing in it: the image cannot be scored either way.
+  if (expected === ``) return null;
 
   try {
     const { data, info } = await sharp(path)
@@ -78,14 +86,19 @@ const decodeFile = async (decoder, path, maxWidth) => {
 
 if (isMainThread) {
   const args = process.argv.slice(2);
-  const budgetIndex = args.indexOf(`--budget`);
-  const budget = budgetIndex === -1 ? 0 : Number(args[budgetIndex + 1]);
-  const widthIndex = args.indexOf(`--width`);
-  const maxWidth = widthIndex === -1 ? 1600 : Number(args[widthIndex + 1]);
-  const only = args.filter((arg, index) => {
-    if (arg.startsWith(`--`)) return false;
-    return args[index - 1] !== `--budget` && args[index - 1] !== `--width`;
-  });
+  const option = (name, fallback) => {
+    const index = args.indexOf(name);
+    return index === -1 ? fallback : Number(args[index + 1]);
+  };
+  const budget = option(`--budget`, 0);
+  const maxWidth = option(`--width`, 1600);
+  // Undefined is the decoder's own default.
+  const sweep = { rows: option(`--rows`), agreement: option(`--agreement`) };
+  // Every option takes a number, so what is left is the subsets.
+  const only = args.filter(
+    (arg, index) =>
+      !arg.startsWith(`--`) && !(args[index - 1] ?? ``).startsWith(`--`)
+  );
 
   let sets;
   try {
@@ -124,7 +137,7 @@ if (isMainThread) {
       (files) =>
         new Promise((resolve, reject) => {
           const worker = new Worker(import.meta.filename, {
-            workerData: { files, budget, maxWidth }
+            workerData: { files, budget, maxWidth, sweep }
           });
           worker.on(`message`, resolve);
           worker.on(`error`, reject);
@@ -160,6 +173,7 @@ if (isMainThread) {
   let total = 0;
   let correct = 0;
   let read = 0;
+  const excluded = results.flat().filter(([, result]) => result === null);
 
   for (const [set, tally] of tallies) {
     total += tally.total;
@@ -189,6 +203,10 @@ if (isMainThread) {
     ).toFixed(1)}s`
   );
 
+  console.log(
+    `${excluded.length} photographs excluded for having no truth recorded. Truth corrected for ${Object.keys(CORRECTIONS).join(`, `)} (see the source).`
+  );
+
   // A misread is the failure that matters: it is indistinguishable from a
   // reading to the caller, so it is called out rather than folded into a rate.
   if (read - correct > 0) {
@@ -197,12 +215,12 @@ if (isMainThread) {
     );
   }
 } else {
-  const { files, budget, maxWidth } = workerData;
-  const decoder = createLinearDecoder({ timeBudgetMs: budget });
+  const { files, budget, maxWidth, sweep } = workerData;
+  const decoder = createLinearDecoder({ timeBudgetMs: budget, ...sweep });
 
   const results = [];
   for (const entry of files) {
-    results.push([entry.set, await decodeFile(decoder, entry.path, maxWidth)]);
+    results.push([entry.set, await decodeFile(decoder, entry, maxWidth)]);
   }
 
   parentPort.postMessage(results);

@@ -1,7 +1,7 @@
 /**
  * Fetch the ArTe-Lab Medium 1D barcode corpus.
  *
- * 345 photographs of EAN-13 barcodes taken with camera phones, each with its
+ * 430 photographs of EAN-13 barcodes taken with camera phones, each with its
  * digits in a sibling `.txt`. Split by whether the camera had autofocus, which
  * is the useful axis: the no-AF half is exactly the blurry hand-held case a
  * scanner meets in a shop.

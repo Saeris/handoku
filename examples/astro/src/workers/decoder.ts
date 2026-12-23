@@ -12,7 +12,7 @@ import { createQrDecoder } from "@saeris/handoku";
 import { createLinearDecoder } from "@saeris/handoku/linear";
 import { serveDecoder } from "@saeris/handoku/worker";
 
-// No time budget on either. A worker has no preview to block, so the QR retry
+// No time budget on QR. A worker has no preview to block, so the QR retry
 // ladder may run to exhaustion — worth roughly twenty points of recognition
 // against the 120ms a synchronous decode has to respect.
 const qr = createQrDecoder({ timeBudgetMs: 0 });
@@ -21,8 +21,11 @@ const qr = createQrDecoder({ timeBudgetMs: 0 });
 // corpus that holds none. This is a scanner pointed at real packaging, where
 // bottle necks and small cans genuinely carry the compressed form, so the
 // trade lands the other way here.
+// Half a second for barcodes: a desktop reads nearly everything in 120ms, and
+// this leaves room for a phone several times slower without letting a frame
+// of noise hold the worker for longer than that.
 const linear = createLinearDecoder({
-  timeBudgetMs: 0,
+  timeBudgetMs: 500,
   formats: [`ean_13`, `ean_8`, `upc_a`, `upc_e`]
 });
 
