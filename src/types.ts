@@ -25,8 +25,8 @@ export interface GrayImage {
  *
  * `true` is a *set* module, which by QR convention means DARK. Polarity is
  * resolved during binarization, not here, so a decoder never has to ask which
- * way round its input is. That question is exactly what broke the approval
- * screen against an inverted symbol.
+ * way round its input is. That question is exactly what once broke scanning
+ * against an inverted symbol.
  */
 export interface BitMatrix {
   /** Row-major bits, `width * height` long. */

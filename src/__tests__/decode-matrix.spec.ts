@@ -1,9 +1,9 @@
 import { encodeQR } from "etiket/qr";
 import { describe, expect, it } from "vite-plus/test";
-import { blockStructure, totalCodewords } from "../scan/qr/blocks.js";
-import { decodeMatrix } from "../scan/qr/decode-matrix.js";
-import type { ErrorCorrectionLevel } from "../scan/qr/format.js";
-import type { BitMatrix } from "../scan/types.js";
+import { blockStructure, totalCodewords } from "../qr/blocks.js";
+import { decodeMatrix } from "../qr/decode-matrix.js";
+import type { ErrorCorrectionLevel } from "../qr/format.js";
+import type { BitMatrix } from "../types.js";
 
 /**
  * Stage 1 is verified by round trip against etiket.
@@ -37,7 +37,7 @@ const roundTrip = (
   decodeMatrix(toBitMatrix(encodeQR(text, { ecLevel })))?.value ?? null;
 
 describe(`decodeMatrix`, () => {
-  it(`round-trips the URL shape this library actually encodes`, () => {
+  it(`round-trips the URL shape a device sign-in QR carries`, () => {
     // WHY: the case that matters most. A device-flow QR is a URL with a code
     // in the query, and it must decode at every EC level a host might choose.
     const url = `https://example.ngrok-free.app/link?user_code=TFKS`;

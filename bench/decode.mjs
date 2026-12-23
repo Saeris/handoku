@@ -10,10 +10,13 @@
 // Files are read one at a time: parallel reads would contend for disk and skew the warm-up.
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import sharp from "sharp";
-import { createQrDecoder, toGray } from "../dist/scan/index.mjs";
+import { createQrDecoder, toGray } from "../dist/index.mjs";
 
-const ROOT = "C:/GitHub/@saeris/hanko/.corpus/qrcodes/detection";
+const ROOT = fileURLToPath(
+  new URL("../.corpus/qrcodes/detection", import.meta.url)
+);
 const decoder = createQrDecoder({ timeBudgetMs: 0 });
 
 // Load a fixed set once; decoding the same frames repeatedly is what warms

@@ -6,8 +6,9 @@
  * before a single pixel was involved.
  *
  * Scope is deliberately narrow: QR only, versions 1-40, numeric, alphanumeric
- * and byte modes. No Kanji, no ECI, no Micro QR, no 1D symbologies — those are
- * what make general-purpose decoders large and un-shakeable.
+ * and byte modes. No Kanji, no ECI, no Micro QR — those are what make
+ * general-purpose decoders large and un-shakeable. Linear barcodes have their
+ * own entry point, `@saeris/handoku/linear`, for the same reason.
  */
 
 export { createQrDecoder } from "./qr/decoder.js";

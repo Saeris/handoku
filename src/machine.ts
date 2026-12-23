@@ -1,8 +1,8 @@
 /**
  * A scan session, as a state machine.
  *
- * Modeled the way `machine.ts` models the device flow: states, events, and a
- * declarative transition table, hand-rolled so this stays dependency-free.
+ * States, events, and a declarative transition table, hand-rolled so this
+ * stays dependency-free.
  *
  * Deliberately NOT applied to the decode pipeline itself. Binarize → locate →
  * extract → decode is a fallible sequential pipeline, not a machine: each

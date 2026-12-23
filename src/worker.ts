@@ -48,7 +48,7 @@ export interface DecodeResponse {
  * Call from a worker entry module:
  *
  * ```ts
- * import { serveDecoder } from "@saeris/hanko/scan/worker";
+ * import { serveDecoder } from "@saeris/handoku/worker";
  * serveDecoder(self);
  * ```
  *

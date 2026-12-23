@@ -4,7 +4,7 @@ import {
   isScanSettled,
   scanTransition,
   type ScanState
-} from "../scan/machine.js";
+} from "../machine.js";
 
 describe(`scan machine`, () => {
   it(`runs the ordinary path from idle to decoded`, () => {

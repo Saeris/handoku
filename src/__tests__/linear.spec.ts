@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
-import { blur } from "../scan/binarize.js";
-import { createLinearDecoder } from "../scan/linear/decoder.js";
-import { describeGtin } from "../scan/linear/gtin.js";
+import { blur } from "../binarize.js";
+import { createLinearDecoder } from "../linear/decoder.js";
+import { describeGtin } from "../linear/gtin.js";
 import {
   G_CODES,
   UPC_E_PARITY,
@@ -11,8 +11,8 @@ import {
   R_CODES,
   checkDigit,
   isValid
-} from "../scan/linear/patterns.js";
-import type { GrayImage } from "../scan/types.js";
+} from "../linear/patterns.js";
+import type { GrayImage } from "../types.js";
 
 /** Render an EAN-13 exactly as the specification describes it. */
 const render = (

@@ -1,19 +1,19 @@
 import { encodeQR } from "etiket/qr";
 import { describe, expect, it } from "vite-plus/test";
-import { binarize, binarizeAt } from "../scan/binarize.js";
+import { binarize, binarizeAt } from "../binarize.js";
 import {
   findFinderPatterns,
   finderOutline,
   orientFinders,
   selectBestTriple
-} from "../scan/qr/locate.js";
-import { createQrDecoder } from "../scan/qr/decoder.js";
+} from "../qr/locate.js";
+import { createQrDecoder } from "../qr/decoder.js";
 import {
   fitTransform,
   sizeFromTimingPattern,
   transformFromOutlines
-} from "../scan/qr/sample.js";
-import type { GrayImage } from "../scan/types.js";
+} from "../qr/sample.js";
+import type { GrayImage } from "../types.js";
 
 const render = (text: string, scale = 6): GrayImage => {
   const matrix = encodeQR(text, { ecLevel: `M` });

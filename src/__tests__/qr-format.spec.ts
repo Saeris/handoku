@@ -5,9 +5,9 @@ import {
   decodeVersion,
   readFormat,
   readVersion
-} from "../scan/qr/format.js";
-import { functionModuleMap, isValidMask, shouldFlip } from "../scan/qr/mask.js";
-import type { BitMatrix } from "../scan/types.js";
+} from "../qr/format.js";
+import { functionModuleMap, isValidMask, shouldFlip } from "../qr/mask.js";
+import type { BitMatrix } from "../types.js";
 
 /** Total data codewords per version, from ISO/IEC 18004 Table 1. */
 const TOTAL_CODEWORDS: Readonly<Record<number, number>> = {

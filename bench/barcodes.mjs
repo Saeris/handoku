@@ -32,8 +32,8 @@ import {
   workerData
 } from "node:worker_threads";
 import sharp from "sharp";
-import { toGray } from "../dist/scan/index.mjs";
-import { createLinearDecoder } from "../dist/scan/linear/index.mjs";
+import { toGray } from "../dist/index.mjs";
+import { createLinearDecoder } from "../dist/linear/index.mjs";
 
 const ROOT = fileURLToPath(
   new URL("../.corpus/BarcodeDatasets", import.meta.url)

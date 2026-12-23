@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { add, divide, exp, inverse, multiply } from "../scan/qr/galois.js";
+import { add, divide, exp, inverse, multiply } from "../qr/galois.js";
 
 /**
  * These verify FIELD AXIOMS, not chosen examples.

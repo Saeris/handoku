@@ -4,7 +4,7 @@ import {
   encode,
   generatorPolynomial,
   ReedSolomonError
-} from "../scan/qr/reed-solomon.js";
+} from "../qr/reed-solomon.js";
 
 /** Deterministic pseudo-random data, so a failure is reproducible. */
 const dataOf = (length: number, seed: number): number[] => {

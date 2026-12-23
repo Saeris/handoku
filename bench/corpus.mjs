@@ -29,7 +29,7 @@ import {
   workerData
 } from "node:worker_threads";
 import sharp from "sharp";
-import { createQrDecoder, toGray } from "../dist/scan/index.mjs";
+import { createQrDecoder, toGray } from "../dist/index.mjs";
 
 const ROOT = fileURLToPath(
   new URL("../.corpus/qrcodes/detection", import.meta.url)

@@ -9,7 +9,7 @@
  */
 // oxlint-disable no-bitwise -- a linear congruential generator IS bitwise
 // arithmetic; the mask and shift are the algorithm, not a micro-optimisation.
-import { createQrDecoder } from "../dist/scan/index.mjs";
+import { createQrDecoder } from "../dist/index.mjs";
 
 const decoder = createQrDecoder({ timeBudgetMs: 0 });
 

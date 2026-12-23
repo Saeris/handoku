@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import { createQrDecoder } from "../scan/qr/decoder.js";
-import type { GrayImage } from "../scan/types.js";
+import { createQrDecoder } from "../qr/decoder.js";
+import type { GrayImage } from "../types.js";
 
 const flat = (width: number, height: number): GrayImage => ({
   data: new Uint8ClampedArray(width * height).fill(200),

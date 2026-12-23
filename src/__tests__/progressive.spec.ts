@@ -1,7 +1,7 @@
 import { encodeQR } from "etiket/qr";
 import { describe, expect, it } from "vite-plus/test";
-import { createProgressiveScanner } from "../scan/qr/progressive.js";
-import type { GrayImage } from "../scan/types.js";
+import { createProgressiveScanner } from "../qr/progressive.js";
+import type { GrayImage } from "../types.js";
 
 /** Render a symbol to a greyscale image, as a camera frame would arrive. */
 const render = (text: string, scale = 6): GrayImage => {
