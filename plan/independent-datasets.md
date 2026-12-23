@@ -39,7 +39,7 @@ Not fetched:
 - The linear reader is weakest on rotation (41.5% of images with any rotation effect, over the symbologies it supports), then combined effects, blur stacks and low resolution. It sweeps rows only.
 - `itf` reads none of the set's ITF symbols by default because they are 8, 10, 12 and 16 digits long and it reads 14 until told otherwise. Asked for every even length it reads 264 of 319 with no wrong text.
 
-- On `qr-deb-trl`, added later and scored on a later build, the new reader reads more motion-blurred photographs (325 of 955 against 229) but loses 27 sharp ones that 0.1.0 reads, and at the default budget of 120 ms it reads 540 of 1,428 sharp ones. See its section.
+- On `qr-deb-trl`, added later and scored on a later build, the new reader reads more motion-blurred photographs (325 of 955 against 229) but loses 27 sharp ones that 0.1.0 reads, and at the default budget of 120 ms it reads 540 of 1,428 sharp ones. Both faults were since mended; see its section.
 
 ## Wrong text
 
@@ -187,10 +187,41 @@ QR_DEB_TRL_DATASET, Copyright (c) 2026 Zhi Zeng, CC BY 4.0: the data for Zeng et
 - The split: a symbol is in `tune` when the first byte of the SHA-256 of its payload is even, and in `held-out` otherwise, using the pair id where there is no payload. All photographs of one symbol are on the same side. The rule is `splitOf` in `bench/independent.mjs`, and it was committed before the set was scored. It puts 569 of the 1,195 pairs in `tune`.
 - `tune` may be looked at and developed against. `held-out` may only be scored: do not open its images or study its individual failures. When this was written no image of either half had been opened.
 - There is no wrong text from either build, so there was nothing to judge between reader and label.
-- The new build misses 27 sharp photographs that 0.1.0 reads, with no time budget. All are from `session_03` (iQOO 7), 20 in `tune` and 7 in `held-out`, and it gives up on them after about 1.6 seconds. This is a regression to look into, starting from the `tune` ones. Among blurred photographs it gains 101 and loses 5.
+- The new build misses 27 sharp photographs that 0.1.0 reads, with no time budget. All are from `session_03` (iQOO 7), 20 in `tune` and 7 in `held-out`, and it gives up on them after about 1.6 seconds. This regression has since been mended; see the next part. Among blurred photographs it gains 101 and loses 5.
 - At 120 ms, the default budget, most sharp photographs run out of time. In the 1000 ms run, one image at a time, a sharp photograph that decoded took 202 ms at the median, and 450 of 1,428 were done within 120 ms. Other benchmarks were running on the machine, so the exact count is noisy.
 - `sharp` favours any ordinary decoder: the authors kept a payload only where the still could be decoded, and confirmed it with two decoders. 1,428 of 1,428 for 0.1.0 has to be read with that in mind.
 - The runs without a budget used 8 workers, and those with one used a single worker after the warm-up.
+
+#### After the finder search was reordered
+
+The build at `2e9af51` on `feat/qr-recognition` mends both faults noted above, and `tune` has been developed against: its sharp photographs were looked at and profiled, so its figures are no longer independent. The rest of this section, tables included, was written before the change, except where it says otherwise.
+
+- The cause was the cloth under the cards. Its weave resembles a finder pattern thousands of times in a photograph. Over 6,000 matches a view was thrown away whole, and below that every match was examined before the symbol was. `qr-coverage.md` on that branch has the details.
+- `before` is the build scored above, and the three budgets of `after` were run on the whole set once, with 12 workers for no budget and one for the others.
+
+Tune, developed against:
+
+| group        | images | 0.1.0         | before, no budget | after, no budget | before, 1000  | after, 1000   | before, 120   | after, 120    |
+| ------------ | ------ | ------------- | ----------------- | ---------------- | ------------- | ------------- | ------------- | ------------- |
+| tune sharp   | 681    | 681 / 0 / 0   | 661 / 0 / 20      | 681 / 0 / 0      | 659 / 0 / 22  | 681 / 0 / 0   | 249 / 0 / 432 | 603 / 0 / 78  |
+| tune blurred | 454    | 103 / 0 / 351 | 139 / 0 / 315     | 141 / 0 / 313    | 132 / 0 / 322 | 136 / 0 / 318 | 87 / 0 / 367  | 90 / 0 / 364  |
+| tune         | 1135   | 784 / 0 / 351 | 800 / 0 / 335     | 822 / 0 / 313    | 791 / 0 / 344 | 817 / 0 / 318 | 336 / 0 / 799 | 693 / 0 / 442 |
+
+Held-out, scored this once on the finished build, with no image opened and no failure looked at:
+
+| group            | images | 0.1.0         | before, no budget | after, no budget | before, 1000  | after, 1000   | before, 120   | after, 120    |
+| ---------------- | ------ | ------------- | ----------------- | ---------------- | ------------- | ------------- | ------------- | ------------- |
+| held-out sharp   | 747    | 747 / 0 / 0   | 740 / 0 / 7       | 747 / 0 / 0      | 739 / 0 / 8   | 747 / 0 / 0   | 291 / 0 / 456 | 639 / 0 / 108 |
+| held-out blurred | 501    | 126 / 0 / 375 | 186 / 0 / 315     | 187 / 0 / 314    | 178 / 0 / 323 | 181 / 0 / 320 | 114 / 0 / 387 | 118 / 0 / 383 |
+| held-out         | 1248   | 873 / 0 / 375 | 926 / 0 / 322     | 934 / 0 / 314    | 917 / 0 / 331 | 928 / 0 / 320 | 405 / 0 / 843 | 757 / 0 / 491 |
+
+- Every sharp photograph that 0.1.0 reads is read again with no budget, in both halves, and there is still no wrong text.
+- The figures at 120 ms depend on what else the machine is doing, which kept its 32 cores 85 and 96% busy the two times it was looked at. An earlier run of the same code, also with one worker, read 636 of the 681 tune sharp ones. Run in the same hour, 0.1.0 read 602 of them, with a budget it overran by up to 655 ms (366 were done within 120 ms), and the build before the change 217.
+- Of every sixth tune sharp photograph, 114 in all, read by the three builds in turn in one process, with a budget of 400 ms: 0.1.0 read 96, 58 of them within 120 ms, at a median of 96 ms; before, 81, 26 and 146 ms; after, 114, 109 and 55 ms.
+- The other sets were read again too. With no budget nothing scored has changed: `jsqr` 201 of 203, `opencv-qr` 54 of 55, `csqr-d` 6 of 20, `curved-surfaces` 88 of 92 and `dynamsoft` QR 317 of 318. At 120 ms, with one worker, they gave 196, 54, 1, 83 and 311, where the build before the change gave 199, 54, 1, 80 and 310 under a lighter load. Read in turn, `jsqr` took 11 ms at the median where it took 13, and 26 ms at the 90th percentile where it took 37.
+- `opencv-qr`'s `err_correct_2L.png`, which has no recorded text, no longer decodes. That predates this change, since the build just before it does not decode it either. The likely reason is the ISO/IEC 18004 limit on repairs in small symbols, which the reader took on after that table was made, but this was not checked.
+
+#### Before the change
 
 2389 images: 2383 scored, 6 with no recorded text, 0 excluded. Cells are correct / wrong / not decoded.
 
