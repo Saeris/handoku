@@ -7,5 +7,6 @@
     "@saeris/handoku": {
       "buildCommand": "vp pack"
     }
-  }
+  },
+  "ignore": ["@saeris/handoku-example-astro"]
 }

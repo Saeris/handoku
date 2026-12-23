@@ -17,7 +17,7 @@ import Base from "../layouts/Base.astro";
     <video id="video" playsinline muted></video>
     <ol id="log"></ol>
     <p>
-      <a href="/link">back to /link</a>
+      <a href="/scanner">back to /scanner</a>
     </p>
   </main>
 </Base>
@@ -73,8 +73,8 @@ import Base from "../layouts/Base.astro";
   try {
     const [{ createWorkerScanner }, { describeGtin }, { openCamera }] =
       await Promise.all([
-        import(`@saeris/hanko/scan`),
-        import(`@saeris/hanko/scan/linear`),
+        import(`@saeris/handoku`),
+        import(`@saeris/handoku/linear`),
         import(`../lib/camera`)
       ]);
     say(`decoder imported`, `ok`);

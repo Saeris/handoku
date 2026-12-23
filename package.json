@@ -24,6 +24,10 @@
     "type": "git",
     "url": "https://github.com/Saeris/handoku.git"
   },
+  "workspaces": [
+    ".",
+    "examples/*"
+  ],
   "files": [
     "dist/**/*"
   ],
@@ -66,6 +70,8 @@
     "ci": "vp pack && vp check && vp test",
     "corpus": "node scripts/fetch-corpus.mjs",
     "corpus:barcodes": "node scripts/fetch-barcodes.mjs",
+    "demo": "vp pack && yarn workspace @saeris/handoku-example-astro run dev",
+    "demo:share": "vp pack && yarn workspace @saeris/handoku-example-astro run share",
     "format": "vp check --fix",
     "test": "vp test --fileParallelism"
   },

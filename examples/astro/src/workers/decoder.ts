@@ -1,18 +1,18 @@
 /**
  * The decoders, off the main thread.
  *
- * Two symbologies with nothing in common but their input: QR for the device
- * flow, and the EAN/UPC family for product packaging. The library ships each
- * as a plain function — pixels in, symbol out — so combining them is the
- * application's call rather than something it has to be configured into.
+ * Two symbologies with nothing in common but their input: QR, and the EAN/UPC
+ * family for product packaging. The library ships each as a plain function —
+ * pixels in, symbol out — so combining them is the application's call rather
+ * than something it has to be configured into.
  *
  * `serveDecoder` wires a single decoder to a worker scope, which is the common
  * case. This wants both, so it does that wiring by hand — a dozen lines, and
  * it shows what the helper is doing.
  */
-import { createQrDecoder } from "@saeris/hanko/scan";
-import type { DecodedSymbol, GrayImage } from "@saeris/hanko/scan";
-import { createLinearDecoder } from "@saeris/hanko/scan/linear";
+import { createQrDecoder } from "@saeris/handoku";
+import type { DecodedSymbol, GrayImage } from "@saeris/handoku";
+import { createLinearDecoder } from "@saeris/handoku/linear";
 
 // No time budget on either. A worker has no preview to block, so the QR retry
 // ladder may run to exhaustion — worth roughly twenty points of recognition

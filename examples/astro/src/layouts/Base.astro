@@ -1,0 +1,74 @@
+---
+interface Props {
+  title: string;
+}
+
+const { title } = Astro.props;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="theme-color" content="#160c1e" />
+    <!-- No icon: said out loud, so the browser does not request one and log a 404. -->
+    <link rel="icon" href="data:," />
+    <style is:global>
+      :root {
+        --ink: #f4ecf7;
+        --ink-dim: #b9a6c4;
+        --accent: #f0b429;
+        --ground: #160c1e;
+        --ground-lift: #241634;
+        --line: #3a2a4d;
+
+        color-scheme: dark;
+        font-family:
+          ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        color: var(--ink);
+        background:
+          radial-gradient(
+            ellipse at 50% 0%,
+            var(--ground-lift) 0%,
+            var(--ground) 60%
+          ),
+          var(--ground);
+        -webkit-font-smoothing: antialiased;
+      }
+
+      button {
+        font: inherit;
+        cursor: pointer;
+      }
+
+      :focus-visible {
+        outline: 3px solid var(--accent);
+        outline-offset: 3px;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          animation-duration: 0.01ms !important;
+          animation-iteration-count: 1 !important;
+          transition-duration: 0.01ms !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <slot />
+  </body>
+</html>

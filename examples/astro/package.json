@@ -1,0 +1,26 @@
+{
+  "name": "@saeris/handoku-example-astro",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "portless": {
+    "name": "handoku",
+    "script": "dev"
+  },
+  "scripts": {
+    "dev": "astro dev",
+    "share": "node scripts/share.mjs",
+    "build": "astro build",
+    "preview": "astro preview"
+  },
+  "dependencies": {
+    "@saeris/handoku": "link:../..",
+    "astro": "~7.2.2",
+    "etiket": "^0.12.0"
+  },
+  "devDependencies": {
+    "@types/node": "^25.9.1",
+    "portless": "^0.15.6",
+    "vite": "catalog:"
+  }
+}

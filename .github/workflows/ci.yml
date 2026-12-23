@@ -27,4 +27,6 @@ jobs:
 
       # `vp pack && vp check && vp test`, shared with the release workflow so
       # the two cannot drift.
+      #
+      # Building first is load-bearing. The example consumes the library through its published entry points (`link:../..` plus the `exports` map), and those resolve types to `dist/*.d.mts`. On a clean checkout there is no dist, so every `@saeris/handoku` import in the example would fail to type-check.
       - run: vp run ci

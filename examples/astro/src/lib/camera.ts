@@ -1,7 +1,7 @@
 /**
  * Turning a camera into greyscale frames.
  *
- * The scanner in `@saeris/hanko/scan` is a pure decoder: pixels in, string
+ * The scanner in `@saeris/handoku` is a pure decoder: pixels in, string
  * out. Acquiring those pixels — permissions, track constraints, the draw loop
  * — belongs to the application, and this is the smallest thing that does it.
  */

@@ -147,8 +147,8 @@ import Base from "../layouts/Base.astro";
 </style>
 
 <script>
-  import { createWorkerScanner } from "@saeris/hanko/scan";
-  import { describeGtin } from "@saeris/hanko/scan/linear";
+  import { createWorkerScanner } from "@saeris/handoku";
+  import { describeGtin } from "@saeris/handoku/linear";
   import { openCamera } from "../lib/camera";
 
   const el = <T extends HTMLElement>(id: string): T =>

@@ -264,7 +264,17 @@ A real barcode is many pixels tall and reads identically on every row through it
 
 A camera scanner and a stage-by-stage debug version of it, for a phone with no console, live in [`examples/astro`](examples/astro).
 
-<!-- TODO(demo): add the routes and the commands to run the demo (including how to reach it from a phone over TLS) once examples/astro is built. -->
+| Route            | What it does                                                            |
+| ---------------- | ----------------------------------------------------------------------- |
+| `/scanner`       | reads one code and shows its type, its payload, and a link if it is one |
+| `/scanner-debug` | reports each stage on screen and keeps scanning after a read            |
+
+```sh
+yarn demo         # http://localhost:4321, camera included
+yarn demo:share   # the same behind an HTTPS tunnel, with a QR to open it on a phone
+```
+
+A phone needs the second one: a camera only opens over HTTPS or on `localhost`. It needs ngrok set up once, which [the demo's README](examples/astro/README.md) covers.
 
 ## 🧪 Development
 

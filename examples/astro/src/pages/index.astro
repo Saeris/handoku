@@ -1,0 +1,82 @@
+---
+import Base from "../layouts/Base.astro";
+---
+
+<Base title="handoku demo">
+  <main>
+    <section class="card">
+      <h1>handoku demo</h1>
+      <p class="lead">
+        A field test for <code>@saeris/handoku</code>, a QR and UPC/EAN barcode
+        reader, against a real camera: real codes in real light rather than a
+        corpus.
+      </p>
+
+      <ul class="pages">
+        <li>
+          <a href="/scanner">/scanner</a> reads one code and shows its type, its
+          payload, and a link if it is one.
+        </li>
+        <li>
+          <a href="/scanner-debug">/scanner-debug</a> reports each stage on
+          screen, for when a phone has no console to check, and keeps scanning
+          after a read.
+        </li>
+      </ul>
+
+      <p class="note">
+        The camera opens only in a secure context: <code>localhost</code>, or
+        HTTPS. A phone on your network cannot use a plain <code>http://</code>{" "}
+        address — run <code>yarn demo:share</code> and open the printed URL.
+      </p>
+    </section>
+  </main>
+</Base>
+
+<style>
+  main {
+    min-height: 100dvh;
+    display: grid;
+    place-items: center;
+    padding: 1.5rem;
+  }
+  .card {
+    width: min(100%, 32rem);
+    display: grid;
+    gap: 1rem;
+    padding: 1.75rem;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: var(--ground-lift);
+  }
+  h1 {
+    margin: 0;
+    font-size: 1.5rem;
+  }
+  .lead {
+    margin: 0;
+    color: var(--ink-dim);
+    line-height: 1.5;
+  }
+  .pages {
+    margin: 0;
+    padding-left: 1.2rem;
+    display: grid;
+    gap: 0.75rem;
+    line-height: 1.55;
+  }
+  a {
+    color: var(--accent);
+  }
+  .note {
+    margin: 0;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--line);
+    font-size: 0.85rem;
+    color: var(--ink-dim);
+    line-height: 1.5;
+  }
+  code {
+    color: var(--ink);
+  }
+</style>

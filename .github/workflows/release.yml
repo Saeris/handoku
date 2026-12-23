@@ -92,7 +92,7 @@ jobs:
       # The same gate as CI, re-run against the merge commit. CI passed on the
       # version PR, but this is the commit that actually ships.
       #
-      # One script, shared with CI, so the two cannot drift.
+      # One script, shared with CI, so the two cannot drift. The order inside it matters: the example resolves `@saeris/handoku` through the `exports` map, which points at `dist/`, so a clean checkout cannot type-check it until `vp pack` has run.
       - run: vp run ci
 
       - run: vp dlx $BUMPY ci release --expect-mode publish
