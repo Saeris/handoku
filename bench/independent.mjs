@@ -197,7 +197,8 @@ const load = async (dist, budget) => {
 };
 
 const decodeEntry = async (reader, set, entry) => {
-  const { data, info } = await sharp(join(CORPUS, set, entry.file), {
+  const path = entry.path ?? join(CORPUS, set, entry.file);
+  const { data, info } = await sharp(path, {
     limitInputPixels: 1e8
   })
     .flatten({ background: `#fff` })
@@ -206,7 +207,7 @@ const decodeEntry = async (reader, set, entry) => {
     .ensureAlpha()
     .raw()
     .toBuffer({ resolveWithObject: true });
-  if (info.channels !== 4) throw new Error(`${entry.file} is not RGBA`);
+  if (info.channels !== 4) throw new Error(`${path} is not RGBA`);
   const image = reader.toGray(
     new Uint8ClampedArray(data),
     info.width,
@@ -231,6 +232,17 @@ const decodeEntry = async (reader, set, entry) => {
     ms[name] = Math.round(performance.now() - started);
   }
   return { ...entry, reads, ms };
+};
+
+/**
+ * Decode some images with no budget before measuring against one. A budget is spent in real time, and a worker that has compiled nothing yet spends most of it compiling: on the small sets, where each worker sees a dozen images, that alone lost a third of the reads at 120 ms.
+ */
+const warmUp = async (reader, set) => {
+  const root = join(CORPUS, `opencv-qr`);
+  const files = (await readdir(root)).filter((file) => IMAGE.test(file));
+  for (const file of files) {
+    await decodeEntry(reader, set, { path: join(root, file) });
+  }
 };
 
 if (isMainThread) {
@@ -290,7 +302,12 @@ if (isMainThread) {
   }
 } else {
   const { dist, budget, set } = workerData;
-  const reader = load(dist, budget);
+  const prepare = async () => {
+    const reader = await load(dist, budget);
+    if (budget > 0) await warmUp(await load(dist, 0), set);
+    return reader;
+  };
+  const reader = prepare();
   parentPort.on(`message`, async ({ entry, index }) => {
     parentPort.postMessage({
       index,
