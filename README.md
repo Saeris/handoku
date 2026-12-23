@@ -280,7 +280,9 @@ A phone needs the second one: a camera only opens over HTTPS or on `localhost`. 
 
 | What           | Command               | Notes                                                              |
 | -------------- | --------------------- | ------------------------------------------------------------------ |
-| Everything     | `vp run ci`           | `vp pack && vp check && vp test`, what CI runs.                    |
+| Everything     | `vp run ci`           | What CI runs: build, check, test, then the two rows below.         |
+| Package        | `yarn check:package`  | Packs, then checks the tarball, its types and its imports.         |
+| Example        | `yarn check:example`  | Type-checks and builds the demo pages.                             |
 | Tests          | `vp test`             | Pure TypeScript.                                                   |
 | Recognition    | `yarn bench:corpus`   | The 718-image corpus, sharded across workers.                      |
 | Barcodes       | `yarn bench:barcodes` | The ArTe-Lab corpus; reports misreads separately from recognition. |

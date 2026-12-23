@@ -67,13 +67,15 @@
     "bench:barcodes": "node bench/barcodes.mjs",
     "build": "vp pack",
     "check": "vp check",
-    "ci": "vp pack && vp check && vp test",
+    "ci": "vp pack && vp check && vp test && yarn check:package && yarn check:example",
     "corpus": "node scripts/fetch-corpus.mjs",
     "corpus:barcodes": "node scripts/fetch-barcodes.mjs",
     "demo": "vp pack && yarn workspace @saeris/handoku-example-astro run dev",
     "demo:share": "vp pack && yarn workspace @saeris/handoku-example-astro run share",
     "format": "vp check --fix",
-    "test": "vp test --fileParallelism"
+    "test": "vp test --fileParallelism",
+    "check:package": "node scripts/check-package.mjs",
+    "check:example": "yarn workspace @saeris/handoku-example-astro run check && yarn workspace @saeris/handoku-example-astro run build"
   },
   "devDependencies": {
     "@saeris/configs": "1.8.1",
