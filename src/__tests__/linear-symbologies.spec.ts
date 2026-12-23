@@ -3,6 +3,8 @@ import {
   encodeCode128,
   encodeCode39,
   encodeCode39Extended,
+  encodeCode93,
+  encodeCode93Extended,
   encodeGS1128,
   encodeITF,
   encodeITF14
@@ -261,12 +263,70 @@ describe(`codabar`, () => {
   });
 });
 
+/** Code 93 characters between a start and a stop, with no check added. */
+const drawCode93 = (text: string): number[] => {
+  const characters = Array.from(text, (character) =>
+    encodeCode93(character).slice(6, 12)
+  ).flat();
+  const frame = encodeCode93(`A`);
+  return [...frame.slice(0, 6), ...characters, ...frame.slice(-7)];
+};
+
+describe(`code 93`, () => {
+  const formats = [`code_93`] as const;
+
+  it(`reads its alphabet and full ASCII, whose shifts are unambiguous here`, () => {
+    for (const text of [`TEST93`, `CODE 93-$/+%.`]) {
+      const symbol = read(encodeCode93(text), { formats });
+      expect(symbol?.value).toBe(text);
+      expect(symbol?.format).toBe(`code_93`);
+    }
+    expect(read(encodeCode93Extended(`aB$1!~`), { formats })?.value).toBe(
+      `aB$1!~`
+    );
+  });
+
+  it(`rejects a symbol with any one character replaced`, () => {
+    const good = encodeCode93(`ABCDEFGHIJ`);
+    expect(read(good, { formats })?.value).toBe(`ABCDEFGHIJ`);
+    for (let at = 6; at + 7 < good.length; at += 6) {
+      const swapped = [...good];
+      // The space, which is not in this text.
+      swapped.splice(at, 6, 3, 1, 1, 2, 1, 1);
+      expect(read(swapped, { formats })).toBeNull();
+    }
+  });
+
+  it(`requires both check characters, because each alone lets one symbol in 47 through`, () => {
+    const alphabet = `0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-. $/+%`;
+    const weigh = (text: string): string => {
+      let sum = 0;
+      for (const [index, character] of Array.from(text).entries()) {
+        sum += alphabet.indexOf(character) * (text.length - index);
+      }
+      return alphabet[sum % 47];
+    };
+
+    const first = weigh(`TEST93`);
+    const second = weigh(`TEST93${first}`);
+    expect(
+      read(drawCode93(`TEST93${first}${second}`), { formats })?.value
+    ).toBe(`TEST93`);
+    // The first check wrong and the second right for it, then the other way round.
+    expect(
+      read(drawCode93(`TEST93A${weigh(`TEST93A`)}`), { formats })
+    ).toBeNull();
+    expect(read(drawCode93(`TEST93${first}A`), { formats })).toBeNull();
+  });
+});
+
 describe(`asking for formats`, () => {
   const samples = {
     code_128: encodeCode128(`HELLO-128`),
     itf: encodeITF(`00012345678905`),
     code_39: encodeCode39(`HELLO39`),
-    codabar: encodeCodabar(`1234567`)
+    codabar: encodeCodabar(`1234567`),
+    code_93: encodeCode93(`HELLO93`)
   } as const;
   const names = Object.keys(samples) as (keyof typeof samples)[];
 

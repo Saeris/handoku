@@ -9,6 +9,7 @@ import { composeLinearDecoder, type SweepOptions } from "./compose.js";
 import { codabar, type CodabarOptions } from "./symbologies/codabar.js";
 import { code128 } from "./symbologies/code-128.js";
 import { code39, type Code39Options } from "./symbologies/code-39.js";
+import { code93 } from "./symbologies/code-93.js";
 import { eanUpc, type EanUpcFormat } from "./symbologies/ean-upc.js";
 import { itf, type ItfOptions } from "./symbologies/itf.js";
 import type { Symbology } from "./symbology.js";
@@ -56,6 +57,7 @@ export const createLinearDecoder = ({
 
   const others = new Map<BarcodeFormat, () => Symbology>([
     [`code_128`, code128],
+    [`code_93`, code93],
     [`itf`, () => itf(itfOptions)],
     [`code_39`, () => code39(code39Options)],
     [`codabar`, () => codabar(codabarOptions)]

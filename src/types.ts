@@ -59,6 +59,7 @@ export type BarcodeFormat =
   | `upc_e`
   | `code_128`
   | `code_39`
+  | `code_93`
   | `codabar`
   | `itf`;
 
