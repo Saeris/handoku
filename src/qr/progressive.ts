@@ -186,7 +186,7 @@ export interface WorkerScannerOptions {
   /**
    * How long to wait for the worker to answer a frame before giving up on it, in milliseconds, or `0` to wait for ever.
    *
-   * 30 seconds by default, far beyond any real frame: it exists for a worker that will never answer, such as one terminated by other code, which raises no event. The first frame also waits for the worker's script to load.
+   * A minute by default, because it exists for a worker that will never answer, such as one terminated by other code, which raises no event, and not to hurry a slow frame: with no time budget a noisy 12 megapixel frame takes over 20 seconds on a desktop. The first frame also waits for the worker's script to load.
    */
   timeoutMs?: number;
 }
@@ -229,7 +229,7 @@ const isResult = (value: unknown): value is DecodedSymbol | null =>
  */
 export const createWorkerScanner = (
   worker: WorkerLike,
-  { timeoutMs = 30_000 }: WorkerScannerOptions = {}
+  { timeoutMs = 60_000 }: WorkerScannerOptions = {}
 ): WorkerScanner => {
   if (!(timeoutMs >= 0)) {
     throw new RangeError(

@@ -12,7 +12,6 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
-  readdirSync,
   rmSync,
   writeFileSync
 } from "node:fs";
@@ -68,10 +67,8 @@ try {
     }
   }
 
-  for (const file of readdirSync(installed, { recursive: true })) {
-    if (/^src([/\\]|$)/u.test(file)) {
-      problems.push(`${file} is in the package`);
-    }
+  if (existsSync(join(installed, "src"))) {
+    problems.push("src is in the package");
   }
 
   const entries = Object.keys(manifest.exports)
