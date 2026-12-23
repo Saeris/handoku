@@ -583,11 +583,15 @@ const decodeBinarized = (
     { x: 0, y: 1 }
   ].map((corner) => applyTransform(transform, corner.x, corner.y));
 
-  return {
-    value: decoded.value,
-    format: `qr_code`,
-    cornerPoints: corners
-  };
+  // The symbol's structure stays internal; everything it carries goes out.
+  const {
+    version: _version,
+    errorCorrectionLevel: _level,
+    mask: _mask,
+    ...payload
+  } = decoded;
+
+  return { ...payload, format: `qr_code`, cornerPoints: corners };
 };
 
 /**
