@@ -13,10 +13,12 @@
 **Changed**
 
 - `createLinearDecoder` throws a `RangeError` for an empty `formats` or a format it does not read, such as `qr_code`, where it used to return a decoder that never found anything. _To migrate:_ remove the name.
-- A barcode needs a little clear space beside it unless the edge of the frame crops it. Without it, a piece of a longer barcode could be read as a short one.
+- A barcode needs a little clear space at both ends, inside the picture. One that touches artwork or the edge of the frame is no longer read, because it may be a piece of a longer one: the middle of a UPC-A held too close came back as an EAN-8, once in about 900 such frames. _To migrate:_ if you crop frames before decoding, leave a margin beside the bars.
 
 **Fixed**
 
 - `cornerPoints` outline the bars in the image you passed in, clockwise from its top left. They used to span the whole height of the image, and were wrong for a barcode lying on its side or upside down.
 - `timeBudgetMs` is kept to within 10 ms on a desktop. On a 12 megapixel frame it used to overrun by 70 ms or more.
+- A shipping label or a carton code is no longer read as a product code, which happened about once in 7,000.
+- `describeGtin` reads the prefix of a fourteen-digit GTIN after its packaging digit, and says nothing about a number of any other length than a GTIN's.
 - The one known misread is gone, and frames are read about three times faster when they hold no barcode.

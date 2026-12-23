@@ -72,6 +72,7 @@
     "bench": "node bench/decode.mjs",
     "bench:corpus": "node bench/corpus.mjs",
     "bench:barcodes": "node bench/barcodes.mjs",
+    "bench:cropped": "node bench/cropped.mjs",
     "bench:linear": "node bench/symbologies.mjs",
     "bench:linear-cost": "node bench/linear-cost.mjs",
     "build": "vp pack",
