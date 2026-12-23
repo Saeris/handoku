@@ -1,4 +1,4 @@
-import { encodeCode128, encodeCode39, encodeITF } from "etiket";
+import { encodeCodabar, encodeCode128, encodeCode39, encodeITF } from "etiket";
 import { describe, expect, it } from "vite-plus/test";
 import { composeLinearDecoder } from "../linear/compose.js";
 import { createLinearDecoder } from "../linear/decoder.js";
@@ -55,7 +55,8 @@ const SAMPLES: readonly (readonly [BarcodeFormat, readonly number[]])[] = [
   [`upc_e`, upcE([1, 2, 3, 4, 5, 6], 5)],
   [`code_128`, encodeCode128(`WHERE`)],
   [`itf`, encodeITF(`00012345678905`)],
-  [`code_39`, encodeCode39(`WHERE`)]
+  [`code_39`, encodeCode39(`WHERE`)],
+  [`codabar`, encodeCodabar(`12345`)]
 ];
 
 /** The fastest of several attempts, so that a machine busy with something else does not fail a timing test. */

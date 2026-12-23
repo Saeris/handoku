@@ -6,6 +6,7 @@
 
 import type { BarcodeFormat, DecodedSymbol, GrayImage } from "../types.js";
 import { composeLinearDecoder, type SweepOptions } from "./compose.js";
+import { codabar, type CodabarOptions } from "./symbologies/codabar.js";
 import { code128 } from "./symbologies/code-128.js";
 import { code39, type Code39Options } from "./symbologies/code-39.js";
 import { eanUpc, type EanUpcFormat } from "./symbologies/ean-upc.js";
@@ -24,6 +25,8 @@ export interface LinearDecoderOptions extends SweepOptions {
   itf?: ItfOptions;
   /** How to read `code_39`: whether there is a check character, and whether it spells full ASCII. */
   code39?: Code39Options;
+  /** How to read `codabar`: whether to keep the start and stop letters. */
+  codabar?: CodabarOptions;
 }
 
 const EAN_UPC: ReadonlySet<BarcodeFormat> = /* @__PURE__ */ new Set([
@@ -42,6 +45,7 @@ export const createLinearDecoder = ({
   formats = [`ean_13`, `ean_8`, `upc_a`],
   itf: itfOptions,
   code39: code39Options,
+  codabar: codabarOptions,
   ...sweep
 }: LinearDecoderOptions = {}): {
   decode(image: GrayImage): DecodedSymbol | null;
@@ -53,7 +57,8 @@ export const createLinearDecoder = ({
   const others = new Map<BarcodeFormat, () => Symbology>([
     [`code_128`, code128],
     [`itf`, () => itf(itfOptions)],
-    [`code_39`, () => code39(code39Options)]
+    [`code_39`, () => code39(code39Options)],
+    [`codabar`, () => codabar(codabarOptions)]
   ]);
 
   // A name nothing here reads would otherwise be a decoder that never finds anything, with no sign of why.

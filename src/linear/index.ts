@@ -10,6 +10,8 @@ export { createLinearDecoder } from "./decoder.js";
 export type { LinearDecoderOptions } from "./decoder.js";
 export { composeLinearDecoder } from "./compose.js";
 export type { ComposeOptions, SweepOptions } from "./compose.js";
+export { codabar } from "./symbologies/codabar.js";
+export type { CodabarOptions } from "./symbologies/codabar.js";
 export { code128 } from "./symbologies/code-128.js";
 export { code39 } from "./symbologies/code-39.js";
 export type { Code39Options } from "./symbologies/code-39.js";

@@ -1,4 +1,5 @@
 import {
+  encodeCodabar,
   encodeCode128,
   encodeCode39,
   encodeCode39Extended,
@@ -235,11 +236,37 @@ describe(`code 39`, () => {
   });
 });
 
+describe(`codabar`, () => {
+  const formats = [`codabar`] as const;
+
+  it(`reads every character, and drops the letters that only frame it`, () => {
+    for (const text of [`1234567890`, `29-4$58:6/0.1+7`]) {
+      const symbol = read(encodeCodabar(text), { formats });
+      expect(symbol?.value).toBe(text);
+      expect(symbol?.format).toBe(`codabar`);
+    }
+  });
+
+  it(`keeps the framing letters when asked, for the systems that give them a meaning`, () => {
+    expect(
+      read(encodeCodabar(`3419500`, { start: `B`, stop: `D` }), {
+        formats,
+        codabar: { startStop: true }
+      })?.value
+    ).toBe(`B3419500D`);
+  });
+
+  it(`refuses one or two characters, which ordinary artwork spells by accident`, () => {
+    expect(read(encodeCodabar(`12`), { formats })).toBeNull();
+  });
+});
+
 describe(`asking for formats`, () => {
   const samples = {
     code_128: encodeCode128(`HELLO-128`),
     itf: encodeITF(`00012345678905`),
-    code_39: encodeCode39(`HELLO39`)
+    code_39: encodeCode39(`HELLO39`),
+    codabar: encodeCodabar(`1234567`)
   } as const;
   const names = Object.keys(samples) as (keyof typeof samples)[];
 
