@@ -37,7 +37,7 @@ export interface SymbologyMatch {
   /**
    * How much corroboration this reading needs, as a multiple of the decoder's `agreement`.
    *
-   * One for a symbology that refuses a row it is not sure of, as a full product code does. Two for one with strong checks but no such refusal, and four for one that says little about itself.
+   * One for a full product code, which has been measured to need no more. Two for the others with strong checks, and four for one that says little about itself.
    */
   readonly caution: number;
   /**

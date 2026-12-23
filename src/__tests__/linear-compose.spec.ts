@@ -166,7 +166,7 @@ describe(`agreement`, () => {
   it.each(SAMPLES)(
     `asks more rows of the formats with less to vouch for them: %s`,
     (format, widths) => {
-      // WHY: only a full product code refuses a row it is unsure of. At two rows a Code 93 of 1.2 pixels per module came back as another one; at three it does not.
+      // WHY: only a full product code has been measured to need no more than two. At two rows a Code 93 of 1.2 pixels per module once came back as another one.
       const rows = 5 * (NEEDS.get(format) ?? 0);
       const decoder = createLinearDecoder({
         timeBudgetMs: 0,

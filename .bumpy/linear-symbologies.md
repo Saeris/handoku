@@ -8,7 +8,7 @@
 
 - `formats` accepts `code_128` (GS1-128 included), `itf`, `code_39`, `codabar`, `code_93` and `databar`. All are opt-in; the default is still `ean_13`, `upc_a` and `ean_8`. Options for `itf`, `code39` and `codabar` choose lengths, check characters, full ASCII and start and stop letters.
 - `symbologyIdentifier` on a decoded symbol. `]C1` means the Code 128 is a GS1-128, whose elements are separated by `\u001d`.
-- `composeLinearDecoder({ symbologies: [eanUpc(), code128()] })` builds a decoder from only the symbologies you import. Use it if bundle size matters: `createLinearDecoder` now brings all of them and went from 2.7 kB to 9.7 kB gzipped.
+- `composeLinearDecoder({ symbologies: [eanUpc(), code128()] })` builds a decoder from only the symbologies you import. Use it if bundle size matters: `createLinearDecoder` now brings all of them and went from 2.7 kB to 10.6 kB gzipped.
 
 **Changed**
 
