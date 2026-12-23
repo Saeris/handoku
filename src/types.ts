@@ -44,7 +44,7 @@ export interface Point {
 /**
  * The symbologies this package can produce, spelled as BarcodeDetector does.
  *
- * The linear ones are a family rather than four independent formats: UPC-A is
+ * The first four linear ones are a family rather than independent formats: UPC-A is
  * an EAN-13 whose first digit is zero, UPC-E is a compressed EAN-13, and EAN-8
  * is the same encoding at a shorter length. One decoder reads all four and
  * reports which shape it found, because that is what callers match on — a
@@ -66,7 +66,13 @@ export interface DecodedSymbol {
    * here despite being one symbology underneath.
    */
   readonly format: BarcodeFormat;
-  /** Corners in image space, clockwise from top-left. */
+  /**
+   * The ISO/IEC 15424 symbology identifier, for the linear formats where it says something the format name does not.
+   *
+   * `]C1` is the one that matters: a Code 128 that opens with FNC1, which makes it a GS1-128 whose value is application identifiers rather than free text.
+   */
+  readonly symbologyIdentifier?: string;
+  /** Corners in the coordinates of the image passed in, clockwise. A linear symbol's start from the corner nearest the image's top left, whichever way up the symbol is. */
   readonly cornerPoints: readonly Point[];
 }
 

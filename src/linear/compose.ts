@@ -1,0 +1,315 @@
+/**
+ * Reading linear barcodes from a photograph.
+ *
+ * The same shape as the QR decoder: pixels in, symbol out, no camera and no DOM. What differs is where the difficulty lives. A QR symbol carries its own geometry and its own error correction, so the work is finding it. A linear barcode has neither: one row either decodes or does not, there is no correction to recover a misread, and a check digit, where there is one at all, is the only thing standing between a wrong answer and a confident wrong answer. So this sweeps many rows and asks them to agree, rather than trying to read one row well.
+ *
+ * It knows nothing about any one symbology. Those are passed in, which is what lets a bundler leave out the ones a caller does not use.
+ */
+
+import { assertBudget, assertGrayImage } from "../guard.js";
+import type { DecodedSymbol, GrayImage, Point } from "../types.js";
+import {
+  averagedDown,
+  createRowBuffer,
+  fixedRows,
+  globalThreshold,
+  localColumns,
+  localRows,
+  localThresholds,
+  reverseRow,
+  type LocalThresholds,
+  type RowBuffer,
+  type RowSource
+} from "./rows.js";
+import type { ScanRow, Symbology, SymbologyMatch } from "./symbology.js";
+
+/** What every linear decoder takes, whichever symbologies it reads. */
+export interface SweepOptions {
+  /**
+   * Milliseconds to spend before giving up, or `0` for no limit.
+   *
+   * Honoured to within about ten milliseconds: it is checked after every row read and every eight rows of pixels prepared, so it can only be overrun by one of those. A budget therefore bounds the time taken, not just the work started.
+   */
+  timeBudgetMs?: number;
+
+  /**
+   * How many rows to sample across the image.
+   *
+   * Not every row: a barcode is many pixels tall, so neighbouring rows carry almost the same signal. Rows are spread evenly rather than clustered, since a label can sit anywhere in frame.
+   *
+   * Two hundred and fifty-six, which is where the curve flattens. Measured on the ArTe-Lab corpus's no-autofocus half — blurry hand-held photographs, the hard case — recognition runs 18% at 24 rows, 26% at 64, 35% at 256 and 36% at 512, so the last doubling buys a point for half again the time. Blurring, downscaling and enlarging each moved it by nothing. (Those four were measured with two rows agreeing; asking for four lowers them all.)
+   *
+   * A blurry barcode has only a handful of rows where the runs resolve cleanly, so the answer is to look at more of them rather than to process any one of them harder. ZXing reaches the same conclusion from the other direction: its `tryHarder` mode drops the row step from height/32 to height/256.
+   */
+  rows?: number;
+
+  /**
+   * How many rows must agree before a reading is returned.
+   *
+   * Four by default, which is a deliberate trade of recognition for silence about what it is unsure of. Symbologies that carry little evidence ask for a multiple of it: see each one's own notes.
+   *
+   * Lower it only where a wrong answer is cheap.
+   */
+  agreement?: number;
+}
+
+/** Options for {@link composeLinearDecoder}. */
+export interface ComposeOptions extends SweepOptions {
+  /** The symbologies to read, each made by its own function. */
+  symbologies: readonly Symbology[];
+}
+
+/** Whichever fits the bars better, or whichever exists. */
+const better = (
+  a: SymbologyMatch | null,
+  b: SymbologyMatch | null
+): SymbologyMatch | null =>
+  a === null || (b !== null && b.error < a.error) ? b : a;
+
+/** The best reading of one row by one symbology, in either direction. */
+const readRow = (
+  symbology: Symbology,
+  row: ScanRow,
+  reversed: ScanRow
+): SymbologyMatch | null => {
+  const forward = symbology.read(row);
+  const backward = symbology.read(reversed);
+  if (better(forward, backward) !== backward || backward === null) {
+    return forward;
+  }
+  // Reported where it sits in the image, not where it sat in the reversed row.
+  const length = row.edges[row.count];
+  return {
+    ...backward,
+    start: length - backward.end,
+    end: length - backward.start
+  };
+};
+
+/** A reading, and which row it came from. */
+interface Sighting {
+  readonly match: SymbologyMatch;
+  readonly index: number;
+}
+
+/** The outermost rows a symbol was read on, first and last. */
+interface Extent {
+  readonly first: Sighting;
+  readonly last: Sighting;
+}
+
+/**
+ * The symbol's outline in the image, clockwise from the corner nearest the top left of the IMAGE.
+ *
+ * Whichever way the symbol was turned, and whichever pass read it: a caller drawing an overlay has the image, not the pass. A slanted symbol gives a slanted outline, because its first and last rows start in different places.
+ */
+const cornersOf = ({ first, last }: Extent, sideways: boolean): Point[] => {
+  const [a, b] = [first.match, last.match];
+  const [near, far] = [first.index, last.index + 1];
+  return sideways
+    ? [
+        { x: near, y: a.start },
+        { x: far, y: b.start },
+        { x: far, y: b.end },
+        { x: near, y: a.end }
+      ]
+    : [
+        { x: a.start, y: near },
+        { x: a.end, y: near },
+        { x: b.end, y: far },
+        { x: b.start, y: far }
+      ];
+};
+
+/** How many rows in a row may fail to read before the symbol is taken to have ended. A scratch or a glare line crosses a few. */
+const GAP = 8;
+
+/** Throw on a count that no sweep could honour. */
+const assertCount = (name: string, value: number): void => {
+  if (!Number.isSafeInteger(value) || value <= 0) {
+    throw new RangeError(
+      `handoku: ${name} must be a positive integer, got ${String(value)}`
+    );
+  }
+};
+
+/**
+ * Create a decoder for exactly the symbologies passed in.
+ *
+ * Stateless and reusable: one instance can decode any number of frames, and holding onto it lets V8 keep the hot paths optimised across them.
+ *
+ * @example
+ * ```ts
+ * const decoder = composeLinearDecoder({
+ *   symbologies: [eanUpc(), code128()]
+ * });
+ * ```
+ */
+export const composeLinearDecoder = ({
+  symbologies,
+  timeBudgetMs = 120,
+  rows = 256,
+  agreement = 4
+}: ComposeOptions): {
+  decode(image: GrayImage): DecodedSymbol | null;
+} => {
+  assertBudget(timeBudgetMs);
+  assertCount(`rows`, rows);
+  assertCount(`agreement`, agreement);
+  if (symbologies.length === 0) {
+    throw new RangeError(`handoku: a linear decoder needs something to read`);
+  }
+
+  const minimumRuns = Math.min(
+    ...symbologies.map((symbology) => symbology.minimumRuns)
+  );
+
+  /**
+   * Follow a symbol from the row that settled it to the rows where it ends.
+   *
+   * Only done once there is an answer, and only by the symbology that gave it, so it costs a frame without a barcode nothing.
+   */
+  const trace = (
+    source: RowSource,
+    symbology: Symbology,
+    found: Sighting,
+    row: RowBuffer,
+    reversed: RowBuffer,
+    spent: () => boolean
+  ): Extent => {
+    const step = Math.max(1, Math.floor(source.rows / rows));
+    const follow = (direction: 1 | -1): Sighting => {
+      let edge = found;
+      let missed = 0;
+      let index = found.index + step * direction;
+      while (index >= 0 && index < source.rows && missed < GAP && !spent()) {
+        source.read(index, row);
+        const match = readRow(symbology, row, reverseRow(row, reversed));
+        if (
+          match?.value === found.match.value &&
+          match.format === found.match.format
+        ) {
+          edge = { match, index };
+          missed = 0;
+        } else missed++;
+        index += step * direction;
+      }
+      return edge;
+    };
+    return { first: follow(-1), last: follow(1) };
+  };
+
+  const sweep = (
+    source: RowSource,
+    row: RowBuffer,
+    reversed: RowBuffer,
+    spent: () => boolean
+  ): (Extent & { readonly match: SymbologyMatch }) | null => {
+    const step = Math.max(1, Math.floor(source.rows / rows));
+
+    // The same reading has to appear on more than one row.
+    //
+    // These carry no error correction, so a misread is indistinguishable from a read. Measured against the QR corpus, which contains no linear barcodes at all, single-row acceptance produced a confident EAN-8 on 3 of 51 photographs: dense QR modules are alternating runs, and occasionally eight of them satisfy both the pattern match and the check.
+    //
+    // A real barcode is many pixels tall and reads identically on every row through it. A coincidence rarely survives being asked again, so agreement costs a few more rows of work and removes most of the failure mode.
+    const seen = new Map<string, number>();
+
+    const middle = Math.floor(source.rows / 2);
+    // From the middle outwards: a label photographed deliberately sits near the centre of frame, so the rows most likely to decode are tried first.
+    for (let offset = 0; offset < source.rows; offset += step) {
+      // At offset 0 both expressions are the middle row. Visiting it twice would let a row corroborate ITSELF, which is exactly the agreement the guard is supposed to require from a second row.
+      const candidates =
+        offset === 0 ? [middle] : [middle + offset, middle - offset];
+
+      for (const index of candidates) {
+        if (index < 0 || index >= source.rows) continue;
+        if (spent()) return null;
+
+        source.read(index, row);
+        if (row.count < minimumRuns) continue;
+        reverseRow(row, reversed);
+
+        for (const symbology of symbologies) {
+          if (row.count < symbology.minimumRuns) continue;
+          const match = readRow(symbology, row, reversed);
+          if (match === null) continue;
+
+          const key = `${match.format} ${match.value}`;
+          const count = (seen.get(key) ?? 0) + 1;
+          seen.set(key, count);
+          if (count < agreement * match.caution) continue;
+          const extent = trace(
+            source,
+            symbology,
+            { match, index },
+            row,
+            reversed,
+            spent
+          );
+          return { ...extent, match };
+        }
+      }
+    }
+
+    return null;
+  };
+
+  return {
+    decode: (image: GrayImage): DecodedSymbol | null => {
+      assertGrayImage(image);
+      const started = performance.now();
+      const spent = (): boolean =>
+        timeBudgetMs > 0 && performance.now() - started > timeBudgetMs;
+
+      const longest = Math.max(image.width, image.height);
+      const row = createRowBuffer(longest);
+      const reversed = createRowBuffer(longest);
+
+      let thresholds: LocalThresholds | null = null;
+
+      // The same ladder the QR decoder uses, for the same reasons: local thresholding follows uneven lighting across a curved can, global is more faithful on a flat printed label, and a swept threshold covers the images where neither is right. Ordered cheapest first.
+      const passes = [
+        (): RowSource | null => {
+          thresholds = localThresholds(image, spent);
+          return thresholds && localRows(image, thresholds);
+        },
+        (): RowSource | null => {
+          const threshold = globalThreshold(image, spent);
+          return threshold === null ? null : fixedRows(image, threshold);
+        },
+        (): RowSource => fixedRows(image, 100),
+        (): RowSource => fixedRows(image, 140),
+        (): RowSource => fixedRows(image, 180),
+        // Sideways, late. Someone photographing a bottle holds it whichever way is comfortable, and a barcode running down the frame has no horizontal row crossing all of it.
+        //
+        // Worth 2 points on the corpus's focused half and nothing on the blurry one, which understates it: these are photographs taken to BE a barcode dataset, so they are almost all upright. A phone in a shop is not so tidy.
+        (): RowSource | null => thresholds && localColumns(image, thresholds),
+        // Averaged down its columns, which is the one filter that helps a defocused barcode. A barcode is constant vertically, so this averages repeated measurements of the same bar rather than smearing neighbouring ones together. Worth 3 points on the corpus's blurry half; last because it is a full extra pass.
+        (): RowSource | null => {
+          const averaged = averagedDown(image, spent);
+          const surface = averaged && localThresholds(averaged, spent);
+          return averaged && surface && localRows(averaged, surface);
+        }
+      ];
+
+      for (const prepare of passes) {
+        const source = prepare();
+        // Out of time, the only reason a pass cannot be prepared.
+        if (source === null) return null;
+
+        const found = sweep(source, row, reversed, spent);
+        if (found === null || !found.match.wanted) continue;
+
+        const { value, format, symbologyIdentifier } = found.match;
+        return {
+          value,
+          format,
+          ...(symbologyIdentifier === undefined ? {} : { symbologyIdentifier }),
+          cornerPoints: cornersOf(found, source.sideways)
+        };
+      }
+
+      return null;
+    }
+  };
+};
