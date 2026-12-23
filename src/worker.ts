@@ -13,21 +13,20 @@
  * to line up a shot. No budget setting fixes that, because the problem is
  * occupancy rather than duration.
  *
- * A worker fixes it completely. The decoder is pure — pixels in, string out,
- * no shared state — which is exactly what transfers cleanly across a thread
- * boundary. The buffer is transferred rather than copied, so the cost is a
- * pointer hand-off rather than a megabyte memcpy.
+ * A worker fixes it completely. The decoder is pure — pixels in, string out, no shared state — which is exactly what transfers cleanly across a thread boundary. The frame's buffer is transferred rather than cloned, so crossing the boundary is a pointer hand-off.
  *
- * This module is the worker side. It is deliberately tiny and has no imports
- * beyond the decoder, so it can be bundled as a worker entry by any tool.
+ * This module is the worker side. It is deliberately tiny and has no imports beyond the decoder, so it can be bundled as a worker entry by any tool.
+ *
+ * The protocol: each request is a {@link DecodeRequest}, and every request with a numeric `id` gets exactly one {@link DecodeResponse} with the same `id`, whether or not decoding succeeded. Anything else is ignored, so an application may send its own messages to the same worker.
  */
 
-import { createQrDecoder, type QrDecoderOptions } from "./qr/decoder.js";
-import type { DecodedSymbol } from "./types.js";
+import { createQrDecoder } from "./qr-decoder.js";
+import type { QrDecoderOptions } from "./qr/decoder.js";
+import type { DecodedSymbol, SymbolDecoder } from "./types.js";
 
 /** A frame handed to the worker. */
 export interface DecodeRequest {
-  /** Correlates the reply, since frames may be in flight concurrently. */
+  /** Correlates the reply. */
   readonly id: number;
   readonly data: Uint8ClampedArray;
   readonly width: number;
@@ -37,10 +36,19 @@ export interface DecodeRequest {
 /** The worker's reply. */
 export interface DecodeResponse {
   readonly id: number;
+  /** The symbol, or `null` if there was none or decoding failed. */
   readonly result: DecodedSymbol | null;
   /** Wall-clock time the decode took, for callers pacing their own requests. */
   readonly elapsedMs: number;
+  /** Set when decoding threw, so that a fault is not mistaken for an empty frame. */
+  readonly error?: string;
 }
+
+const isRequest = (value: unknown): value is DecodeRequest =>
+  typeof value === `object` &&
+  value !== null &&
+  `id` in value &&
+  typeof value.id === `number`;
 
 /**
  * Wire a worker scope to a decoder.
@@ -49,12 +57,18 @@ export interface DecodeResponse {
  *
  * ```ts
  * import { serveDecoder } from "@saeris/handoku/worker";
- * serveDecoder(self);
+ * serveDecoder(self, { timeBudgetMs: 1000 });
  * ```
  *
- * The scope is passed in rather than reached for, so this stays testable
- * without a worker and works under any host that provides the same two
- * methods — a DOM `Worker`, a Node `parentPort`, or a stub.
+ * The second argument is either options for the QR decoder or any {@link SymbolDecoder}, which is how to read more than QR in one worker:
+ *
+ * ```ts
+ * const qr = createQrDecoder({ timeBudgetMs: 1000 });
+ * const linear = createLinearDecoder({ timeBudgetMs: 500 });
+ * serveDecoder(self, { decode: (image) => qr.decode(image) ?? linear.decode(image) });
+ * ```
+ *
+ * The scope is passed in rather than reached for, so this stays testable without a worker and works under any host that provides the same methods — a DOM worker's `self`, a Node `parentPort`, or a stub.
  */
 export const serveDecoder = (
   scope: {
@@ -65,48 +79,51 @@ export const serveDecoder = (
     on?: (type: string, listener: (message: unknown) => void) => void;
     postMessage: (message: unknown) => void;
   },
-  options: QrDecoderOptions = {}
+  decoderOrOptions: SymbolDecoder | QrDecoderOptions = {}
 ): void => {
-  // One decoder for the worker's lifetime. Constructing one is cheap, but
-  // reusing it lets V8 keep the hot paths optimised across frames rather than
-  // rediscovering them each time.
-  const decoder = createQrDecoder(options);
+  const decoder =
+    `decode` in decoderOrOptions
+      ? decoderOrOptions
+      : createQrDecoder(decoderOrOptions);
 
   const handle = (payload: unknown): void => {
-    // The assertions below are kept as they were: replacing them with type
-    // guards would change which messages this handler accepts, and the
-    // checks on `frame` are what actually filter untyped input.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see above
-    const request = payload as DecodeRequest | { data?: DecodeRequest };
-    // A DOM MessageEvent carries the payload on `.data`; a Node message is
-    // the payload itself.
-    const frame =
-      `data` in request && typeof request.data === `object`
-        ? // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see above
-          (request.data as DecodeRequest)
-        : // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see above
-          (request as DecodeRequest);
+    // A Node message is the request itself; a DOM MessageEvent carries it on `.data`. The request is tried first because it has a `data` property of its own.
+    const frame = isRequest(payload)
+      ? payload
+      : typeof payload === `object` &&
+          payload !== null &&
+          `data` in payload &&
+          isRequest(payload.data)
+        ? payload.data
+        : null;
+    if (frame === null) return;
 
-    // oxlint-disable-next-line typescript/no-unnecessary-condition -- `frame` comes from untyped input; the static type is only what the assertions above claim
-    if (frame === null || typeof frame !== `object` || !(`id` in frame)) return;
-
+    const { id, data, width, height } = frame;
     const started = Date.now();
-    const result = decoder.decode({
-      data: frame.data,
-      width: frame.width,
-      height: frame.height
-    });
+    const reply = (result: DecodedSymbol | null, error?: string): void => {
+      scope.postMessage({
+        id,
+        result,
+        elapsedMs: Date.now() - started,
+        ...(error === undefined ? {} : { error })
+      } satisfies DecodeResponse);
+    };
 
-    scope.postMessage({
-      id: frame.id,
-      result,
-      elapsedMs: Date.now() - started
-    } satisfies DecodeResponse);
+    // Every request is answered: an exception that escaped here would leave the caller's scan waiting for a reply that never comes.
+    try {
+      reply(decoder.decode({ data, width, height }));
+    } catch (error) {
+      reply(null, error instanceof Error ? error.message : String(error));
+    }
   };
 
   if (typeof scope.addEventListener === `function`) {
     scope.addEventListener(`message`, handle);
   } else if (typeof scope.on === `function`) {
     scope.on(`message`, handle);
+  } else {
+    throw new TypeError(
+      `handoku: serveDecoder needs a scope with addEventListener or on`
+    );
   }
 };

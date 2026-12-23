@@ -1,0 +1,145 @@
+import { encodeCode128 } from "etiket";
+import type { GrayImage } from "../../types.js";
+
+export interface RenderOptions {
+  /** Pixels per module. */
+  readonly scale?: number;
+  readonly height?: number;
+  /** Clear space either side, in modules. */
+  readonly quiet?: number;
+  /** Pixels every bar gains, and the space after it loses, as spreading ink does. */
+  readonly spread?: number;
+  /** What the quiet zone runs into: 255 is more paper. */
+  readonly surround?: number;
+}
+
+/** Draw alternating bar and space widths, bar first, as a picture of a barcode. */
+export const renderWidths = (
+  widths: readonly number[],
+  {
+    scale = 3,
+    height = 60,
+    quiet = 10,
+    spread = 0,
+    surround = 255
+  }: RenderOptions = {}
+): GrayImage => {
+  const margin = surround === 255 ? 0 : 12;
+  const row: number[] = [];
+  const push = (count: number, value: number): void => {
+    for (let i = 0; i < count; i++) row.push(value);
+  };
+
+  push(margin, surround);
+  push(quiet * scale, 255);
+  for (const [index, width] of widths.entries()) {
+    const bar = index % 2 === 0;
+    push(width * scale + (bar ? spread : -spread), bar ? 0 : 255);
+  }
+  push(quiet * scale, 255);
+  push(margin, surround);
+
+  const data = new Uint8ClampedArray(row.length * height);
+  for (let y = 0; y < height; y++) data.set(row, y * row.length);
+  return { data, width: row.length, height };
+};
+
+/** Turn dark and light modules into widths. */
+export const widthsOf = (modules: string): number[] =>
+  (modules.match(/1+|0+/g) ?? []).map((run) => run.length);
+
+/** Turn a picture a quarter turn clockwise. */
+export const rotate = ({ data, width, height }: GrayImage): GrayImage => {
+  const turned = new Uint8ClampedArray(data.length);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      turned[x * height + (height - 1 - y)] = data[y * width + x];
+    }
+  }
+  return { data: turned, width: height, height: width };
+};
+
+/** Put a picture on a larger sheet of paper. */
+export const place = (
+  image: GrayImage,
+  x: number,
+  y: number,
+  width: number,
+  height: number
+): GrayImage => {
+  const data = new Uint8ClampedArray(width * height).fill(255);
+  for (let row = 0; row < image.height; row++) {
+    const from = row * image.width;
+    data.set(
+      image.data.subarray(from, from + image.width),
+      (y + row) * width + x
+    );
+  }
+  return { data, width, height };
+};
+
+/** Cut a rectangle out of a picture, as the edge of a frame does. */
+export const crop = (
+  image: GrayImage,
+  x: number,
+  y: number,
+  width: number,
+  height: number
+): GrayImage => {
+  const data = new Uint8ClampedArray(width * height);
+  for (let row = 0; row < height; row++) {
+    const from = (y + row) * image.width + x;
+    data.set(image.data.subarray(from, from + width), row * width);
+  }
+  return { data, width, height };
+};
+
+/** Deterministic, so a failure is reproducible. */
+export const randoms = (seed: number): (() => number) => {
+  let state = seed;
+  return () => {
+    state = (Math.imul(state, 1_103_515_245) + 12_345) % 0x80000000;
+    return Math.abs(state) / 0x80000000;
+  };
+};
+
+/** Sensor grain: the worst case for a decoder that looks for short runs. */
+export const noise = (
+  width: number,
+  height: number,
+  seed: number
+): GrayImage => {
+  const next = randoms(seed);
+  const data = new Uint8ClampedArray(width * height);
+  for (let i = 0; i < data.length; i++) data[i] = next() * 256;
+  return { data, width, height };
+};
+
+const FUNCTION_WIDTHS = [
+  `114131`,
+  `311141`,
+  `411131`,
+  `211412`,
+  `211214`,
+  `211232`
+];
+
+/**
+ * Encode raw Code 128 characters, start included, adding the check and the stop.
+ *
+ * The encoder in `etiket` takes text and chooses the characters, so it cannot be asked for the ones worth testing: a shift, FNC4, FNC1 where GS1 does not put it. The widths of 0 to 99 still come from it, so this is not the decoder's own table read back.
+ */
+export const encodeCode128Raw = (codes: readonly number[]): number[] => {
+  let sum = codes[0];
+  for (let i = 1; i < codes.length; i++) sum += i * codes[i];
+
+  const widths = [...codes, sum % 103].flatMap((code) =>
+    code < 100
+      ? encodeCode128(String(code).padStart(2, `0`), { charset: `C` }).slice(
+          6,
+          12
+        )
+      : Array.from(FUNCTION_WIDTHS[code - 100], Number)
+  );
+  return [...widths, 2, 3, 3, 1, 1, 1, 2];
+};

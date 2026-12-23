@@ -66,5 +66,5 @@ Zero misreads is the standard for the linear decoder, and it is a stricter
 standard than recognition rate. A missed barcode is a retry; a wrong barcode
 is a caller looking up a product that does not exist. Where the two trade
 against each other, correctness wins — which is why UPC-E is opt-in and why
-the one remaining misread is documented in `linear-coverage.md` rather than
+its one remaining misread is documented in `linear-coverage.md` rather than
 tuned away against its single corpus image.

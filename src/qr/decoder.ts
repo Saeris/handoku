@@ -72,11 +72,6 @@ export interface QrDecoderOptions {
    * Defaults to 120ms. The decoder checks the time between steps, so it can overrun by the length of one step: a few tens of milliseconds on a desktop for a frame of two megapixels. Set `0` when decoding a still image, where there is no next frame.
    */
   timeBudgetMs?: number;
-
-  /**
-   * @deprecated Has no effect. Blurred symbols and screens no longer need a separate filtered pass, because each module is averaged over its area as it is read.
-   */
-  retryBlurred?: boolean;
 }
 
 /** A thresholded image to look for finders in, and the grey image it came from, both with the symbol dark. */

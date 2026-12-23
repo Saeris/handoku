@@ -6,25 +6,24 @@
  * pixels in, symbol out — so combining them is the application's call rather
  * than something it has to be configured into.
  *
- * `serveDecoder` wires a single decoder to a worker scope, which is the common
- * case. This wants both, so it does that wiring by hand — a dozen lines, and
- * it shows what the helper is doing.
+ * `serveDecoder` takes any decoder, so this hands it one made of both and leaves the message protocol to the library.
  */
 import { createQrDecoder } from "@saeris/handoku";
-import type { DecodedSymbol, GrayImage } from "@saeris/handoku";
 import { createLinearDecoder } from "@saeris/handoku/linear";
+import { serveDecoder } from "@saeris/handoku/worker";
 
-// No time budget on either. A worker has no preview to block, so the QR retry
-// ladder may run to exhaustion — worth roughly twenty points of recognition
-// against the 120ms a synchronous decode has to respect.
-const qr = createQrDecoder({ timeBudgetMs: 0 });
+// A second for QR. A worker has no preview to block, so it can afford more than the 120ms default, and nearly everything that reads at all reads within this. With no limit, a frame that looks like a symbol and cannot be read could hold the worker for ten seconds while the camera moves on.
+const qr = createQrDecoder({ timeBudgetMs: 1000 });
 // UPC-E is asked for explicitly, because the library does not enable it by
 // default — six digits is thin evidence and it costs false positives on a
 // corpus that holds none. This is a scanner pointed at real packaging, where
 // bottle necks and small cans genuinely carry the compressed form, so the
 // trade lands the other way here.
+// Half a second for barcodes: a desktop reads nearly everything in 120ms, and
+// this leaves room for a phone several times slower without letting a frame
+// of noise hold the worker for longer than that.
 const linear = createLinearDecoder({
-  timeBudgetMs: 0,
+  timeBudgetMs: 500,
   formats: [`ean_13`, `ean_8`, `upc_a`, `upc_e`]
 });
 
@@ -37,30 +36,6 @@ const linear = createLinearDecoder({
  * is the one that can in principle answer confidently and wrongly. Asking the
  * safer decoder first means a frame holding a QR never reaches the riskier one.
  */
-const decode = (image: GrayImage): DecodedSymbol | null =>
-  qr.decode(image) ?? linear.decode(image);
-
-interface Frame {
-  readonly id: number;
-  readonly data: Uint8ClampedArray;
-  readonly width: number;
-  readonly height: number;
-}
-
-/** Messages arrive untyped; only an object carrying an `id` is treated as a frame. */
-const isFrame = (value: unknown): value is Frame =>
-  typeof value === `object` && value !== null && `id` in value;
-
-self.addEventListener(`message`, (event: MessageEvent<unknown>) => {
-  const frame = event.data;
-  if (!isFrame(frame)) return;
-
-  const started = Date.now();
-  const result = decode({
-    data: frame.data,
-    width: frame.width,
-    height: frame.height
-  });
-
-  self.postMessage({ id: frame.id, result, elapsedMs: Date.now() - started });
+serveDecoder(self, {
+  decode: (image) => qr.decode(image) ?? linear.decode(image)
 });

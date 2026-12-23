@@ -16,7 +16,7 @@ const bits = (pattern: string): readonly number[] =>
   pattern.split(``).map((character) => (character === `1` ? 1 : 0));
 
 /** Odd parity, left half. */
-export const L_CODES: ReadonlyArray<readonly number[]> = [
+export const L_CODES: ReadonlyArray<readonly number[]> = /* @__PURE__ */ [
   `0001101`,
   `0011001`,
   `0010011`,
@@ -30,7 +30,7 @@ export const L_CODES: ReadonlyArray<readonly number[]> = [
 ].map(bits);
 
 /** Even parity, left half. The R codes in reverse bit order. */
-export const G_CODES: ReadonlyArray<readonly number[]> = [
+export const G_CODES: ReadonlyArray<readonly number[]> = /* @__PURE__ */ [
   `0100111`,
   `0110011`,
   `0011011`,
@@ -44,9 +44,8 @@ export const G_CODES: ReadonlyArray<readonly number[]> = [
 ].map(bits);
 
 /** Right half. The bitwise complement of L. */
-export const R_CODES: ReadonlyArray<readonly number[]> = L_CODES.map((code) =>
-  code.map((bit) => (bit === 1 ? 0 : 1))
-);
+export const R_CODES: ReadonlyArray<readonly number[]> =
+  /* @__PURE__ */ L_CODES.map((code) => code.map((bit) => (bit === 1 ? 0 : 1)));
 
 /**
  * Which L/G pattern the left half uses, indexed by the first digit.

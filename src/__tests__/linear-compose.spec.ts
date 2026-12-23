@@ -1,0 +1,222 @@
+import {
+  encodeCodabar,
+  encodeCode128,
+  encodeCode39,
+  encodeCode93,
+  encodeGS1DataBarOmni,
+  encodeITF
+} from "etiket";
+import { describe, expect, it } from "vite-plus/test";
+import { composeLinearDecoder } from "../linear/compose.js";
+import { createLinearDecoder } from "../linear/decoder.js";
+import {
+  G_CODES,
+  L_CODES,
+  PARITY_PATTERNS,
+  R_CODES,
+  UPC_E_PARITY
+} from "../linear/patterns.js";
+import { code128 } from "../linear/symbologies/code-128.js";
+import { eanUpc } from "../linear/symbologies/ean-upc.js";
+import type { BarcodeFormat, GrayImage } from "../types.js";
+import {
+  noise,
+  place,
+  renderWidths,
+  rotate,
+  widthsOf
+} from "./helpers/linear.js";
+
+/** An EAN-13 as widths. A UPC-A is one that starts with zero. */
+const ean13 = (code: string): number[] => {
+  const digits = Array.from(code, Number);
+  const parity = PARITY_PATTERNS[digits[0]];
+  const left = digits
+    .slice(1, 7)
+    .flatMap((digit, i) => (parity[i] === 1 ? G_CODES : L_CODES)[digit]);
+  const right = digits.slice(7).flatMap((digit) => R_CODES[digit]);
+  return widthsOf(`101${left.join(``)}01010${right.join(``)}101`);
+};
+
+const ean8 = (code: string): number[] => {
+  const digits = Array.from(code, Number);
+  const left = digits.slice(0, 4).flatMap((digit) => L_CODES[digit]);
+  const right = digits.slice(4).flatMap((digit) => R_CODES[digit]);
+  return widthsOf(`101${left.join(``)}01010${right.join(``)}101`);
+};
+
+/** The six digits of a UPC-E and the check digit its parity spells. */
+const upcE = (digits: readonly number[], check: number): number[] =>
+  widthsOf(
+    `101${digits
+      .flatMap(
+        (digit, i) => (UPC_E_PARITY[check][i] === 1 ? G_CODES : L_CODES)[digit]
+      )
+      .join(``)}010101`
+  );
+
+const SAMPLES: readonly (readonly [BarcodeFormat, readonly number[]])[] = [
+  [`ean_13`, ean13(`5901234123457`)],
+  [`upc_a`, ean13(`0036000291452`)],
+  [`ean_8`, ean8(`96385074`)],
+  [`upc_e`, upcE([1, 2, 3, 4, 5, 6], 5)],
+  [`code_128`, encodeCode128(`WHERE`)],
+  [`itf`, encodeITF(`00012345678905`)],
+  [`code_39`, encodeCode39(`WHERE`)],
+  [`codabar`, encodeCodabar(`12345`)],
+  [`code_93`, encodeCode93(`WHERE`)],
+  [`databar`, encodeGS1DataBarOmni(`2001234567890`)]
+];
+
+/** The fastest of several attempts, so that a machine busy with something else does not fail a timing test. */
+const fastest = (attempt: () => void): number => {
+  let best = Infinity;
+  for (let i = 0; i < 5; i++) {
+    const started = performance.now();
+    attempt();
+    best = Math.min(best, performance.now() - started);
+  }
+  return best;
+};
+
+describe(`the time budget`, () => {
+  it(`is honoured while a large frame is still being prepared, so a preview does not stall on the worst ones`, () => {
+    // WHY: it used to be looked at only once thresholding had finished, and on twelve megapixels of grain that alone took a hundred milliseconds whatever the budget.
+    const frame = noise(4000, 3000, 3);
+    const decoder = createLinearDecoder({ timeBudgetMs: 20 });
+    expect(fastest(() => decoder.decode(frame))).toBeLessThan(30);
+  });
+
+  it(`holds with every symbology asked for, because each one adds work to a row`, () => {
+    const frame = noise(1280, 720, 7);
+    const decoder = createLinearDecoder({
+      timeBudgetMs: 20,
+      formats: SAMPLES.map(([format]) => format)
+    });
+    expect(fastest(() => decoder.decode(frame))).toBeLessThan(30);
+  });
+
+  it(`refuses a budget that is not one, rather than treating it as no limit`, () => {
+    for (const timeBudgetMs of [Number.NaN, -1]) {
+      expect(() => createLinearDecoder({ timeBudgetMs })).toThrow(/handoku:/);
+    }
+  });
+});
+
+describe(`composing a decoder`, () => {
+  it(`reads exactly the symbologies it was given`, () => {
+    const parcel = renderWidths(encodeCode128(`PARCEL-1`));
+    const product = renderWidths(ean13(`5901234123457`));
+
+    const both = composeLinearDecoder({ symbologies: [eanUpc(), code128()] });
+    expect(both.decode(parcel)?.value).toBe(`PARCEL-1`);
+    expect(both.decode(product)?.value).toBe(`5901234123457`);
+
+    const parcels = composeLinearDecoder({ symbologies: [code128()] });
+    expect(parcels.decode(parcel)?.value).toBe(`PARCEL-1`);
+    expect(parcels.decode(product)).toBeNull();
+  });
+
+  it(`refuses an image whose size does not match its data, as every entry point does`, () => {
+    const decoder = composeLinearDecoder({ symbologies: [code128()] });
+    expect(() =>
+      decoder.decode({ data: new Uint8ClampedArray(10), width: 4, height: 4 })
+    ).toThrow(/handoku:/);
+  });
+});
+
+describe(`where a symbol is`, () => {
+  const [left, top, height] = [70, 45, 60];
+
+  it.each(SAMPLES)(
+    `is reported in the caller's image for %s, whichever way up it is, so an overlay lands on the bars`,
+    (format, widths) => {
+      // Off-centre in a sheet that is not square, so that a swapped axis or a wrong origin shows.
+      const symbol = renderWidths(widths, { scale: 2, height, quiet: 10 });
+      let image: GrayImage = place(symbol, left, top, symbol.width + 110, 150);
+      let box = {
+        x0: left + 20,
+        x1: left + symbol.width - 20,
+        y0: top,
+        y1: top + height
+      };
+      const decoder = createLinearDecoder({
+        timeBudgetMs: 0,
+        formats: [format]
+      });
+
+      for (const turn of [0, 90, 180, 270]) {
+        const corners = decoder.decode(image)?.cornerPoints ?? [];
+        // Clockwise from the image's top left, not the symbol's.
+        const outline = [
+          [box.x0, box.y0],
+          [box.x1, box.y0],
+          [box.x1, box.y1],
+          [box.x0, box.y1]
+        ];
+        expect(corners, `turned ${turn}`).toHaveLength(4);
+        for (const [i, { x, y }] of corners.entries()) {
+          // A DataBar's outermost modules are light, so its edge is a module off the bars.
+          expect(Math.abs(x - outline[i][0]), `turned ${turn}`).toBeLessThan(5);
+          expect(Math.abs(y - outline[i][1]), `turned ${turn}`).toBeLessThan(5);
+        }
+
+        box = {
+          x0: image.height - box.y1,
+          x1: image.height - box.y0,
+          y0: box.x0,
+          y1: box.x1
+        };
+        image = rotate(image);
+      }
+    }
+  );
+});
+
+describe(`a product code inside another`, () => {
+  it(`is not an EAN-8, though eight digits in the middle of this UPC-A pass every other test`, () => {
+    // WHY: read off real packaging, in six photographs of ZXing's UPC-A set. The digits either side of the middle eight look like guards, and 39424310 has a valid check digit.
+    const image = renderWidths(ean13(`0023942431015`));
+    expect(
+      createLinearDecoder({ timeBudgetMs: 0, formats: [`ean_8`] }).decode(image)
+    ).toBeNull();
+    const inner = composeLinearDecoder({
+      timeBudgetMs: 0,
+      symbologies: [eanUpc({ formats: [`ean_8`] })]
+    });
+    // The first digit spoilt, so that the UPC-A itself does not read and nothing stands in the way.
+    const spoilt = ean13(`0023942431015`);
+    spoilt[3] += 6;
+    expect(inner.decode(renderWidths(spoilt))).toBeNull();
+  });
+
+  it(`still reads when the frame crops its quiet zone away, but not when artwork touches it`, () => {
+    const decoder = createLinearDecoder({ timeBudgetMs: 0 });
+    const widths = ean13(`0023942431015`);
+    expect(decoder.decode(renderWidths(widths, { quiet: 0 }))?.value).toBe(
+      `023942431015`
+    );
+    expect(
+      decoder.decode(renderWidths(widths, { quiet: 1, surround: 0 }))
+    ).toBeNull();
+    expect(
+      decoder.decode(renderWidths(widths, { quiet: 4, surround: 0 }))?.value
+    ).toBe(`023942431015`);
+  });
+
+  it(`reads a 6 as a 6 when its bars have thinned, which run by run looks more like a 0`, () => {
+    // WHY: the last misread the default formats had, 066721010995 read as 9000771010995 with a valid check digit.
+    const decoder = createLinearDecoder({ timeBudgetMs: 0 });
+    const widths = ean13(`0066721010995`).map((width) => width * 5);
+    // Both sixes and the two, by six tenths of a module.
+    for (const digit of [1, 2, 4]) {
+      const at = 3 + digit * 4;
+      widths[at] += 3;
+      widths[at + 1] -= 3;
+      widths[at + 2] += 3;
+      widths[at + 3] -= 3;
+    }
+    const image = renderWidths(widths, { scale: 1, quiet: 50 });
+    expect(decoder.decode(image)?.value).toBe(`066721010995`);
+  });
+});

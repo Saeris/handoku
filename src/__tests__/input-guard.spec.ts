@@ -1,0 +1,230 @@
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
+import { encodeQR } from "etiket/qr";
+import { describe, expect, it } from "vite-plus/test";
+import {
+  createProgressiveScanner,
+  createQrDecoder,
+  decodeMatrix,
+  toGray
+} from "../index.js";
+import { createLinearDecoder } from "../linear/index.js";
+import type { GrayImage } from "../types.js";
+
+const image = (length: number, width: number, height: number): GrayImage => ({
+  data: new Uint8ClampedArray(length),
+  width,
+  height
+});
+
+/** Every entry point that takes a greyscale image. */
+const ENTRIES: readonly [string, (input: GrayImage) => unknown][] = [
+  [`QR decoder`, (input) => createQrDecoder().decode(input)],
+  [`linear decoder`, (input) => createLinearDecoder().decode(input)],
+  [`progressive scanner`, (input) => createProgressiveScanner().scan(input)]
+];
+
+const detached = (): GrayImage => {
+  const data = new Uint8ClampedArray(100);
+  structuredClone(data.buffer, { transfer: [data.buffer] });
+  return { data, width: 10, height: 10 };
+};
+
+/** Seeded, so a failure reproduces. */
+const random = (seed: number): (() => number) => {
+  let state = seed;
+  return () => {
+    state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0;
+    return state / 2 ** 32;
+  };
+};
+
+/** A rendered symbol, then damaged: structure the finder search will chase. */
+const corrupted = (next: () => number): GrayImage => {
+  const matrix = encodeQR(`corrupt-me-${next()}`, { ecLevel: `M` });
+  const scale = 1 + Math.floor(next() * 5);
+  const size = matrix.length;
+  const width = (size + 8) * scale;
+  const data = new Uint8ClampedArray(width * width).fill(255);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      if (!matrix[y][x]) continue;
+      for (let py = 0; py < scale; py++) {
+        for (let px = 0; px < scale; px++) {
+          data[((y + 4) * scale + py) * width + (x + 4) * scale + px] = 0;
+        }
+      }
+    }
+  }
+  // Blank out rectangles of the symbol, then add salt and pepper.
+  for (let patch = 0; patch < 6; patch++) {
+    const left = Math.floor(next() * width);
+    const top = Math.floor(next() * width);
+    const tone = next() < 0.5 ? 0 : 255;
+    for (let y = top; y < Math.min(width, top + width / 5); y++) {
+      data.fill(
+        tone,
+        y * width + left,
+        y * width + Math.min(width, left + width / 5)
+      );
+    }
+  }
+  for (let i = 0; i < data.length; i += 1 + Math.floor(next() * 40)) {
+    data[i] = 255 - data[i];
+  }
+  return { data, width, height: width };
+};
+
+describe(`images that are a programmer mistake`, () => {
+  const mistakes: readonly [string, () => GrayImage][] = [
+    [`zero sized`, () => image(0, 0, 0)],
+    [`a negative width`, () => image(100, -10, 10)],
+    [`a fractional width`, () => image(105, 10.5, 10)],
+    [`a NaN width`, () => image(100, Number.NaN, 10)],
+    [`an infinite width`, () => image(10, Infinity, 10)],
+    // This one used to run for minutes before anyone learned it was wrong.
+    [`a size far larger than the data`, () => image(10, 100_000, 100_000)],
+    [`less data than the size claims`, () => image(10, 640, 480)],
+    [`RGBA where grey is expected`, () => image(40 * 40 * 4, 40, 40)],
+    [`a detached buffer`, detached]
+  ];
+
+  describe.each(ENTRIES)(`%s`, (_entry, decode) => {
+    it.each(mistakes)(
+      `rejects %s up front instead of failing deep inside or returning a silent null`,
+      (_mistake, make) => {
+        expect(() => decode(make())).toThrow(/^handoku:/u);
+      }
+    );
+  });
+
+  it(`names RGBA in the message, because passing canvas pixels straight in is the likely mistake`, () => {
+    expect(() => createQrDecoder().decode(image(400, 10, 10))).toThrow(
+      /toGray/u
+    );
+  });
+
+  it(`toGray rejects a buffer that is not RGBA of the stated size, which would otherwise read as black pixels`, () => {
+    expect(() => toGray(new Uint8ClampedArray(100), 10, 10)).toThrow(
+      /^handoku:/u
+    );
+    expect(() => toGray(new Uint8ClampedArray(400), -10, 10)).toThrow(
+      /^handoku:/u
+    );
+  });
+
+  it(`accepts a Node Buffer, which is what server-side image libraries hand over`, () => {
+    const data = Buffer.alloc(100, 255) as unknown as Uint8ClampedArray;
+    expect(
+      createQrDecoder().decode({ data, width: 10, height: 10 })
+    ).toBeNull();
+  });
+
+  it(`rejects a NaN time budget, which would silently mean no limit at all`, () => {
+    expect(() => createQrDecoder({ timeBudgetMs: Number.NaN })).toThrow(
+      /^handoku:/u
+    );
+    expect(() => createLinearDecoder({ timeBudgetMs: -1 })).toThrow(
+      /^handoku:/u
+    );
+  });
+});
+
+describe(`valid images that hold no symbol`, () => {
+  // Decoding cost on inputs like these is tens of milliseconds; the bound is loose so a loaded CI runner does not fail it, and tight enough to catch a hang.
+  const BOUND_MS = 4000;
+
+  it(`returns null without throwing for random bytes at random small sizes`, () => {
+    const next = random(1);
+    for (let round = 0; round < 60; round++) {
+      const width = 1 + Math.floor(next() * 96);
+      const height = 1 + Math.floor(next() * 96);
+      const data = new Uint8ClampedArray(width * height);
+      const binary = round % 2 === 0;
+      for (let i = 0; i < data.length; i++) {
+        data[i] = binary ? (next() < 0.5 ? 0 : 255) : Math.floor(next() * 256);
+      }
+      for (const [, decode] of ENTRIES) {
+        const started = performance.now();
+        expect(decode({ data, width, height }) ?? null).toBeNull();
+        expect(performance.now() - started).toBeLessThan(BOUND_MS);
+      }
+    }
+  }, 120_000);
+
+  it(`never throws on damaged symbols, which drive the geometry code with nonsense measurements`, () => {
+    const next = random(2);
+    for (let round = 0; round < 40; round++) {
+      const input = corrupted(next);
+      for (const [, decode] of ENTRIES) {
+        const started = performance.now();
+        expect(() => decode(input)).not.toThrow();
+        expect(performance.now() - started).toBeLessThan(BOUND_MS);
+      }
+    }
+  }, 120_000);
+
+  it(`never throws on a one pixel wide or one pixel tall strip`, () => {
+    for (const [width, height] of [
+      [100_000, 1],
+      [1, 100_000]
+    ]) {
+      for (const [, decode] of ENTRIES) {
+        const started = performance.now();
+        expect(decode(image(width * height, width, height))).toBeNull();
+        expect(performance.now() - started).toBeLessThan(BOUND_MS);
+      }
+    }
+  }, 60_000);
+
+  it(`decodeMatrix never throws on random modules at every legal symbol size`, () => {
+    const next = random(3);
+    for (let version = 1; version <= 40; version++) {
+      const size = 17 + version * 4;
+      const bits = new Uint8Array(size * size);
+      for (let i = 0; i < bits.length; i++) bits[i] = next() < 0.5 ? 0 : 1;
+      expect(() =>
+        decodeMatrix({ bits, width: size, height: size })
+      ).not.toThrow();
+    }
+  });
+});
+
+describe(`a long-lived decoder`, () => {
+  it(`does not keep every frame it has ever seen, which would exhaust a camera worker's memory`, async () => {
+    setFlagsFromString(`--expose-gc`);
+    const collect = runInNewContext(`gc`) as () => void;
+    const decoder = createQrDecoder({ timeBudgetMs: 0 });
+
+    // Three finder patterns and no data: unreadable, so every step that keeps something about the frame gets to.
+    const frame = (): WeakRef<GrayImage> => {
+      const width = 200;
+      const data = new Uint8ClampedArray(width * width).fill(255);
+      for (const [cx, cy] of [
+        [40, 40],
+        [160, 40],
+        [40, 160]
+      ]) {
+        for (let y = -21; y < 21; y++) {
+          for (let x = -21; x < 21; x++) {
+            const ring = Math.max(Math.abs(x + 0.5), Math.abs(y + 0.5)) / 6;
+            if (ring < 1.5 || (ring > 2.5 && ring < 3.5)) {
+              data[(cy + y) * width + cx + x] = 0;
+            }
+          }
+        }
+      }
+      const input = { data, width, height: width };
+      decoder.decode(input);
+      return new WeakRef(input);
+    };
+
+    const seen = frame();
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 0);
+    });
+    collect();
+
+    expect(seen.deref()).toBeUndefined();
+  }, 60_000);
+});

@@ -12,6 +12,8 @@
  * luminance: binarization, finder detection, and sampling all discard colour
  * immediately. Converting once at the boundary means the pipeline never
  * carries three redundant channels through its hot loops.
+ *
+ * Every entry point that takes one throws if the dimensions are not positive integers or `data` is not exactly `width * height` bytes, because only a bug in the caller produces that.
  */
 export interface GrayImage {
   /** One byte per pixel, row-major, `width * height` long. */
@@ -44,14 +46,27 @@ export interface Point {
 /**
  * The symbologies this package can produce, spelled as BarcodeDetector does.
  *
- * The linear ones are a family rather than four independent formats: UPC-A is
+ * The first four linear ones are a family rather than independent formats: UPC-A is
  * an EAN-13 whose first digit is zero, UPC-E is a compressed EAN-13, and EAN-8
  * is the same encoding at a shorter length. One decoder reads all four and
  * reports which shape it found, because that is what callers match on — a
  * lookup against a product database wants to know it has a GTIN-12 rather than
  * a GTIN-13.
+ *
+ * `databar` is the one name that is not in the BarcodeDetector specification, which has none for it. It is what the ZXing-based polyfills of that API use.
  */
-export type BarcodeFormat = `qr_code` | `ean_13` | `ean_8` | `upc_a` | `upc_e`;
+export type BarcodeFormat =
+  | `qr_code`
+  | `ean_13`
+  | `ean_8`
+  | `upc_a`
+  | `upc_e`
+  | `code_128`
+  | `code_39`
+  | `code_93`
+  | `codabar`
+  | `itf`
+  | `databar`;
 
 /** The data modes a QR symbol's payload is built from: the four of ISO/IEC 18004, and the Chinese mode of GB/T 18284. */
 export type QrMode = `numeric` | `alphanumeric` | `byte` | `kanji` | `hanzi`;
@@ -107,9 +122,17 @@ export interface DecodedSymbol extends Partial<QrPayload> {
    */
   readonly format: BarcodeFormat;
   /**
-   * Where the symbol is, in pixels of the image that was decoded.
+   * The ISO/IEC 15424 symbology identifier, for the linear formats where it says something the format name does not.
+   *
+   * `]C1` is the one that matters: a Code 128 that opens with FNC1, which makes it a GS1-128 whose value is application identifiers rather than free text.
+   */
+  readonly symbologyIdentifier?: string;
+  /**
+   * Where the symbol is, in pixels of the image passed in.
    *
    * For a QR symbol, the four outer corners of its outline, without the quiet zone. They run clockwise as seen in the image and start at the symbol's own top-left, the corner between its other two finders, so a symbol that is upside down starts at the bottom right of the image.
+   *
+   * A linear symbol's run clockwise too, but start from the corner nearest the image's top left, whichever way up the symbol is.
    */
   readonly cornerPoints: readonly Point[];
 }
@@ -123,7 +146,7 @@ export interface DecodedSymbol extends Partial<QrPayload> {
  *
  * Returns `null` rather than throwing when no symbol is present: a camera
  * pointed at a room sees frames without codes constantly, and that is a
- * non-event, not an error. Throwing is reserved for a genuine fault.
+ * non-event, not an error. Throwing is reserved for a genuine fault, such as an image whose data does not match its dimensions.
  */
 export interface SymbolDecoder {
   decode(image: GrayImage): DecodedSymbol | null;

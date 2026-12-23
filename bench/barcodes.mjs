@@ -2,7 +2,7 @@
  * Recognition-rate benchmark for the EAN/UPC decoder.
  *
  * The same shape as `corpus.mjs` — sharded across workers, one decoder each,
- * no shared state — over the ArTe-Lab Medium 1D corpus: 345 photographs of
+ * no shared state — over the ArTe-Lab Medium 1D corpus: 430 photographs of
  * EAN-13 barcodes taken with camera phones, split by whether the camera had
  * autofocus.
  *
@@ -17,6 +17,7 @@
  *   node bench/barcodes.mjs                 both subsets
  *   node bench/barcodes.mjs Dataset1        autofocus only
  *   node bench/barcodes.mjs --budget 120    with a time budget
+ *   node bench/barcodes.mjs --rows 64 --agreement 2   with other sweep settings
  */
 
 // Sequential on purpose: parallelism here is across WORKERS, and doing more at
@@ -78,14 +79,19 @@ const decodeFile = async (decoder, path, maxWidth) => {
 
 if (isMainThread) {
   const args = process.argv.slice(2);
-  const budgetIndex = args.indexOf(`--budget`);
-  const budget = budgetIndex === -1 ? 0 : Number(args[budgetIndex + 1]);
-  const widthIndex = args.indexOf(`--width`);
-  const maxWidth = widthIndex === -1 ? 1600 : Number(args[widthIndex + 1]);
-  const only = args.filter((arg, index) => {
-    if (arg.startsWith(`--`)) return false;
-    return args[index - 1] !== `--budget` && args[index - 1] !== `--width`;
-  });
+  const option = (name, fallback) => {
+    const index = args.indexOf(name);
+    return index === -1 ? fallback : Number(args[index + 1]);
+  };
+  const budget = option(`--budget`, 0);
+  const maxWidth = option(`--width`, 1600);
+  // Undefined is the decoder's own default.
+  const sweep = { rows: option(`--rows`), agreement: option(`--agreement`) };
+  // Every option takes a number, so what is left is the subsets.
+  const only = args.filter(
+    (arg, index) =>
+      !arg.startsWith(`--`) && !(args[index - 1] ?? ``).startsWith(`--`)
+  );
 
   let sets;
   try {
@@ -124,7 +130,7 @@ if (isMainThread) {
       (files) =>
         new Promise((resolve, reject) => {
           const worker = new Worker(import.meta.filename, {
-            workerData: { files, budget, maxWidth }
+            workerData: { files, budget, maxWidth, sweep }
           });
           worker.on(`message`, resolve);
           worker.on(`error`, reject);
@@ -197,8 +203,8 @@ if (isMainThread) {
     );
   }
 } else {
-  const { files, budget, maxWidth } = workerData;
-  const decoder = createLinearDecoder({ timeBudgetMs: budget });
+  const { files, budget, maxWidth, sweep } = workerData;
+  const decoder = createLinearDecoder({ timeBudgetMs: budget, ...sweep });
 
   const results = [];
   for (const entry of files) {

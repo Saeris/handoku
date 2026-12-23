@@ -140,6 +140,14 @@ Measured on the whole corpus unless noted, against the version of the day.
 | Local-mean threshold over 33 or 49 pixels instead of 25  | fewer reads                                            |
 | Discard a frame with over 2,000 or 1,000 finder matches  | 14 or 31 lost; the limit is 6,000                      |
 
+### How far to trust the score
+
+There is no held-out set. The reader was developed on the same 718 images it is scored on: every step was kept or dropped by its corpus total, failures were looked at one by one, and the tuning set mentioned above is 665 symbols from those same photographs. The ZXing sets are not independent either, since a fault they exposed at the edge of the frame was fixed. The photographs of other barcodes were used to set the evidence gate. Expect a lower rate on photographs from elsewhere, and trust the order of the figures more than their size.
+
+What can be said is that the score does not hang on fine tuning. With 60-odd of the constants moved at random and all together, by up to 15% each, eight trials read 690 to 693 of 718. By up to 30%, another eight read 687 to 693.
+
+Which leaves the choices that jitter does not test: what steps exist, how many retries there are and in what order, all of which were chosen here. The last 12 reads are the most suspect. They come from retries that each rescue one or two images.
+
 ### The next lever
 
 Little is left in this corpus: 8 of the 22 have a good grid and more damage than their error correction holds. What would move real scanning now is the camera and not the photograph.

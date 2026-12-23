@@ -8,7 +8,8 @@
  * Scope is deliberately narrow: QR only, versions 1-40, every ISO/IEC 18004 data mode. No Micro QR or rMQR. There are no character-set tables, which are what make general-purpose decoders large: the platform's `TextDecoder` supplies them. Linear barcodes have their own entry point, `@saeris/handoku/linear`, to stay out of the way of those who only want QR.
  */
 
-export { createQrDecoder } from "./qr/decoder.js";
+export { createQrDecoder } from "./qr-decoder.js";
+export { toGray } from "./to-gray.js";
 export {
   createProgressiveScanner,
   createWorkerScanner
@@ -16,7 +17,8 @@ export {
 export type {
   ProgressiveOptions,
   ProgressiveScanner,
-  WorkerScanner
+  WorkerScanner,
+  WorkerScannerOptions
 } from "./qr/progressive.js";
 export { serveDecoder } from "./worker.js";
 export type { DecodeRequest, DecodeResponse } from "./worker.js";
@@ -27,20 +29,17 @@ export {
   binarizeGlobal,
   blur,
   close,
-  downscale,
-  toGray
+  downscale
 } from "./binarize.js";
 
 export { decodeMatrix } from "./qr/decode-matrix.js";
 export type { MatrixDecodeResult } from "./qr/decode-matrix.js";
 
-export { createGpuScorer, hasWebGpu } from "./gpu.js";
-export type { GpuScorer } from "./gpu.js";
-
 export { canTransitionScan, isScanSettled, scanTransition } from "./machine.js";
 export type { ScanEvent, ScanFailure, ScanState } from "./machine.js";
 
 export type {
+  BarcodeFormat,
   BitMatrix,
   DecodedSymbol,
   GrayImage,
