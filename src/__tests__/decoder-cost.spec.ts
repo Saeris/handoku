@@ -1,6 +1,8 @@
+import { encodeQR } from "etiket/qr";
 import { describe, expect, it } from "vite-plus/test";
 import { createQrDecoder } from "../qr/decoder.js";
 import type { GrayImage } from "../types.js";
+import { noise, photograph, scramble } from "./render.js";
 
 const flat = (width: number, height: number): GrayImage => ({
   data: new Uint8ClampedArray(width * height).fill(200),
@@ -9,32 +11,15 @@ const flat = (width: number, height: number): GrayImage => ({
 });
 
 /**
- * The retry ladder is what makes this decoder read difficult images, and it
- * is also what could make it useless in a camera loop.
+ * A camera sees far more frames without a symbol than with one, so what a decoder costs is mostly what it costs to find nothing.
  *
- * Eight passes over a frame is affordable when one of them succeeds. It is
- * not affordable on a frame containing no code at all — and that is the
- * common case, since a camera sees far more empty frames than symbols. An
- * unguarded ladder measured 495ms on a blank 720p frame, which caps a scanner
- * at two frames a second while finding nothing.
+ * The bounds are several times what a desktop measures. They run on whatever hardware CI has, and are there to catch a collapse and not a slowdown.
  */
 describe(`decoder cost`, () => {
   it(`abandons a frame with no finder candidates quickly`, () => {
-    // WHY: guards the early exit. Without it every empty frame pays for the
-    // whole ladder — two binarizers, both polarities, a blur, a shifted copy
-    // and a denoise — to discover what the first pass already knew: there is
-    // no finder pattern anywhere, so there is nothing for a retry to rescue.
-    //
-    // The threshold is deliberately loose. This asserts an order of
-    // magnitude, not a number, because it runs on whatever hardware CI has —
-    // a shared runner measured 423ms against an earlier 400ms bound, which
-    // says nothing about the guard and everything about the machine. What
-    // must not happen is the unguarded half-second-plus this exists to
-    // prevent.
-    const decoder = createQrDecoder();
-
+    // WHY: guards the early exit. Without it every empty frame pays for the enlarged and faint-contrast views, to learn again that there is nothing in it.
     const start = performance.now();
-    const result = decoder.decode(flat(1280, 720));
+    const result = createQrDecoder({ timeBudgetMs: 0 }).decode(flat(1280, 720));
     const elapsed = performance.now() - start;
 
     expect(result).toBeNull();
@@ -42,9 +27,7 @@ describe(`decoder cost`, () => {
   });
 
   it(`scales with pixel count rather than exploding`, () => {
-    // WHY: a quadratic blow-up would pass the test above at 720p and still
-    // be unusable at 1080p. Four times the pixels should cost roughly four
-    // times as much, not sixteen.
+    // WHY: a quadratic blow-up would pass the test above at 720p and still be unusable at 1080p.
     const decoder = createQrDecoder();
 
     const time = (image: GrayImage): number => {
@@ -59,53 +42,65 @@ describe(`decoder cost`, () => {
     const small = time(flat(320, 240));
     const large = time(flat(640, 480));
 
-    // Four times the pixels, allowed up to eight times the cost — loose
-    // enough for timer noise on a small image, tight enough to catch a
-    // quadratic.
+    // Four times the pixels, allowed up to eight times the cost, with a floor for timer noise.
     expect(large).toBeLessThan(Math.max(50, small * 8));
   });
 
-  // The assertion is a wall-clock bound above Vitest's default timeout, so
-  // the test needs its own or it fails as a timeout rather than reporting
-  // the number it measured.
   it(
     `does not collapse on a frame of sensor grain`,
     { timeout: 20_000 },
     () => {
-      // WHY: grain is the worst input a finder scan can get. Random pixels
-      // produce spurious 1:1:3:1:1 runs everywhere — measured, ~190 candidates
-      // on a 1280x720 frame against 0-5 for an ordinary photograph — and every
-      // per-candidate stage then runs at its worst case on a frame holding no
-      // symbol. A camera in low light delivers exactly this, so it is a real
-      // operating condition rather than a synthetic one.
-      //
-      // This frame cost 3.8 seconds before the dedup scan was bounded, the
-      // refine coefficients moved off dictionary-mode property access, and the
-      // deep search learned to skip implausible candidate counts, which took it
-      // to 2.5s. Composing transform pairs — worth 1.1 points of coverage — put
-      // it back to 4.9s, because grain is precisely the case with no early exit
-      // and composition multiplies the rungs that run on it.
-      //
-      // Gating those rungs on candidate count was measured and rejected: it
-      // recovered about a third of the time and cost a corpus image. The cost is
-      // accepted rather than hidden, and it is a STILL-image cost — the same
-      // frame under the 120ms budget a viewfinder runs at takes 175ms.
-      //
-      // The budget is generous against the ~4.9s measured, because CI machines
-      // vary — it guards the collapse, not the constant.
+      // WHY: a camera in low light delivers this, and it is the worst a finder scan can get, since random pixels match a finder's proportions all over the frame. Comparing every match with every other is what makes it collapse.
       const width = 1280;
       const height = 720;
-      const data = new Uint8ClampedArray(width * height);
-      let state = 1;
-      for (let i = 0; i < data.length; i++) {
-        state = (state * 1_103_515_245 + 12_345) & 0x7fffffff;
-        data[i] = (state >> 16) & 0xff;
-      }
+      const random = noise(1);
+      const data = Uint8ClampedArray.from(
+        { length: width * height },
+        () => 128 + 127 * random()
+      );
 
-      const started = Date.now();
+      const start = performance.now();
       createQrDecoder({ timeBudgetMs: 0 }).decode({ data, width, height });
 
-      expect(Date.now() - started).toBeLessThan(12_000);
+      expect(performance.now() - start).toBeLessThan(10_000);
+    }
+  );
+
+  it(
+    `stops soon after its time budget, on the frames it could spend longest on`,
+    { timeout: 60_000 },
+    () => {
+      // WHY: a viewfinder calls this between frames, so running over is a frozen preview. Checking the clock only between whole attempts is not enough: the time goes to a symbol that is nearly readable, and to grain, inside one attempt.
+      const symbol = scramble(encodeQR(`HANDOKU`, { version: 3 }), noise(4));
+      const width = 1920;
+      const height = 1080;
+      const random = noise(6);
+      const unreadable = photograph(symbol, {
+        width,
+        height,
+        corners: [
+          { x: 864, y: 424 },
+          { x: 1076, y: 439 },
+          { x: 1046, y: 656 },
+          { x: 844, y: 636 }
+        ]
+      });
+      const grain = {
+        ...unreadable,
+        data: unreadable.data.map(() => 128 + 127 * random())
+      };
+
+      const budget = 120;
+      const decoder = createQrDecoder({ timeBudgetMs: budget });
+      for (const image of [unreadable, grain]) {
+        // The first call compiles as it goes.
+        decoder.decode(image);
+        const start = performance.now();
+        expect(decoder.decode(image)).toBeNull();
+        const over = performance.now() - start - budget;
+        // The documented overrun is one step, tens of milliseconds at this size on a desktop.
+        expect(over).toBeLessThan(250);
+      }
     }
   );
 });

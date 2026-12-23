@@ -67,6 +67,10 @@ const VERSION_SEQUENCES = [
 /** Error-correction levels in the order the format field encodes them. */
 const EC_LEVELS: readonly ErrorCorrectionLevel[] = [`M`, `L`, `H`, `Q`];
 
+/** The 15-bit sequence for a raw 5-bit format value. */
+export const formatSequence = (index: number): number =>
+  FORMAT_SEQUENCES[index];
+
 /** How many bits differ between two values. */
 const hammingDistance = (a: number, b: number): number => {
   let difference = a ^ b;

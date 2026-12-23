@@ -106,7 +106,11 @@ export interface DecodedSymbol extends Partial<QrPayload> {
    * here despite being one symbology underneath.
    */
   readonly format: BarcodeFormat;
-  /** Corners in image space, clockwise from top-left. */
+  /**
+   * Where the symbol is, in pixels of the image that was decoded.
+   *
+   * For a QR symbol, the four outer corners of its outline, without the quiet zone. They run clockwise as seen in the image and start at the symbol's own top-left, the corner between its other two finders, so a symbol that is upside down starts at the bottom right of the image.
+   */
   readonly cornerPoints: readonly Point[];
 }
 
