@@ -15,7 +15,7 @@ A QR code and product barcode reader with no dependencies: pixels in, string out
 | Entry                    | Gives you                                                |
 | ------------------------ | -------------------------------------------------------- |
 | `@saeris/handoku`        | QR decoding, camera scanners and the image preprocessing |
-| `@saeris/handoku/linear` | the EAN/UPC barcode family                               |
+| `@saeris/handoku/linear` | barcodes: EAN/UPC, Code 128, ITF, Code 39 and more       |
 | `@saeris/handoku/worker` | `serveDecoder`, to run QR decoding off the main thread   |
 
 ## 📦 Install
@@ -166,9 +166,7 @@ Coverage per condition, and the negative results behind it, live in [plan/qr-cov
 
 ## 🏷️ Product barcodes
 
-`@saeris/handoku/linear` reads the EAN/UPC family — what is printed on retail packaging. Same shape as the QR decoder, same binarization underneath, separate entry point so neither pays for the other's tables.
-
-It is **one symbology wearing four names**: UPC-A is an EAN-13 whose first digit is zero, UPC-E is a compressed EAN-13, and EAN-8 is the same encoding at a shorter length. One decoder reads all of them and reports which shape it found, because that is what callers match on.
+`@saeris/handoku/linear` reads the barcodes printed on products, and on request the ones on parcels, cartons and asset tags. It has the same shape as the QR decoder and is a separate entry point, so neither pays for the other's tables.
 
 ```ts
 import { createLinearDecoder } from "@saeris/handoku/linear";
@@ -177,29 +175,76 @@ import { toGray } from "@saeris/handoku";
 const decoder = createLinearDecoder();
 const symbol = decoder.decode(toGray(rgba, width, height));
 
-symbol?.format; // "upc_a" | "ean_13" | "ean_8" | "upc_e"
-symbol?.value; // "036000291452" — twelve digits for a UPC-A, as printed
+symbol?.format; // "upc_a" | "ean_13" | "ean_8"
+symbol?.value; // "036000291452": twelve digits for a UPC-A, as printed
+symbol?.cornerPoints; // the bars' outline in your image, clockwise from its top left
 ```
 
-A UPC-A comes back as twelve digits rather than thirteen with a leading zero, because that is what is on the package and what a product database is keyed by.
+### What it reads
 
-### What it covers
+Three formats are on by default. The rest are asked for by name, because each one is another way for a picture of something else to be read as a code.
 
-More than the name suggests, because several things are EAN-13 underneath:
+| Format     | Where it is printed                                    | Default | What vouches for a read                            |
+| ---------- | ------------------------------------------------------ | ------- | -------------------------------------------------- |
+| `ean_13`   | groceries, books (ISBN), magazines (ISSN), Japan (JAN) | on      | a check digit                                      |
+| `upc_a`    | US and Canadian retail                                 | on      | a check digit                                      |
+| `ean_8`    | small items                                            | on      | a check digit                                      |
+| `upc_e`    | bottle necks, small cans                               | opt in  | a check digit, but only six digits                 |
+| `code_128` | shipping labels, and GS1-128 on cartons                | opt in  | a check character, one in 103                      |
+| `itf`      | shipping cases (ITF-14)                                | opt in  | a check digit, and only fourteen digits accepted   |
+| `databar`  | fresh food, coupons, healthcare                        | opt in  | a checksum, one in 79                              |
+| `code_93`  | logistics, electronics                                 | opt in  | two check characters, one in 47 each               |
+| `code_39`  | asset tags, automotive, defence                        | opt in  | nothing, unless you say there is a check character |
+| `codabar`  | libraries, blood banks, airbills                       | opt in  | nothing                                            |
 
-| On the shelf             | Reads as | Note                                  |
-| ------------------------ | -------- | ------------------------------------- |
-| Groceries, bottles, cans | `ean_13` |                                       |
-| US and Canadian retail   | `upc_a`  | reported as the twelve digits printed |
-| Japanese products (JAN)  | `ean_13` | JAN _is_ EAN; prefixes 45 and 49      |
-| Books (ISBN-13)          | `ean_13` | prefix 978/979                        |
-| Magazines (ISSN)         | `ean_13` | prefix 977                            |
-| Small items              | `ean_8`  |                                       |
-| Bottle necks, small cans | `upc_e`  | **opt in** — see below                |
+```ts
+createLinearDecoder({ formats: ["ean_13", "upc_a", "code_128"] });
+```
 
-Not covered: **Code 128** and **ITF-14**, which are genuinely different symbologies. ITF-14 marks shipping cases rather than the packaging a person photographs.
+Not read: DataBar Stacked, Limited and Expanded, and the two- and five-digit supplements beside magazine and book codes. A UPC-E comes back as the twelve digits it stands for rather than the ones printed. `databar` comes back as a fourteen-digit GTIN; the W3C `BarcodeDetector` has no name for it, so this is the one name that is not from there.
 
-`describeGtin` names what the leading digits are allocated for, which distinguishes a book from a bottle from a shop's own weighed-produce label — the last of which will never match a product database, however long a caller waits for it to.
+A symbol needs clear space beside it, less than its specification asks for. A symbol that the edge of the frame crops close still reads, except for ITF: a fourteen-digit code cut short looks like a shorter one, so it needs its clear space in the picture.
+
+### GS1-128
+
+A GS1-128 is a Code 128 whose content is application identifiers. It has the same `format`, and `symbologyIdentifier` tells the two apart:
+
+```ts
+symbol.format; // "code_128"
+symbol.symbologyIdentifier; // "]C1" for GS1-128, "]C0" for any other text
+symbol.value; // "010950110153000310AB-1\u001d17260101"
+```
+
+The leading FNC1 is reported by that identifier and is not in `value`. Later ones separate elements of variable length and come back as `\u001d`, the group separator, which is what GS1 parsers expect.
+
+### Formats with options
+
+```ts
+createLinearDecoder({
+  formats: ["itf", "code_39", "codabar"],
+  itf: { lengths: [6, 14] }, // which digit counts to accept, 14 by default
+  code39: { checkCharacter: true, fullAscii: false },
+  codabar: { startStop: true } // keep the letters at either end of the value
+});
+```
+
+ITF has no way to notice that it read half of a longer code, which is why it takes lengths. Name the ones you print.
+
+### Shipping only what you use
+
+`createLinearDecoder` takes names, so every symbology comes with it: 20 kB minified, 9 kB gzipped. If you know the formats when you build, pass the symbologies themselves and a bundler leaves out the others:
+
+```ts
+import { code128, composeLinearDecoder, eanUpc } from "@saeris/handoku/linear";
+
+const decoder = composeLinearDecoder({ symbologies: [eanUpc(), code128()] });
+```
+
+Product barcodes alone are 9.2 kB minified, 4.1 kB gzipped.
+
+### What a product code says
+
+`describeGtin` names what the leading digits are allocated for, which distinguishes a book from a bottle from a shop's own weighed-produce label. The last of those will never match a product database.
 
 ```ts
 import { describeGtin } from "@saeris/handoku/linear";
@@ -209,52 +254,68 @@ describeGtin(`9784873115658`); // { label: "Book (ISBN)", note: … }
 describeGtin(`2001234567893`); // { label: "In-store", note: … }
 ```
 
-A GS1 prefix names the organisation a company registered with, **not** where anything was made — a company can license a prefix in one country and manufacture in another.
+A GS1 prefix names the organisation a company registered with, **not** where anything was made: a company can license a prefix in one country and manufacture in another.
 
 ### How well it reads
 
-The [ArTe-Lab Medium 1D corpus][artelab] — 430 photographs of EAN-13 barcodes taken with camera phones, split by whether the camera had autofocus:
+The [ArTe-Lab Medium 1D corpus][artelab] is 430 photographs of EAN-13 barcodes taken with camera phones, split by whether the camera had autofocus:
 
 | Subset            | Images | Correct   | Misread |
 | ----------------- | ------ | --------- | ------- |
-| With autofocus    | 215    | **91.6%** | 0       |
-| Without autofocus | 215    | **26.5%** | 0       |
-| Total             | 430    | **59.1%** | 1       |
+| With autofocus    | 215    | **92.1%** | 0       |
+| Without autofocus | 215    | **27.9%** | 0       |
+| Total             | 430    | **60.0%** | 0       |
 
-The misread column is the one to watch. A QR symbol reconstructs or it does not, so "read" and "read correctly" are one number; this family has no correction, so they are two, and a confident wrong answer is far worse than none.
+The other formats are measured on the test images of [ZXing][zxing] and [zxing-cpp][zxing-cpp]. Many are easy and some sets are small, so read these as "works", not as a rate to expect from a phone:
 
-The autofocus split is the whole story: a barcode in focus reads nine times in ten, one that is not reads a quarter of the time. The lever is **sampling more rows**, not processing any one row harder — the blurry half runs 18% at 24 rows, 26% at 64 and 35% at 256. Blurring, downscaling and enlarging each moved it by nothing — but averaging each pixel with the ones directly ABOVE and BELOW is worth 3 points, because a barcode is constant down its height, so that averages repeated measurements of one bar rather than smearing neighbouring ones together. ZXing reaches the same conclusion from the other side: its `tryHarder` mode drops the row step from height/32 to height/256.
+| Format     | Images | Correct | Misread |
+| ---------- | ------ | ------- | ------- |
+| `upc_a`    | 243    | 174     | 0       |
+| `ean_8`    | 17     | 16      | 0       |
+| `upc_e`    | 84     | 67      | 1       |
+| `code_128` | 71     | 68      | 0       |
+| `itf`      | 48     | 44      | 0       |
+| `code_39`  | 31     | 31      | 0       |
+| `codabar`  | 26     | 26      | 0       |
+| `code_93`  | 6      | 6       | 0       |
+| `databar`  | 42     | 20      | 0       |
 
-Worth knowing before turning the knobs: loosening the pattern tolerance buys recognition and pays in **misreads**. At 0.85 it reads more and returns 13 confidently wrong numbers across a sample; at 0.7, one. The defaults go the other way — four rows must agree rather than two, costing about a point on focused images and three on blurry ones, and removing every misread.
+The `itf` row accepts every even length from 6 to 20. Only a few of those images have fourteen digits, so the default reads 5 of them. About half the `databar` images are blurred or are the stacked kind.
 
-For scale: the authors of this corpus needed a neural network to read its no-autofocus half at all, having found the open-source libraries of the day could not. 26% classically is not obviously far from what the approach allows.
+Every format was also run over all 2,984 images in the three collections, QR photographs and other barcodes included. **None of them reported a code that was not there.**
+
+A misread is the number to watch. A QR symbol reconstructs or it does not. A barcode has no error correction, so it can come back wrong, and a confident wrong answer is far worse than none.
+
+The lever for blur is **sampling more rows**, not processing any one row harder: the half without autofocus reads 3% at 24 rows, 16% at 64, 22% at 128 and 28% at the default 256.
+
+### Why it asks four rows to agree
+
+A check digit passes one wrong reading in ten. A real barcode is many pixels tall and reads the same on every row through it, and a coincidence rarely survives being asked again, so an answer has to come from several rows before it is returned.
+
+What that buys, measured over the same 2,984 images with the default formats:
+
+| Rows that must agree | ArTe-Lab, with and without autofocus | Misreads | Codes that were not there |
+| -------------------- | ------------------------------------ | -------- | ------------------------- |
+| 2                    | 93.0%, 32.1%                         | 0        | 2                         |
+| **4**, the default   | 92.1%, 27.9%                         | 0        | 0                         |
+
+One row alone gives 7 misreads and 9 codes that were not there. Formats with less to vouch for them, `ean_8`, `upc_e`, `itf`, `code_39` and `codabar`, need twice as many rows as the rest. Lower `agreement` only where a wrong answer costs nothing.
+
+### Time
+
+`timeBudgetMs` is 120 by default and is a limit: the decoder checks it on every row and while it prepares a pass, and stops within 10 ms of it on a desktop, whatever is in the frame. `0` means no limit. A frame with no barcode in it takes about 40 ms on a desktop, with all the formats or with three.
+
+At 120 ms on that desktop nothing is lost from the table above. A phone is several times slower, so in a worker, where a slow frame does not stall the preview, give it 500.
 
 ```bash
-yarn corpus:barcodes  # fetch the corpus (~226 MB, CC BY 3.0)
-yarn bench:barcodes   # run it
+yarn corpus:barcodes   # fetch the ArTe-Lab corpus (~226 MB, CC BY 3.0)
+yarn bench:barcodes    # score it
+yarn corpus:blackbox   # fetch the ZXing and zxing-cpp images (~121 MB, Apache-2.0)
+yarn bench:linear      # every format over everything fetched
+yarn bench:linear-cost # time per frame
 ```
 
-What this family covers, the formats it does **not** yet read, and the one known misread live in [plan/linear-coverage.md](plan/linear-coverage.md). The method behind these numbers — and the negative results that shaped them — is in [plan/method.md](plan/method.md).
-
-### UPC-E has to be asked for
-
-A UPC-E is the compressed form — six digits where a full UPC-A will not fit, which is what a bottle neck usually carries. It is not a short barcode but a complete GTIN-12 with its zeros squeezed out, so the decoder reports the twelve digits it stands for rather than the six that are printed.
-
-It is **not** in the default format set, and that is a measurement rather than a preference. Six digits plus a parity pattern is thin evidence, and a UPC-E's 35 runs fit inside a full EAN-13's 59 — so enabled by default it produced **14 false positives** on a corpus containing no UPC-E at all, which was every misread in that run.
-
-```ts
-createLinearDecoder({ formats: [`ean_13`, `upc_a`, `upc_e`] });
-```
-
-Ask for it where the packaging warrants it. It reads those correctly; the false positives are the price of guessing, not of the format.
-
-### Why it asks two rows to agree
-
-This family carries **no error correction**. A QR symbol can lose a third of itself and still decode; a linear barcode either reads or does not, and the check digit — one digit in ten — is the only thing between a wrong answer and a _confident_ wrong answer.
-
-That is not theoretical. Measured against the QR corpus, which contains no linear barcodes at all, accepting a single row produced a confident EAN-8 on **3 of 51** photographs: dense QR modules are alternating runs, and occasionally eight of them satisfy both the pattern match and the check digit.
-
-A real barcode is many pixels tall and reads identically on every row through it. A coincidence does not survive being asked twice, so the decoder requires agreement across rows — which took that to **0 of 51** while still reading at one pixel per module, under blur, at low contrast, upside down, and with no quiet zone.
+The measurements per format, and what was tried and rejected, are in [plan/linear-coverage.md](plan/linear-coverage.md).
 
 ## 🤝 Pairing with hanko
 
@@ -284,6 +345,7 @@ A phone needs the second one: a camera only opens over HTTPS or on `localhost`. 
 | Tests          | `vp test`             | Pure TypeScript.                                                   |
 | Recognition    | `yarn bench:corpus`   | The 718-image corpus, sharded across workers.                      |
 | Barcodes       | `yarn bench:barcodes` | The ArTe-Lab corpus; reports misreads separately from recognition. |
+| Every barcode  | `yarn bench:linear`   | Each format over every corpus; reports false positives as well.    |
 | Decode profile | `yarn bench`          | Still images, for `deoptkit`.                                      |
 
 The benchmarks run the built output rather than the source, so run `vp pack` first. The corpora are downloaded on demand into a gitignored `.corpus/` and are never part of the published package:
@@ -291,6 +353,7 @@ The benchmarks run the built output rather than the source, so run `vp pack` fir
 ```bash
 yarn corpus           # the BoofCV QR benchmark (~251 MB)
 yarn corpus:barcodes  # the ArTe-Lab barcode corpus (~226 MB, CC BY 3.0)
+yarn corpus:blackbox  # the ZXing and zxing-cpp test images (~121 MB, Apache-2.0)
 ```
 
 The design and coverage notes are in [`plan/`](plan): [the QR decoder's design](plan/qr-decoder.md), [QR coverage](plan/qr-coverage.md), [linear coverage](plan/linear-coverage.md) and [the method](plan/method.md).
@@ -300,6 +363,8 @@ The design and coverage notes are in [`plan/`](plan): [the QR decoder's design](
 [MIT][license] © [Drake Costa][personal-website]
 
 [boofcv]: https://boofcv.org/index.php?title=Performance:QrCode
+[zxing]: https://github.com/zxing/zxing
+[zxing-cpp]: https://github.com/zxing-cpp/zxing-cpp
 [artelab]: http://artelab.dista.uninsubria.it/downloads/datasets/barcode/medium_barcode_1d/medium_barcode_1d.html
 [personal-website]: https://saeris.gg
 [hanko]: https://github.com/Saeris/hanko
