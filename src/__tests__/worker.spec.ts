@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import { MessageChannel } from "node:worker_threads";
 import { encodeQR } from "etiket/qr";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -219,6 +220,62 @@ describe(`worker scanner`, () => {
     expect(worker.terminate).toHaveBeenCalledOnce();
   });
 
+  it.each([0, Infinity, 2 ** 31, Number.MAX_VALUE])(
+    `waits for ever when told to with a timeout of %d, rather than giving up at once`,
+    async (timeoutMs) => {
+      // WHY: a timer counts in 32 bits and takes anything longer to mean 1ms, so asking for no limit used to kill the worker on its first frame.
+      vi.useFakeTimers();
+      const overflow = vi.spyOn(process, `emitWarning`).mockReturnValue();
+      const worker = fakeWorker();
+      const scanner = createWorkerScanner(worker, { timeoutMs });
+      const scanned = scanner.scan(frame());
+
+      expect(vi.getTimerCount()).toBe(0);
+      worker.reply({ result: null });
+
+      await expect(scanned).resolves.toBeNull();
+      expect(overflow).not.toHaveBeenCalled();
+      expect(worker.terminate).not.toHaveBeenCalled();
+    }
+  );
+
+  it(`still sets the longest timer there is`, () => {
+    vi.useFakeTimers();
+    const scanner = createWorkerScanner(fakeWorker(), {
+      timeoutMs: 2 ** 31 - 1
+    });
+    void scanner.scan(frame());
+    expect(vi.getTimerCount()).toBe(1);
+    scanner.close();
+  });
+
+  it.each([
+    [`closed`, 0],
+    [`timed out`, 50]
+  ])(
+    `survives a Node worker that threw just before it was %s, whose error is delivered afterwards`,
+    async (_, timeoutMs) => {
+      // WHY: an \`error\` event with no listener is an uncaught exception, which takes the whole server down.
+      vi.useFakeTimers();
+      const worker = Object.assign(new EventEmitter(), {
+        postMessage: (): void => {},
+        terminate: (): void => {}
+      });
+      const scanner = createWorkerScanner(worker, { timeoutMs });
+      const scanned = outcome(scanner.scan(frame()));
+
+      if (timeoutMs === 0) scanner.close();
+      else await vi.advanceTimersByTimeAsync(timeoutMs);
+
+      expect(() => worker.emit(`error`, new Error(`late`))).not.toThrow();
+      await expect(scanned).resolves.toMatch(
+        timeoutMs === 0 ? /^resolved null/u : /^rejected .*50ms/u
+      );
+      expect(worker.listenerCount(`message`)).toBe(0);
+      expect(worker.listenerCount(`exit`)).toBe(0);
+    }
+  );
+
   it(`does not time out an answered frame later`, async () => {
     vi.useFakeTimers();
     const worker = fakeWorker();
@@ -297,7 +354,7 @@ describe(`serveDecoder`, () => {
     (kind) => {
       // WHY: a Node message is the frame itself, and a frame has a `data` property too. Mistaking it for an event envelope drops every frame and the client waits forever.
       const { target, receive, replies } = scope(kind);
-      serveDecoder(target);
+      serveDecoder(target, { timeBudgetMs: 0 });
 
       receive({ id: 7, ...render(`over the wire`) });
 
@@ -373,7 +430,7 @@ describe(`worker scanner talking to serveDecoder over a real message channel`, (
   it(`round-trips frames through structured clone and transfer`, async () => {
     // WHY: fakes cannot show that what one side posts survives cloning and is what the other side expects.
     const { port1, port2 } = new MessageChannel();
-    serveDecoder(port2);
+    serveDecoder(port2, { timeBudgetMs: 0 });
     const scanner = createWorkerScanner(port1);
     const input = render(`through a channel`);
 

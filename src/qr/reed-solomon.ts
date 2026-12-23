@@ -13,7 +13,7 @@
  * 3. **Chien search** — which positions? (find those roots)
  * 4. **Forney** — what were those codewords originally? (magnitudes)
  *
- * A block with `n` check codewords corrects `n / 2` errors. Past that the algebra can still produce an answer, and it is the wrong one, so a successful return means "repaired if repairable".
+ * A block with `n` check codewords corrects `n / 2` errors, or fewer in the small symbols that hold some back. Past that the algebra can still produce an answer, and it is the wrong one, so a successful return means "repaired if repairable".
  */
 
 import { exp, inverse, log, multiply } from "./galois.js";
@@ -47,17 +47,20 @@ const syndromesOf = (block: Uint8Array, checks: number): Uint8Array | null => {
  *
  * An **erasure** is damage whose position is known and whose value is not. It costs one check codeword to repair where an unknown error costs two, because the decoder does not have to find it.
  *
+ * `reserved` check codewords are held back to catch damage that is past repair, so fewer errors and erasures are accepted.
+ *
  * Returns how many errors it found beyond the erasures, or -1 when the block cannot be repaired, in which case the block is left as it was. A return of 0 or more means the block is now a valid codeword. It does not mean it is the one that was printed, and {@link certainty} says how far to trust that.
  */
 export const repairBlock = (
   block: Uint8Array,
   checks: number,
-  erasures: readonly number[] = []
+  erasures: readonly number[] = [],
+  reserved = 0
 ): number => {
   const syndromes = syndromesOf(block, checks);
   if (syndromes === null) return 0;
   const erased = erasures.length;
-  if (erased > checks) return -1;
+  if (erased > checks - reserved) return -1;
 
   // Berlekamp-Massey, started from the locator of the erasures. Coefficients are lowest degree first, unlike `Polynomial`.
   let locator = new Uint8Array(checks + 1);
@@ -97,7 +100,11 @@ export const repairBlock = (
 
   const degree = locator.findLastIndex((coefficient) => coefficient !== 0);
   const errors = degree - erased;
-  if (degree === 0 || degree !== length || 2 * errors + erased > checks) {
+  if (
+    degree === 0 ||
+    degree !== length ||
+    2 * errors + erased > checks - reserved
+  ) {
     return -1;
   }
 
@@ -162,12 +169,13 @@ export const certainty = (
 /**
  * Repair a block, returning the corrected data codewords.
  *
- * `received` is data codewords followed by check codewords. The return is the data portion alone, since the check codewords have done their job by this point. `erasures` are indices into `received`.
+ * `received` is data codewords followed by check codewords. The return is the data portion alone, since the check codewords have done their job by this point. `erasures` are indices into `received`, and `reserved` is as for {@link repairBlock}.
  */
 export const decode = (
   received: readonly number[],
   errorCodewordCount: number,
-  erasures: readonly number[] = []
+  erasures: readonly number[] = [],
+  reserved = 0
 ): number[] => {
   const dataLength = received.length - errorCodewordCount;
   if (dataLength <= 0) {
@@ -178,7 +186,7 @@ export const decode = (
   const known = [
     ...new Set(erasures.filter((i) => i >= 0 && i < received.length))
   ];
-  if (repairBlock(block, errorCodewordCount, known) < 0) {
+  if (repairBlock(block, errorCodewordCount, known, reserved) < 0) {
     throw new ReedSolomonError(`Damage exceeds what the block can repair`);
   }
   return [...block.subarray(0, dataLength)];

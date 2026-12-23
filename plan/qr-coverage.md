@@ -30,9 +30,9 @@ Verified by round trip against `etiket`, by bitstreams laid out by hand from ISO
 | Micro QR / rMQR / Model 1 | **not supported**                          | need different finder and format handling         |
 | 1D symbologies            | separate entry point                       | `@saeris/handoku/linear`                          |
 
-No charset tables are shipped: every mapping is the platform's `TextDecoder`, apart from ASCII and ISO-8859-1, which are the first code points of Unicode. A set the runtime cannot decode leaves U+FFFD in the text, sets `textComplete: false` and keeps the bytes exact, so a symbol is never lost and never read in a substitute set.
+No charset tables are shipped: every mapping is the platform's `TextDecoder`, apart from ASCII and ISO-8859-1, which are the first code points of Unicode, and UTF-8, which is checked and decoded here because some runtimes have no strict decoder for it. A set the runtime cannot decode leaves U+FFFD in the text, sets `textComplete: false` and keeps the bytes exact, so a symbol is never lost and never read in a substitute set.
 
-**Byte data with no ECI** is a guess, made once per symbol: UTF-8 if strictly valid; else Shift JIS if the bytes are valid Shift JIS and show either a byte in 0x80-0x9F with two adjacent double-byte characters, or three differing half-width katakana in a row; else ISO-8859-1. ZXing's guess is looser (it takes a single windows-1252 apostrophe for a kanji, and `GRÖßE` for katakana). The price is that a lone kanji in otherwise ASCII Shift JIS, or a katakana word of one or two letters, reads as Latin-1.
+**Byte data with no ECI** is a guess, made once per symbol: UTF-8 if strictly valid; else Shift JIS if the bytes are valid Shift JIS and show either a byte in 0x80-0x9F with two adjacent double-byte characters, or five half-width katakana in a row, three of them different; else ISO-8859-1. ZXing's guess is looser (it takes a single windows-1252 apostrophe for a kanji, and `GRÖßE` for katakana). It also asks for only three katakana, which makes `ÄÖÜ` and `°±²` Japanese. The price is that a lone kanji in otherwise ASCII Shift JIS, or a half-width katakana word of up to four letters with nothing else to go by, reads as Latin-1.
 
 **What it was costing.** On the BoofCV photographs, unchanged imaging went from 534 to 558 of 718 reads with no read lost or altered. The 11 of the 24 new ones inspected are a single UTF-8 byte segment behind ECI 26: ordinary URLs that had been decoded correctly and then thrown away.
 
@@ -57,12 +57,12 @@ Clean renders with one condition varied at a time, so that a limit is attributab
 
 ## Real-photograph coverage
 
-The 718-image BoofCV benchmark (`node bench/corpus.mjs`), which is photographs rather than renders: **696 of 718, 96.9%**, with no time budget. On the same images BoofCV publishes 60.69% for itself, 38.95% for ZBar and 31.87% for ZXing, and jsQR reads 24.8%.
+The 718-image BoofCV benchmark (`node bench/corpus.mjs`), which is photographs rather than renders: **695 of 718, 96.8%**, with no time budget. On the same images BoofCV publishes 60.69% for itself, 38.95% for ZBar and 31.87% for ZXing, and jsQR reads 24.8%.
 
 | category       | images | before | now | rate now |
 | -------------- | ------ | ------ | --- | -------- |
 | `nominal`      | 125    | 120    | 123 | 98.4%    |
-| `curved`       | 67     | 46     | 67  | 100.0%   |
+| `curved`       | 67     | 46     | 66  | 98.5%    |
 | `noncompliant` | 67     | 62     | 66  | 98.5%    |
 | `glare`        | 56     | 36     | 50  | 89.3%    |
 | `blurred`      | 53     | 41     | 51  | 96.2%    |
@@ -77,9 +77,9 @@ The 718-image BoofCV benchmark (`node bench/corpus.mjs`), which is photographs r
 | `monitor`      | 25     | 20     | 23  | 92.0%    |
 | `shadows`      | 19     | 17     | 19  | 100.0%   |
 | `lots`         | 8      | 8      | 8   | 100.0%   |
-| **total**      | 718    | 558    | 696 | 96.9%    |
+| **total**      | 718    | 558    | 695 | 96.8%    |
 
-"Before" is the retry ladder with the payload modes added, at commit `0628459`. One image it read is lost: `blurred/image005`.
+"Before" is the retry ladder with the payload modes added, at commit `0628459`. One image it read is lost: `blurred/image005`. `curved/image012` read, correctly, until version 1 to 3 symbols were held to the standard's error-correction limit; see [Misreads](#misreads).
 
 The bench counts any text as a read, so the text was checked separately against what `zxing-wasm` reads from the same image. Where they differ, the photograph holds several symbols and each decoder reported a different one, except for `damaged/image047`, whose undeclared bytes are valid as both GB 2312 and Shift JIS.
 
@@ -88,11 +88,13 @@ The bench counts any text as a read, so the text was checked separately against 
 `node bench/false-reads.mjs` runs the QR decoder over 1,834 photographs of other barcodes, with no time budget: **none reads as a QR symbol**. That matters more than it did, because the decoder now makes many attempts at each Reed-Solomon block and each is a chance to land on a valid block that is not the one printed. `isCredible` in `soft-decode.ts` is what prevents it:
 
 - A repair counts its own evidence in bits: 8 for each check codeword, less what the erasures and errors used up. In simulation the rate of false repairs falls as 2 to the power of minus that number, as it should.
-- Under 18 bits is refused. The weakest repair the standard allows, three errors in version 1-L, is 20.7.
+- Versions 1 to 3 hold some check codewords back, as ISO/IEC 18004 requires, and spend none of them on repairs: 3 of 7 in 1-L, 2 of 10 in 1-M and 2-L, 1 in 1-Q, 1-H and 3-L. So 1-L repairs two errors and not three, or four erasures. `decodeMatrix` keeps the same limit. This cost one read of the corpus, and allowing more on the strength of the certainty below was not found to be worth arguing with the standard over.
+- Under 18 bits is refused. Within the standard's limits an error-only repair always has more, 30.9 at the least, in version 2-L. It is erasures that reach this low.
 - From 18 to 28 bits it also has to agree with the image: a true repair overturns modules that were doubtful anyway, and a chance one overturns confident ones too.
-- What is left in simulation is about 1 grid in 60,000, on a version 1-L symbol with three errors. That is the limit of the code itself, and the old decoder had it too.
+- What is left in simulation is about 1 in 14 million grids with a sticker of random modules over part of a small symbol: 5 wrong texts in 72 million, over versions 1-L, 1-M, 1-Q, 2-L, 2-M and 3-L, at 12 million each. Two of them were in 3-L and none in 1-L or 1-M. Grids of nothing but random modules gave none in 9.6 million, on 1-L. Without the 18-bit floor there are three times as many wrong texts in 2-L.
+- An earlier version of this page put it at 1 in 60,000, for three errors in 1-L. That could not be reproduced, and the repair it blamed is no longer made.
 
-### Where the remaining 22 stop
+### Where the remaining 23 stop
 
 | furthest stage reached                                       | images | which                                                                                 |
 | ------------------------------------------------------------ | ------ | ------------------------------------------------------------------------------------- |
@@ -101,7 +103,7 @@ The bench counts any text as a read, so the text was checked separately against 
 | Timing and format seen, but no grid whose format is readable | 6      | `blurred` 047; `glare` 053, 054; `monitor` 018; `noncompliant` 026; `perspective` 015 |
 | Grid and format good, too many codewords wrong               | 8      | `blurred` 005; `damaged` 016, 027, 029, 043; `glare` 019, 028; `monitor` 022          |
 
-Given hand-marked corners from the corpus, only four more would read: `glare` 032 and 055, `pathological` 010 and `perspective` 016. For the rest the information does not survive in the photograph as this decoder reads it, and `zxing-wasm` reads none of the 22 either.
+Given hand-marked corners from the corpus, only four more would read: `glare` 032 and 055, `pathological` 010 and `perspective` 016. For the rest the information does not survive in the photograph as this decoder reads it, and `zxing-wasm` reads none of these 22 either. The other is `curved/image012`, above, which has more damage than a small symbol may repair.
 
 `nominal` 043 and 044 are photographs of a symbol with three finders and neither a timing nor an alignment pattern where Model 2 has them. It is not Micro QR or rMQR, which have one finder. It may be Model 1, which was not confirmed.
 
@@ -120,6 +122,16 @@ Each step was kept because the corpus number moved. The totals are from the prot
 | A threshold that ignores low contrast, nine samples a module, finer bends                   | 696   |
 
 The lesson from the first line to the second: thresholding pixels before the grid is known was the constraint that held everything else down. Earlier rounds here tested soft decisions, erasures, alignment patterns, supplied corners and supplied sizes against the ladder, found each worth nothing, and concluded that the geometric search was exhausted and `high_version` was over its error budget. Each of those was right about the ladder and wrong about the photographs. `high_version` now reads 34 of 34.
+
+### Corner points
+
+A symbol can read correctly through a mesh that is wrong at a corner. The cause is a false finder: a piece of data that resembles one, posed at a correlation of about 0.46 where a real one scores 0.98, takes the place of the top-right or bottom-left finder. The mesh is right around the two real finders and slides towards the false one. A finder holds no data, so few enough modules are lost for Reed-Solomon to repair, and the outline came out as much as 21 modules off. Comparing the corner with the fitted finder would not have caught it, because the fitted finder is what was wrong.
+
+Once the payload is known, so is every module, and `outline.ts` asks each corner of the mesh whether it reads what is printed there. One that does not is fitted again to the image, from where the mesh and a plane through the agreeing parts put it. Measured on:
+
+- clean symbols in mild perspective, over 2 modules off: 6 of 2,244 before, none of about 10,900 after;
+- the same with grain and up to two patches of damage: 155 of 4,238 before, 14 after, and over 5 modules, 71 and 1;
+- hand-marked corners of the corpus, which nothing here was tuned on, with the side of a symbol taken as 29: the worst was 3.7 modules off and is now 2.4, and 99 in 100 are within 1.6 where it was 2.2.
 
 ### Tried and rejected
 
@@ -150,10 +162,10 @@ Which leaves the choices that jitter does not test: what steps exist, how many r
 
 ### The next lever
 
-Little is left in this corpus: 8 of the 22 have a good grid and more damage than their error correction holds. What would move real scanning now is the camera and not the photograph.
+Little is left in this corpus: 9 of the 23 have a good grid and more damage than their error correction holds. What would move real scanning now is the camera and not the photograph.
 
 - **Combining frames.** Successive frames of one symbol have glare and blur in different places. Reed-Solomon blocks solved in one frame could be kept for the next, as `RepairedBlocks` already does between attempts on one image, or the soft modules could be averaged. Either needs a way to tell that two frames show the same symbol.
-- **A new corpus.** At 96.9% this one no longer tells good changes from bad. Frames recorded from a phone, with the misses kept, would.
+- **A new corpus.** At 96.8% this one no longer tells good changes from bad. Frames recorded from a phone, with the misses kept, would.
 
 ## Performance
 
@@ -172,7 +184,13 @@ With no budget most images take well under a second, but one that looks like a s
 
 ### The time budget
 
-`timeBudgetMs` is checked inside every step that can run long: every 16 rows of a finder scan, every node of a mesh and every attempt at a grid. What is left uninterrupted is a single pass over the whole image, such as thresholding it. Over the corpus with four workers, a 120ms budget overran by 26ms or less in 99 of 100 images and by 37ms at most. The old ladder overran by up to 10 seconds. On a slower device a step takes proportionally longer.
+`timeBudgetMs` is checked inside every step that can run long: every 16 rows of a finder scan, every trio of finders weighed, every node of a mesh as it is grown or realigned, every round of undoing blur and every block that fails. `time-budget.spec.ts` counts the looks at the clock, so none of them can quietly go. What is left uninterrupted is a single pass over the whole image, such as thresholding it, and the first read of a grid that is already grown.
+
+Over the corpus at up to 1600 pixels wide, on a desktop with half or more of its processor busy with other work, a 120ms budget overran by 42ms or less in 99 of 100 images that used it up and by 48ms at most; a 40ms budget by 13ms and 26ms. Before realigning, undoing blur and weighing trios looked at the clock, the same run gave 95ms and 110ms, and 84ms and 100ms. An unreadable version 40 symbol at 1600x1200, which used to be the worst case at up to 74ms over, was up to 25ms over. A frame of 12 megapixels takes longer to prepare than 40ms allows for: up to about 40ms over. The old ladder overran by up to 10 seconds. On a slower device a step takes proportionally longer.
+
+The progressive scanner decides whether a symbol is in view from the finders the decoder has already looked for. Only where it ran out of time to look does it look again, for up to half the budget, so on a frame of grain at a 40ms budget it takes about 65ms, where it took 150ms. In 12 megapixels it took up to 111ms, where it took 300ms.
+
+The first decode in a process takes several times as long as the tenth, 70 to 120ms against 20 to 25ms, while the engine compiles. Decoding a tiny symbol four times beforehand cuts that by half or more but costs about as much itself, on the same thread, so nothing is warmed up on the caller's behalf.
 
 | budget    | before | now   |
 | --------- | ------ | ----- |
@@ -182,7 +200,7 @@ With no budget most images take well under a second, but one that looks like a s
 | 500ms     | 63.1%  | 92.8% |
 | 1000ms    | 69.5%  | 95.1% |
 | 2000ms    |        | 96.1% |
-| unlimited | 77.7%  | 96.9% |
+| unlimited | 77.7%  | 96.8% |
 
 These come from `corpus.mjs --budget`, with 16 workers sharing the machine and each compiling the decoder as it starts, so a single warm decoder does somewhat better: 120ms read 583 to 587 images (81%) with four. Re-measure them on the machine at hand and never compare a new figure with one recorded here.
 

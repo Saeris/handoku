@@ -1,17 +1,7 @@
 /**
  * Running the decoder off the main thread.
  *
- * Decoding is synchronous and cannot be made otherwise without rewriting
- * every stage as a coroutine, so a budget bounds how much work is STARTED,
- * not how long the thread is held. Measured on a hard frame, a 40ms budget
- * produced a 208ms block and a 400ms budget a 481ms one — because the first
- * attempt runs before any deadline check, and one expensive stage overruns
- * freely once entered.
- *
- * At 60fps a frame is 16.7ms, so those are 12 and 28 dropped frames: a
- * visible freeze of the preview, on the very frames where the user is trying
- * to line up a shot. No budget setting fixes that, because the problem is
- * occupancy rather than duration.
+ * Decoding is synchronous, so for as long as a frame's budget lasts the thread does nothing else. At 60fps a frame is 16.7ms: a 40ms budget costs the preview 3 or 4 of them and a 400ms one about 25, a visible freeze on the very frames where the user is trying to line up a shot. No budget fixes that, because a hard symbol needs the time.
  *
  * A worker fixes it completely. The decoder is pure — pixels in, string out, no shared state — which is exactly what transfers cleanly across a thread boundary. The frame's buffer is transferred rather than cloned, so crossing the boundary is a pointer hand-off.
  *

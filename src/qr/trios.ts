@@ -23,10 +23,13 @@ const MIN_SPAN = 10;
  * Every plausible trio of candidates, best first, each with its top-left finder at the front and the rest clockwise.
  *
  * Distances are counted in modules measured along the line between the two finders, and those survive perspective where pixel distances and angles do not. The timing patterns then have the last word, because in a frame full of symbols many trios have perfect geometry and only the ones from a single symbol have alternating modules between them.
+ *
+ * Returns none if `expired` turns true on the way.
  */
 export const rankTrios = (
   image: GrayImage,
-  candidates: readonly FinderCandidate[]
+  candidates: readonly FinderCandidate[],
+  expired: () => boolean = () => false
 ): CandidateTrio[] => {
   const count = candidates.length;
   const pixels = new Float64Array(count * count);
@@ -59,6 +62,7 @@ export const rankTrios = (
 
   const trios: Array<{ trio: CandidateTrio; cost: number }> = [];
   for (const [i, a] of candidates.entries()) {
+    if (expired()) return [];
     for (const [j, b] of candidates.entries()) {
       const right = i === j ? null : arm(i, j);
       if (right === null) continue;
@@ -94,15 +98,14 @@ export const rankTrios = (
     }
   }
 
-  return trios
-    .toSorted((p, q) => p.cost - q.cost)
-    .slice(0, VETTED)
-    .map(({ trio, cost }) => ({
-      trio,
-      cost: cost - 2 * bestTiming(image, roughTrio(trio, 1))
-    }))
-    .toSorted((p, q) => p.cost - q.cost)
-    .map(({ trio }) => trio);
+  const vetted: typeof trios = [];
+  const plausible = trios.toSorted((p, q) => p.cost - q.cost);
+  for (const { trio, cost } of plausible.slice(0, VETTED)) {
+    if (expired()) return [];
+    const timing = bestTiming(image, roughTrio(trio, 1));
+    vetted.push({ trio, cost: cost - 2 * timing });
+  }
+  return vetted.toSorted((p, q) => p.cost - q.cost).map(({ trio }) => trio);
 };
 
 /** The same finder with its axes turned a quarter turn at a time. */
@@ -311,7 +314,7 @@ export const completePairs = (
     (trio.topLeft.score + trio.topRight.score + trio.bottomLeft.score) / 3 +
     2 * bestTiming(image, trio);
   return trios
-    .map((trio) => ({ trio, score: score(trio) }))
+    .flatMap((trio) => (expired() ? [] : [{ trio, score: score(trio) }]))
     .toSorted((a, b) => b.score - a.score)
     .map(({ trio }) => trio);
 };

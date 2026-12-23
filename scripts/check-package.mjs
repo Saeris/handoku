@@ -1,7 +1,7 @@
 /**
  * Check what would be published, as a consumer would receive it.
  *
- * Packs the package, unpacks it into a throwaway project, and fails if an export points at a file the tarball lacks, if `src` leaked in, if the declarations do not type-check under either module resolution, or if importing an entry does anything besides define things.
+ * Packs the package, unpacks it into a throwaway project, and fails if an export points at a file the tarball lacks, if `src` leaked in, if a source map leads out of it, if the declarations do not type-check under either module resolution, or if importing an entry does anything besides define things.
  *
  * Run after `vp pack`: `node scripts/check-package.mjs`.
  */
@@ -12,11 +12,12 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   writeFileSync
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
@@ -69,6 +70,34 @@ try {
 
   if (existsSync(join(installed, "src"))) {
     problems.push("src is in the package");
+  }
+
+  // An editor follows these when someone asks to see a definition, and lands nowhere if the source is not there.
+  const files = readdirSync(installed, { recursive: true, encoding: "utf8" });
+  for (const file of files) {
+    const path = join(installed, file);
+    if (/\.m?[jt]s$/.test(file)) {
+      const map = /\/\/# sourceMappingURL=(?<map>\S+)\s*$/.exec(
+        readFileSync(path, "utf8")
+      )?.groups.map;
+      if (map !== undefined && !existsSync(join(dirname(path), map))) {
+        problems.push(`${file} names a source map that is not in the package`);
+      }
+    } else if (file.endsWith(".map")) {
+      const { sources, sourcesContent } = JSON.parse(
+        readFileSync(path, "utf8")
+      );
+      const missing = sources.filter(
+        (source, i) =>
+          typeof sourcesContent?.[i] !== "string" &&
+          !existsSync(join(dirname(path), source))
+      );
+      if (missing.length > 0) {
+        problems.push(
+          `${file} points at ${missing[0]}, which is not in the package`
+        );
+      }
+    }
   }
 
   const entries = Object.keys(manifest.exports)

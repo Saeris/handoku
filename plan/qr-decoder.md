@@ -118,7 +118,7 @@ after stages 1 and 2 hold.
 
 ## From pixels to modules
 
-The first decoder thresholded the image, looked for a symbol in the black and white result, and retried with other filters when that failed. It reached 77.7% of the corpus. The present one reads 96.9%, in about a ninth of the time, by not trusting the threshold with anything but a guess at where the finders are. Results by category, what was tried and what is left are in [qr-coverage.md](qr-coverage.md).
+The first decoder thresholded the image, looked for a symbol in the black and white result, and retried with other filters when that failed. It reached 77.7% of the corpus. The present one reads 96.8%, in about a ninth of the time, by not trusting the threshold with anything but a guess at where the finders are. Results by category, what was tried and what is left are in [qr-coverage.md](qr-coverage.md).
 
 1. **Finders** (`finders.ts`). The image is thresholded at half size, full size, a quarter and an eighth. Rows that cross something shaped 1:3:1 are gathered and scored by the rings around them in 16 directions. The outer ring is not required to be 1 module wide, since without a quiet zone it merges with what is next to it.
 2. **Trios** (`trios.ts`). Three finders are ranked by how well they could be one symbol. Distances are counted in modules along the line between two finders, which survives perspective, and the timing pattern between them has the last word. When only two are good, the third is searched for where a symbol would have it.
@@ -132,7 +132,7 @@ Only when that fails for every candidate are the exhaustive steps taken: a dense
 ### Decisions worth knowing
 
 - **A misread is worse than no read.** Trying many erasure patterns makes chance repairs likely, so each one has to leave enough error correction unspent to vouch for itself. The numbers are in [qr-coverage.md](qr-coverage.md#misreads).
-- **Corner points are the symbol's outline**, extended from the mesh and scaled back to the image the caller passed, clockwise from the symbol's own top-left. A mirrored symbol keeps the same rule in the image.
+- **Corner points are the symbol's outline**, extended from the mesh, checked against what the payload says is printed there (`outline.ts`), and scaled back to the image the caller passed, clockwise from the symbol's own top-left. A mirrored symbol keeps the same rule in the image.
 - **Nothing outlives a call.** Every derived image is cached for one frame, so a decoder can be kept and a frame buffer reused.
 - **The budget is honoured to within one step.** The clock is passed down as `expired` to everything that loops for long.
 - **No GPU and no WebAssembly.** An earlier WebGPU scorer for one search was removed as unused.

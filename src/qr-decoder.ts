@@ -2,7 +2,7 @@
  * The public QR decoder: the pipeline behind the entry-point checks.
  */
 
-import { assertBudget, assertGrayImage } from "./guard.js";
+import { assertGrayImage, assertQrOptions } from "./guard.js";
 import { createQrDecoder as createPipeline } from "./qr/decoder.js";
 import type { QrDecoderOptions } from "./qr/decoder.js";
 import type { DecodedSymbol, GrayImage, SymbolDecoder } from "./types.js";
@@ -15,7 +15,7 @@ import type { DecodedSymbol, GrayImage, SymbolDecoder } from "./types.js";
 export const createQrDecoder = (
   options: QrDecoderOptions = {}
 ): SymbolDecoder => {
-  assertBudget(options.timeBudgetMs);
+  assertQrOptions(options);
   const decoder = createPipeline(options);
 
   return {

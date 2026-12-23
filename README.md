@@ -36,7 +36,7 @@ Measured against the 718-image [BoofCV benchmark][boofcv] — photographs, not r
 
 | Decoder     | Recognition |
 | ----------- | ----------- |
-| **handoku** | **96.9%**   |
+| **handoku** | **96.8%**   |
 | BoofCV      | 60.69%      |
 | ZBar        | 38.95%      |
 | ZXing       | 31.87%      |
@@ -46,7 +46,7 @@ Measured against the 718-image [BoofCV benchmark][boofcv] — photographs, not r
 
 QR versions 1 to 40 at every error-correction level, in every ISO/IEC 18004 mode: numeric, alphanumeric, byte, Kanji, ECI, FNC1 (GS1 and AIM) and Structured Append, plus the Hanzi mode of GB/T 18284. Micro QR, rMQR and Model 1 are not read.
 
-There are no character-set tables. Text is decoded by the platform's `TextDecoder`: a symbol that declares a character set through ECI is read in that set, and byte data that declares none is read as UTF-8 if it is valid UTF-8, as Shift JIS if it shows clear signs of Japanese, and as ISO-8859-1 otherwise.
+There are no character-set tables. Text is decoded by the platform's `TextDecoder`: a symbol that declares a character set through ECI is read in that set, and byte data that declares none is read as UTF-8 if it is valid UTF-8, as Shift JIS if it shows clear signs of Japanese, and as ISO-8859-1 otherwise. A few half-width katakana alone are not a clear sign, because they are the same bytes as `ÄÖÜ`.
 
 Beside its text, a symbol comes with the payload `bytes`, the `segments` with their modes and character sets, and the `fnc1` and `structuredAppend` headers where a symbol has them. Where this runtime cannot decode a character set, `textComplete` is `false`, the text holds U+FFFD in that place, and the bytes are still exact. Structured Append symbols are reported one at a time, and joining them is up to the caller: join `bytes` rather than text, because a character can straddle two symbols.
 
@@ -178,12 +178,12 @@ A scanned payload is untrusted input. If you turn one into a link, restrict it t
 
 `scan` always settles.
 
-| What happens                                                                | `scan`                                        | Scanner afterwards       |
-| --------------------------------------------------------------------------- | --------------------------------------------- | ------------------------ |
-| Nothing readable, a frame already in flight, or `reset()` since             | resolves `null`                               | usable                   |
-| `close()`                                                                   | resolves `null`, then and on every later call | finished                 |
-| Malformed image, a decode that threw, a reply that makes no sense           | rejects                                       | usable                   |
-| The worker emits `error` or `exit`, or is silent for `timeoutMs` (a minute) | rejects, then and on every later call         | finished: make a new one |
+| What happens                                                                                                | `scan`                                        | Scanner afterwards       |
+| ----------------------------------------------------------------------------------------------------------- | --------------------------------------------- | ------------------------ |
+| Nothing readable, a frame already in flight, or `reset()` since                                             | resolves `null`                               | usable                   |
+| `close()`                                                                                                   | resolves `null`, then and on every later call | finished                 |
+| Malformed image, a decode that threw, a reply that makes no sense                                           | rejects                                       | usable                   |
+| The worker emits `error` or `exit`, or is silent for `timeoutMs` (a minute; `0` or `Infinity` for no limit) | rejects, then and on every later call         | finished: make a new one |
 
 To read barcodes as well, hand `serveDecoder` your own decoder instead of options:
 
@@ -209,7 +209,8 @@ serveDecoder(self, {
 
 - It does not open the camera, ask for permission, or draw anything. It takes pixels; [the demo](examples/astro) shows the rest.
 - A mistake in the calling code throws: dimensions that are not positive integers, or data that is not exactly one byte per pixel (four for `toGray`). A well-formed image with no symbol returns `null`.
-- **A QR time budget is kept to within one step.** The clock is checked throughout, but a single pass over the whole image is not interrupted. On a desktop, with a 120ms budget and images up to 1600px wide, 99 in 100 ran over by 26ms or less and the worst by 37ms. Larger images and slower devices run over by proportionally more. The barcode reader in `@saeris/handoku/linear` keeps to its budget within 10ms.
+- **A QR time budget is kept to within one step.** The clock is checked throughout, but a single pass over the whole image is not interrupted. On a busy desktop, with images up to 1600px wide, a 120ms budget was overrun by up to 48ms and a 40ms one by up to 26ms. Larger images and slower devices run over by proportionally more. `createProgressiveScanner` can add half the budget again after a frame that does not read, to see whether a symbol is in view. The barcode reader in `@saeris/handoku/linear` keeps to its budget within 10ms.
+- **The first decode is slow.** While the JavaScript engine compiles the decoder, a frame takes 70 to 120ms that later takes 20 to 25ms. At the 40ms the progressive scanner starts on, expect the first frame to be missed. If it matters, decode any small image that holds a symbol a few times before opening the camera.
 - **Cost grows with the image, so downscale untrusted or very large ones first.** On a desktop a 12 megapixel image stops within about 40ms of the default 120ms budget, but most of that budget goes on preparing it. With no budget, one without a symbol took 3s and about 370MB. There is no built-in size limit; if the pixels come from someone else, set one.
 
 Coverage per condition, and the negative results behind it, live in [plan/qr-coverage.md](plan/qr-coverage.md). Both move often.

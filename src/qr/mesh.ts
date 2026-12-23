@@ -34,6 +34,8 @@ export interface Mesh {
   readonly cells: number;
   /** Modules between nodes. */
   readonly spacing: number;
+  /** Modules from the symbol's edge to the outermost nodes. */
+  readonly inset: number;
   readonly x: Float64Array;
   readonly y: Float64Array;
   /** How well the image pins each node, from 0 to 1. */
@@ -48,7 +50,7 @@ export interface Plane {
 
 const poseOnPlane = (
   t: Transform,
-  origin: Pose,
+  origin: Point,
   size: number,
   column: number,
   row: number
@@ -107,6 +109,26 @@ export const fitPlane = (
   return fitted === null
     ? null
     : { at: (column, row) => poseOnPlane(fitted, topLeft, size, column, row) };
+};
+
+/** The plane that best fits points of the symbol whose place in the image is known, or `null` if they do not settle one. */
+export const planeThrough = (
+  points: ReadonlyArray<
+    Point & { readonly column: number; readonly row: number }
+  >,
+  size: number
+): Plane | null => {
+  if (points.length < 4) return null;
+  const [origin] = points;
+  const fitted = fitTransform(
+    points.map(({ x, y, column, row }) => ({
+      source: { x: column / size, y: row / size },
+      target: { x: x - origin.x, y: y - origin.y }
+    }))
+  );
+  return fitted === null
+    ? null
+    : { at: (column, row) => poseOnPlane(fitted, origin, size, column, row) };
 };
 
 /** Largest array a node's window can fill. */
@@ -487,7 +509,7 @@ export const growMesh = (
     }
     if (expired()) return null;
   }
-  return { size, cells, spacing, x, y, confidence };
+  return { size, cells, spacing, inset: INSET, x, y, confidence };
 };
 
 /** How far from a module's centre its other samples are taken. Averaging most of the module is what survives specks and worn print. */
@@ -545,13 +567,16 @@ export const sampleMesh = (image: GrayImage, mesh: Mesh): Float32Array => {
  * Move every node to where the modules around it best match what they were last read as.
  *
  * Growing can only ask whether a place is crisp, which repeats at every module. Once most modules are read, each of them is a landmark: a region that slid by a module disagrees with its own edges and is pulled back.
+ *
+ * Returns `null` if `expired` says so first.
  */
 export const realignMesh = (
   image: GrayImage,
   mesh: Mesh,
   soft: Float32Array,
+  expired: () => boolean,
   window = WINDOW
-): Mesh => {
+): Mesh | null => {
   const { size, cells, spacing } = mesh;
   const width = cells + 1;
   const known = knownModules(size);
@@ -573,6 +598,7 @@ export const realignMesh = (
 
   for (let j = 0; j < width; j++) {
     for (let i = 0; i < width; i++) {
+      if (expired()) return null;
       const node = j * width + i;
       const column = INSET + i * spacing;
       const row = INSET + j * spacing;
@@ -699,33 +725,4 @@ export const subdivideMesh = (mesh: Mesh): Mesh => {
     y: halve(mesh.y),
     confidence: halve(mesh.confidence)
   };
-};
-
-/** The symbol's four outer corners in image pixels, from its own top-left clockwise. */
-export const meshCorners = ({
-  cells,
-  spacing,
-  x,
-  y
-}: Mesh): readonly [Point, Point, Point, Point] => {
-  const width = cells + 1;
-  // Continue the outermost cells over the half-finder between the last node and the edge.
-  const reach = INSET / spacing;
-  const corner = (i: number, j: number): Point => {
-    const node = j * width + i;
-    const across = node + (i === 0 ? 1 : -1);
-    const along = node + (j === 0 ? width : -width);
-    const extend = (at: Float64Array): number =>
-      at[node] +
-      reach * (at[node] - at[across]) +
-      reach * (at[node] - at[along]);
-    // A pixel's centre is half a pixel from its corner, which is where image coordinates are counted from.
-    return { x: extend(x) + 0.5, y: extend(y) + 0.5 };
-  };
-  return [
-    corner(0, 0),
-    corner(cells, 0),
-    corner(cells, cells),
-    corner(0, cells)
-  ];
 };

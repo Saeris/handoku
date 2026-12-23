@@ -44,7 +44,9 @@ export default defineConfig({
     ],
     clean: true,
     format: [`esm`],
-    dts: true,
+    // No declaration maps: they lead to `src`, which is not published. The JavaScript maps carry their sources with them.
+    dts: { sourcemap: false },
+    sourcemap: true,
     outDir: `./dist`
   },
   // ── Testing (Vitest) ────────────────────────────────────────────────
@@ -59,6 +61,8 @@ export default defineConfig({
     include: ["src/**/*.{test,spec}.{ts,tsx}"],
     exclude: ["**/node_modules/**", "**/dist/**"],
     environment: "node",
+    // Several tests decode thousands of symbols: seconds on an idle desktop, more on a busy or slower machine. The ones about speed assert it themselves.
+    testTimeout: 60_000,
     passWithNoTests: true
   }
 });

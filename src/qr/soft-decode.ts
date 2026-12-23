@@ -8,8 +8,14 @@
 
 import type { QrPayload } from "../types.js";
 import { readBitstream } from "./bitstream.js";
-import { blockStructure, interleaveMap } from "./blocks.js";
+import {
+  blockStructure,
+  interleaveMap,
+  reservedChecks,
+  type BlockStructure
+} from "./blocks.js";
 import { formatSequence, type ErrorCorrectionLevel } from "./format.js";
+import { knownModules } from "./known-modules.js";
 import { dataBitOrigins, shouldFlip } from "./mask.js";
 import { certainty, repairBlock } from "./reed-solomon.js";
 
@@ -58,7 +64,7 @@ interface Repair {
 /** Repairs already made on one symbol, by format. Attempts that place the grid differently fail on different blocks, and a block that has been repaired stays repaired. */
 export type RepairedBlocks = Map<number, Array<Repair | undefined>>;
 
-/** Certainty no repair is accepted without. The code's own limit on the weakest symbol, version 1-L with three errors, is 20.7. */
+/** Certainty no repair is accepted without. Repairs of errors alone never come this low, but giving up nearly every check codeword to erasures does. */
 const MIN_CERTAINTY = 18;
 /** Certainty past which a repair needs no second opinion. */
 const AMPLE_CERTAINTY = 28;
@@ -84,8 +90,8 @@ interface ReadBlock {
  *
  * Certainty comes first. Where it is short, the repair also has to agree with the image: a true one overturns the modules that were doubtful anyway, and a chance one overturns confident ones too.
  */
-const isCredible = (
-  { codewords, weights }: ReadBlock,
+export const isCredible = (
+  { codewords, weights }: Pick<ReadBlock, "codewords" | "weights">,
   repaired: Uint8Array,
   checks: number,
   bits: number
@@ -105,7 +111,11 @@ const isCredible = (
 };
 
 /** Repair a block, giving up more of its least certain codewords until one attempt is credible. */
-const repair = (read: ReadBlock, checks: number): Repair | null => {
+const repair = (
+  read: ReadBlock,
+  checks: number,
+  reserved: number
+): Repair | null => {
   const { codewords, trust } = read;
   const doubtful = Array.from(codewords.keys()).toSorted(
     (a, b) => trust[a] - trust[b]
@@ -113,11 +123,16 @@ const repair = (read: ReadBlock, checks: number): Repair | null => {
   const stride = checks > 20 ? 2 : 1;
   for (
     let erased = 0;
-    erased <= checks - 2;
+    erased <= checks - Math.max(2, reserved);
     erased += erased === 0 ? 2 : stride
   ) {
     const attempt = codewords.slice();
-    const errors = repairBlock(attempt, checks, doubtful.slice(0, erased));
+    const errors = repairBlock(
+      attempt,
+      checks,
+      doubtful.slice(0, erased),
+      reserved
+    );
     if (errors < 0) continue;
     const bits = certainty(codewords.length, checks, erased, errors);
     if (isCredible(read, attempt, checks, bits)) {
@@ -141,7 +156,7 @@ const readBlocks = (
   soft: Float32Array,
   size: number,
   mask: number,
-  structure: NonNullable<ReturnType<typeof blockStructure>>
+  structure: BlockStructure
 ): ReadBlock[] => {
   const { group1, group2, errorCodewordsPerBlock } = structure;
   const lengths = [
@@ -193,17 +208,45 @@ export interface SoftPayload extends QrPayload {
   readonly value: string;
 }
 
-/** Read a symbol from its soft modules, or return `null`. Pass the same `repaired` to every attempt at one symbol to build on the blocks already solved. */
+/** A payload, and the symbol it turned out to be printed as. */
+export interface SoftReading {
+  readonly payload: SoftPayload;
+  /** Every module: 1 for dark, -1 for light, and 0 for the few that neither the payload nor the function patterns settle. */
+  readonly printed: Float32Array;
+}
+
+/** Lay repaired blocks back out as modules. */
+const printedModules = (
+  blocks: readonly Uint8Array[],
+  size: number,
+  mask: number,
+  structure: BlockStructure
+): Float32Array => {
+  const printed = Float32Array.from(knownModules(size), (value) => -value);
+  const origins = originsFor(size);
+  for (const [i, [block, position]] of interleaveMap(structure).entries()) {
+    for (let bit = 0; bit < 8; bit++) {
+      const [x, y] = origins[i * 8 + bit];
+      const isSet = ((blocks[block][position] >> (7 - bit)) & 1) === 1;
+      printed[y * size + x] = isSet === shouldFlip(mask, x, y) ? -1 : 1;
+    }
+  }
+  return printed;
+};
+
+/** Read a symbol from its soft modules, or return `null`. Pass the same `repaired` to every attempt at one symbol to build on the blocks already solved. Once `expired` is true it gives up at the first block it cannot repair, so that a symbol already in hand is still read. */
 export const decodeSoft = (
   soft: Float32Array,
   size: number,
-  repaired: RepairedBlocks = new Map()
-): SoftPayload | null => {
+  repaired: RepairedBlocks = new Map(),
+  expired: () => boolean = () => false
+): SoftReading | null => {
   const version = (size - 17) / 4;
   // The runner-up is worth a try when damage covers part of the field.
   for (const { index, score } of rankFormats(soft, size).slice(0, 2)) {
     if (score < FORMAT_FLOOR) break;
-    const structure = blockStructure(version, LEVELS[index >> 3]);
+    const level = LEVELS[index >> 3];
+    const structure = blockStructure(version, level);
     if (structure === null) continue;
 
     const checks = structure.errorCodewordsPerBlock;
@@ -217,8 +260,13 @@ export const decodeSoft = (
       index & 7,
       structure
     ).entries()) {
-      const result = solved[i] ?? repair(read, checks);
-      if (result === null) continue;
+      const result =
+        solved[i] ?? repair(read, checks, reservedChecks(version, level));
+      if (result === null) {
+        // Failing is the slow part, and one failed block is enough to know the symbol will not read this time.
+        if (expired()) return null;
+        continue;
+      }
       solved[i] = result;
       blocks.push(result.codewords);
       evidence += result.bits;
@@ -229,7 +277,12 @@ export const decodeSoft = (
     if (evidence < AMPLE_EVIDENCE && score < MIN_FORMAT) continue;
 
     const payload = readBitstream(toBits(blocks, checks), version);
-    if (payload !== null) return payload;
+    if (payload !== null) {
+      return {
+        payload,
+        printed: printedModules(blocks, size, index & 7, structure)
+      };
+    }
   }
   return null;
 };

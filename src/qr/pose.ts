@@ -106,41 +106,48 @@ interface Template extends Offsets {
   readonly variance: number;
 }
 
-const template = (
-  reach: number,
-  offsets: readonly number[],
-  module: (ring: number) => { value: number; weight: number }
-): Template => {
-  const x: number[] = [];
-  const y: number[] = [];
-  const value: number[] = [];
-  const weight: number[] = [];
-  for (let row = -reach; row <= reach; row++) {
-    for (let column = -reach; column <= reach; column++) {
-      const cell = module(Math.max(Math.abs(row), Math.abs(column)));
-      for (const dy of offsets) {
-        for (const dx of offsets) {
-          x.push(column + dx);
-          y.push(row + dy);
-          value.push(cell.value);
-          weight.push(cell.weight);
-        }
-      }
-    }
-  }
+interface Sample {
+  readonly x: number;
+  readonly y: number;
+  readonly value: number;
+  readonly weight: number;
+}
 
-  const weightSum = weight.reduce((sum, w) => sum + w, 0);
-  const valueSum = weight.reduce((sum, w, i) => sum + w * value[i], 0);
+const templateOf = (samples: readonly Sample[]): Template => {
+  const weightSum = samples.reduce((sum, { weight }) => sum + weight, 0);
+  const valueSum = samples.reduce(
+    (sum, { value, weight }) => sum + weight * value,
+    0
+  );
   return {
-    x: Float64Array.from(x),
-    y: Float64Array.from(y),
-    value: Float64Array.from(value),
-    weight: Float64Array.from(weight),
+    x: Float64Array.from(samples, ({ x }) => x),
+    y: Float64Array.from(samples, ({ y }) => y),
+    value: Float64Array.from(samples, ({ value }) => value),
+    weight: Float64Array.from(samples, ({ weight }) => weight),
     weightSum,
     valueSum,
     // Every value is 1 or -1, so the sum of their squares is the weight.
     variance: weightSum - valueSum ** 2 / weightSum
   };
+};
+
+const template = (
+  reach: number,
+  offsets: readonly number[],
+  module: (ring: number) => { value: number; weight: number }
+): Template => {
+  const samples: Sample[] = [];
+  for (let row = -reach; row <= reach; row++) {
+    for (let column = -reach; column <= reach; column++) {
+      const cell = module(Math.max(Math.abs(row), Math.abs(column)));
+      for (const dy of offsets) {
+        for (const dx of offsets) {
+          samples.push({ x: column + dx, y: row + dy, ...cell });
+        }
+      }
+    }
+  }
+  return templateOf(samples);
 };
 
 // The ring past the finder is its separator, but on a symbol without a quiet zone two sides of it are not light, so it counts for less.
@@ -279,6 +286,32 @@ export const refineFinder = (
   image: GrayImage,
   start: Omit<Pose, "score">
 ): Pose => climb(image, FINDER, FINDER_FLOOR, start, FINDER_SEARCH);
+
+/** Move the pose of a square of modules to where the image shows what is printed on them: 1 for dark, -1 for light and 0 for unknown. The square may be up to ten modules a side, and the pose is that of its middle. */
+export const refineModules = (
+  image: GrayImage,
+  start: Omit<Pose, "score">,
+  side: number,
+  printed: (column: number, row: number) => number
+): Pose => {
+  const offsets = [-0.25, 0.25];
+  const samples = Array.from({ length: side * side }, (_, i) => ({
+    column: i % side,
+    row: Math.trunc(i / side)
+  }))
+    .filter(({ column, row }) => printed(column, row) !== 0)
+    .flatMap(({ column, row }) =>
+      offsets.flatMap((dy) =>
+        offsets.map((dx) => ({
+          x: column + 0.5 - side / 2 + dx,
+          y: row + 0.5 - side / 2 + dy,
+          value: -printed(column, row),
+          weight: 1
+        }))
+      )
+    );
+  return climb(image, templateOf(samples), FINDER_FLOOR, start, FINDER_SEARCH);
+};
 
 /** A pose from the threshold alone: the candidate's centre, its axes pointed at the other two finders. */
 const facing = (
