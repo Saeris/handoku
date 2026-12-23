@@ -168,6 +168,23 @@ describe(`agreement`, () => {
   );
 });
 
+describe(`agreement between averaged rows`, () => {
+  it(`counts only rows that share no pixels, because one row of the picture is otherwise in seven of them`, () => {
+    // WHY: the last pass blends each row with the three above and below it, so a single stray row that reads would agree with itself seven times.
+    const widths = ean13(`5901234123457`);
+    const read = (height: number): string | undefined =>
+      createLinearDecoder({ timeBudgetMs: 0, agreement: 2 }).decode(
+        glimpsed(widths, height)
+      )?.value;
+    expect(read(1)).toBeUndefined();
+    // Two rows are two rows, and need no averaging.
+    expect(read(2)).toBe(`5901234123457`);
+    // Clear enough once averaged to be read at all, or the first of these would prove nothing.
+    const once = createLinearDecoder({ timeBudgetMs: 0, agreement: 1 });
+    expect(once.decode(glimpsed(widths, 1))?.value).toBe(`5901234123457`);
+  });
+});
+
 describe(`where a symbol is`, () => {
   const [left, top, height] = [70, 45, 60];
 
