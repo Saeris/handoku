@@ -228,11 +228,31 @@ describe(`linear barcodes`, () => {
       expect(describeGtin(`036000291452`)?.label).toBe(`GS1 US / Canada`);
     });
 
+    it(`skips the packaging digit of a fourteen-digit code, which is what a case or a DataBar holds`, () => {
+      // WHY: with it left in, every one of these starts with the wrong block. A carton of a Japanese product was American.
+      expect(describeGtin(`04901234567894`)?.label).toBe(`GS1 Japan`);
+      expect(describeGtin(`14901234567891`)?.label).toBe(`GS1 Japan`);
+      expect(describeGtin(`09784873115658`)?.label).toBe(`Book (ISBN)`);
+      expect(describeGtin(`02001234567893`)?.label).toBe(`In-store`);
+      expect(describeGtin(`10036000291459`)?.label).toBe(`GS1 US / Canada`);
+    });
+
+    it(`says nothing about a number that is not a GTIN`, () => {
+      // WHY: an ITF of ten digits is somebody's own number, and its first digits are not a prefix.
+      expect(describeGtin(`4901234567`)).toBeNull();
+      expect(describeGtin(`490123`)).toBeNull();
+      expect(describeGtin(`490123456789012345`)).toBeNull();
+    });
+
     it(`says nothing about an EAN-8`, () => {
       // WHY: eight digits are a compressed allocation, not a prefix followed
       // by a company code, so reading the leading digits as a block would
       // invent an answer. Better to say nothing than to say something wrong.
       expect(describeGtin(`12345670`)).toBeNull();
+      expect(describeGtin(`49123456`)).toBeNull();
+      // The same code, padded as a database stores it.
+      expect(describeGtin(`0000049123456`)).toBeNull();
+      expect(describeGtin(`00000049123456`)).toBeNull();
     });
   });
 
