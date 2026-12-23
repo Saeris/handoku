@@ -1,12 +1,14 @@
-import { encodeCode128, encodeGS1128 } from "etiket";
+import { encodeCode128, encodeGS1128, encodeITF, encodeITF14 } from "etiket";
 import { describe, expect, it } from "vite-plus/test";
 import {
   createLinearDecoder,
   type LinearDecoderOptions
 } from "../linear/decoder.js";
-import type { DecodedSymbol } from "../types.js";
+import { crop } from "../binarize.js";
+import type { DecodedSymbol, GrayImage } from "../types.js";
 import {
   encodeCode128Raw,
+  randoms,
   renderWidths,
   type RenderOptions
 } from "./helpers/linear.js";
@@ -117,9 +119,76 @@ describe(`code 128`, () => {
   });
 });
 
+describe(`interleaved 2 of 5`, () => {
+  const formats = [`itf`] as const;
+
+  it(`reads an ITF-14 and says that its check digit holds`, () => {
+    const symbol = read(encodeITF(`00012345678905`), { formats });
+    expect(symbol?.format).toBe(`itf`);
+    expect(symbol?.value).toBe(`00012345678905`);
+    expect(symbol?.symbologyIdentifier).toBe(`]I1`);
+  });
+
+  it(`rejects fourteen digits whose check digit is wrong, because nothing else in the symbol would notice`, () => {
+    const wrong = encodeITF(`00012345678906`);
+    expect(read(wrong, { formats })).toBeNull();
+    expect(
+      read(wrong, { formats, itf: { checkDigit: false } })?.symbologyIdentifier
+    ).toBe(`]I0`);
+  });
+
+  it(`reads only fourteen digits until told otherwise, because any other even length is also a valid symbol`, () => {
+    for (const digits of [`1234`, `070429`, `0053611912`, `1234567890123456`]) {
+      const widths = encodeITF(digits);
+      expect(read(widths, { formats })).toBeNull();
+      expect(
+        read(widths, { formats, itf: { lengths: [digits.length] } })?.value
+      ).toBe(digits);
+    }
+  });
+
+  it(`holds to the lengths it was given when they are far apart, not only to the longest`, () => {
+    const options = { formats, itf: { lengths: [6, 14] } };
+    expect(read(encodeITF(`0704291234`), options)).toBeNull();
+    expect(read(encodeITF(`070429`), options)?.value).toBe(`070429`);
+  });
+
+  it(`does not read part of a longer symbol as a shorter one, wherever the scan line leaves it`, () => {
+    // WHY: this is the misread the symbology is known for. A line at a slant enters or leaves through the top edge, so what it sees is a stretch of the symbol with paper on either side.
+    const next = randoms(5);
+    const decoder = createLinearDecoder({
+      timeBudgetMs: 0,
+      formats,
+      agreement: 1
+    });
+    for (let trial = 0; trial < 4; trial++) {
+      const digits = Array.from({ length: 24 }, () => Math.floor(next() * 10));
+      const widths = encodeITF(digits.join(``));
+      for (let cut = 2; cut < widths.length; cut += 2) {
+        for (const part of [widths.slice(cut), widths.slice(0, -cut)]) {
+          expect(decoder.decode(renderWidths(part, { height: 4 }))).toBeNull();
+        }
+      }
+    }
+  });
+
+  it(`requires clear space on both sides, and does not take the edge of the frame for it`, () => {
+    // WHY: a symbol cut off by the frame looks the same as one that starts there.
+    const decoder = createLinearDecoder({ timeBudgetMs: 0, formats });
+    const whole = renderWidths(encodeITF(`00012345678905`), { quiet: 8 });
+    const cropped = (left: number, right: number): GrayImage =>
+      crop(whole, left, 0, whole.width - left - right, whole.height);
+
+    expect(decoder.decode(whole)?.value).toBe(`00012345678905`);
+    expect(decoder.decode(cropped(15, 0))).toBeNull();
+    expect(decoder.decode(cropped(0, 15))).toBeNull();
+  });
+});
+
 describe(`asking for formats`, () => {
   const samples = {
-    code_128: encodeCode128(`HELLO-128`)
+    code_128: encodeCode128(`HELLO-128`),
+    itf: encodeITF(`00012345678905`)
   } as const;
   const names = Object.keys(samples) as (keyof typeof samples)[];
 
@@ -140,10 +209,25 @@ describe(`asking for formats`, () => {
     }
   });
 
+  it(`reads an ITF-14 inside its bearer bars, which is how a carton is printed`, () => {
+    expect(encodeITF14(`0001234567890`)).toHaveLength(77);
+    const image = renderWidths(samples.itf, { height: 60 });
+    // Thick bars above and below, touching the symbol.
+    image.data.fill(0, 0, image.width * 10);
+    image.data.fill(0, image.width * 50);
+    expect(
+      createLinearDecoder({ timeBudgetMs: 0, formats: [`itf`] }).decode(image)
+        ?.value
+    ).toBe(`00012345678905`);
+  });
+
   it(`refuses a format it cannot read, or the caller waits for one that never comes`, () => {
     expect(() => createLinearDecoder({ formats: [`qr_code`] })).toThrow(
       /handoku: .*qr_code/
     );
     expect(() => createLinearDecoder({ formats: [] })).toThrow(/handoku:/);
+    expect(() =>
+      createLinearDecoder({ formats: [`itf`], itf: { lengths: [13] } })
+    ).toThrow(/handoku: itf lengths/);
   });
 });

@@ -8,6 +8,7 @@ import type { BarcodeFormat, DecodedSymbol, GrayImage } from "../types.js";
 import { composeLinearDecoder, type SweepOptions } from "./compose.js";
 import { code128 } from "./symbologies/code-128.js";
 import { eanUpc, type EanUpcFormat } from "./symbologies/ean-upc.js";
+import { itf, type ItfOptions } from "./symbologies/itf.js";
 import type { Symbology } from "./symbology.js";
 
 /** Options for {@link createLinearDecoder}. */
@@ -18,6 +19,8 @@ export interface LinearDecoderOptions extends SweepOptions {
    * Defaults to the three printed on nearly everything sold — `ean_13`, `upc_a` and `ean_8`. The rest are asked for by name, because each one added is another way for a picture of something else to be read as a number, and because a caller that looks products up has no use for the text on a shipping label.
    */
   formats?: readonly BarcodeFormat[];
+  /** How to read `itf`: which lengths, and whether the check digit is required. */
+  itf?: ItfOptions;
 }
 
 const EAN_UPC: ReadonlySet<BarcodeFormat> = /* @__PURE__ */ new Set([
@@ -34,6 +37,7 @@ const EAN_UPC: ReadonlySet<BarcodeFormat> = /* @__PURE__ */ new Set([
  */
 export const createLinearDecoder = ({
   formats = [`ean_13`, `ean_8`, `upc_a`],
+  itf: itfOptions,
   ...sweep
 }: LinearDecoderOptions = {}): {
   decode(image: GrayImage): DecodedSymbol | null;
@@ -43,7 +47,8 @@ export const createLinearDecoder = ({
   );
 
   const others = new Map<BarcodeFormat, () => Symbology>([
-    [`code_128`, code128]
+    [`code_128`, code128],
+    [`itf`, () => itf(itfOptions)]
   ]);
 
   // A name nothing here reads would otherwise be a decoder that never finds anything, with no sign of why.

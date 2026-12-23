@@ -57,7 +57,8 @@ export type BarcodeFormat =
   | `ean_8`
   | `upc_a`
   | `upc_e`
-  | `code_128`;
+  | `code_128`
+  | `itf`;
 
 /** What a successful decode yields. */
 export interface DecodedSymbol {
