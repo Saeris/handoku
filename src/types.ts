@@ -12,6 +12,8 @@
  * luminance: binarization, finder detection, and sampling all discard colour
  * immediately. Converting once at the boundary means the pipeline never
  * carries three redundant channels through its hot loops.
+ *
+ * Every entry point that takes one throws if the dimensions are not positive integers or `data` is not exactly `width * height` bytes, because only a bug in the caller produces that.
  */
 export interface GrayImage {
   /** One byte per pixel, row-major, `width * height` long. */
@@ -119,7 +121,7 @@ export interface DecodedSymbol extends Partial<QrPayload> {
  *
  * Returns `null` rather than throwing when no symbol is present: a camera
  * pointed at a room sees frames without codes constantly, and that is a
- * non-event, not an error. Throwing is reserved for a genuine fault.
+ * non-event, not an error. Throwing is reserved for a genuine fault, such as an image whose data does not match its dimensions.
  */
 export interface SymbolDecoder {
   decode(image: GrayImage): DecodedSymbol | null;

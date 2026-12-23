@@ -84,3 +84,30 @@ describe(`createWorkerScanner's worker parameter`, () => {
     ).toHaveLength(1);
   }, 30_000);
 });
+
+describe(`serveDecoder's scope parameter`, () => {
+  it(`accepts a browser worker's self under the DOM and webworker libs`, () => {
+    // WHY: \`serveDecoder(self)\` is the whole of the documented worker, and which of the two libs types \`self\` depends on the application's tsconfig.
+    for (const lib of [`lib.dom.d.ts`, `lib.webworker.d.ts`]) {
+      expect(
+        typeErrors(
+          `import { serveDecoder } from "../worker.js";
+           serveDecoder(self, { timeBudgetMs: 0 });
+           serveDecoder(self, { decode: () => null });`,
+          { lib: [`lib.esnext.d.ts`, lib], types: [] }
+        )
+      ).toEqual([]);
+    }
+  }, 60_000);
+
+  it(`accepts a Node parentPort`, () => {
+    expect(
+      typeErrors(
+        `import { parentPort } from "node:worker_threads";
+         import { serveDecoder } from "../worker.js";
+         serveDecoder(parentPort!);`,
+        { lib: [`lib.esnext.d.ts`], types: [`node`] }
+      )
+    ).toEqual([]);
+  }, 30_000);
+});

@@ -71,15 +71,24 @@ import Base from "../layouts/Base.astro";
   }
 
   try {
-    const [{ createWorkerScanner }, { describeGtin }, { openCamera }] =
-      await Promise.all([
-        import(`@saeris/handoku`),
-        import(`@saeris/handoku/linear`),
-        import(`../lib/camera`)
-      ]);
+    const [
+      { createWorkerScanner },
+      { describeGtin },
+      { describeCameraError, openCamera }
+    ] = await Promise.all([
+      import(`@saeris/handoku`),
+      import(`@saeris/handoku/linear`),
+      import(`../lib/camera`)
+    ]);
     say(`decoder imported`, `ok`);
 
-    const camera = await openCamera(video);
+    let camera;
+    try {
+      camera = await openCamera(video);
+    } catch (error) {
+      say(describeCameraError(error), `bad`);
+      throw error;
+    }
     const { width, height } = camera.settings;
     say(`camera ${width ?? `?`}x${height ?? `?`}`, `ok`);
 
@@ -92,6 +101,18 @@ import Base from "../layouts/Base.astro";
       { type: `module` }
     );
     const scanner = createWorkerScanner(worker);
+
+    // Leaving the page releases the camera; coming back through the back-forward cache reloads, which starts afresh.
+    let left = false;
+    addEventListener(`pagehide`, () => {
+      left = true;
+      scanner.close();
+      camera.stop();
+    });
+    addEventListener(`pageshow`, (event) => {
+      if (event.persisted) location.reload();
+    });
+    camera.onLost(() => say(`camera disconnected`, `bad`));
     say(`worker scanner constructed`, `ok`);
 
     // Distinct readings this session, so repeatedly decoding the same label
@@ -102,7 +123,7 @@ import Base from "../layouts/Base.astro";
     let slowest = 0;
 
     const pump = async (): Promise<void> => {
-      for (;;) {
+      while (!left) {
         const frame = camera.grab();
 
         if (frame === null) {
@@ -113,7 +134,13 @@ import Base from "../layouts/Base.astro";
         }
 
         const started = performance.now();
-        const symbol = await scanner.scan(frame);
+        let symbol;
+        try {
+          symbol = await scanner.scan(frame);
+        } catch (error) {
+          say(`decoder failed: ${String(error)}`, `bad`);
+          return;
+        }
         const elapsed = performance.now() - started;
 
         // A frame offered while a decode is in flight is dropped and returns
@@ -125,7 +152,9 @@ import Base from "../layouts/Base.astro";
           if (elapsed > slowest) slowest = elapsed;
         }
 
-        if (symbol !== null) {
+        // A code held in view reads many times a second; only a new one is worth a line.
+        const key = symbol === null ? `` : `${symbol.format}:${symbol.value}`;
+        if (symbol !== null && !seen.has(key)) {
           // Both parts, separately. The value alone does not say whether a
           // twelve-digit number is a UPC-A or the front of something longer
           // that was misread, and out in a shop that is the difference between
@@ -153,9 +182,8 @@ import Base from "../layouts/Base.astro";
           // through without reloading between products — which is the whole
           // point of carrying this page around.
           say(`—— still scanning ——`);
-          seen.add(`${symbol.format}:${symbol.value}`);
+          seen.add(key);
           say(`${seen.size} distinct code(s) this session`);
-          continue;
         }
 
         await new Promise((resolve) => requestAnimationFrame(resolve));

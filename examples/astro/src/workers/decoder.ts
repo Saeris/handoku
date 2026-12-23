@@ -6,13 +6,11 @@
  * pixels in, symbol out — so combining them is the application's call rather
  * than something it has to be configured into.
  *
- * `serveDecoder` wires a single decoder to a worker scope, which is the common
- * case. This wants both, so it does that wiring by hand — a dozen lines, and
- * it shows what the helper is doing.
+ * `serveDecoder` takes any decoder, so this hands it one made of both and leaves the message protocol to the library.
  */
 import { createQrDecoder } from "@saeris/handoku";
-import type { DecodedSymbol, GrayImage } from "@saeris/handoku";
 import { createLinearDecoder } from "@saeris/handoku/linear";
+import { serveDecoder } from "@saeris/handoku/worker";
 
 // No time budget on either. A worker has no preview to block, so the QR retry
 // ladder may run to exhaustion — worth roughly twenty points of recognition
@@ -37,30 +35,6 @@ const linear = createLinearDecoder({
  * is the one that can in principle answer confidently and wrongly. Asking the
  * safer decoder first means a frame holding a QR never reaches the riskier one.
  */
-const decode = (image: GrayImage): DecodedSymbol | null =>
-  qr.decode(image) ?? linear.decode(image);
-
-interface Frame {
-  readonly id: number;
-  readonly data: Uint8ClampedArray;
-  readonly width: number;
-  readonly height: number;
-}
-
-/** Messages arrive untyped; only an object carrying an `id` is treated as a frame. */
-const isFrame = (value: unknown): value is Frame =>
-  typeof value === `object` && value !== null && `id` in value;
-
-self.addEventListener(`message`, (event: MessageEvent<unknown>) => {
-  const frame = event.data;
-  if (!isFrame(frame)) return;
-
-  const started = Date.now();
-  const result = decode({
-    data: frame.data,
-    width: frame.width,
-    height: frame.height
-  });
-
-  self.postMessage({ id: frame.id, result, elapsedMs: Date.now() - started });
+serveDecoder(self, {
+  decode: (image) => qr.decode(image) ?? linear.decode(image)
 });
