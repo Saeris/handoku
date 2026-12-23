@@ -50,6 +50,8 @@ export interface Point {
  * reports which shape it found, because that is what callers match on — a
  * lookup against a product database wants to know it has a GTIN-12 rather than
  * a GTIN-13.
+ *
+ * `databar` is the one name that is not in the BarcodeDetector specification, which has none for it. It is what the ZXing-based polyfills of that API use.
  */
 export type BarcodeFormat =
   | `qr_code`
@@ -61,7 +63,8 @@ export type BarcodeFormat =
   | `code_39`
   | `code_93`
   | `codabar`
-  | `itf`;
+  | `itf`
+  | `databar`;
 
 /** What a successful decode yields. */
 export interface DecodedSymbol {

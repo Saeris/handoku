@@ -3,6 +3,7 @@ import {
   encodeCode128,
   encodeCode39,
   encodeCode93,
+  encodeGS1DataBarOmni,
   encodeITF
 } from "etiket";
 import { describe, expect, it } from "vite-plus/test";
@@ -63,7 +64,8 @@ const SAMPLES: readonly (readonly [BarcodeFormat, readonly number[]])[] = [
   [`itf`, encodeITF(`00012345678905`)],
   [`code_39`, encodeCode39(`WHERE`)],
   [`codabar`, encodeCodabar(`12345`)],
-  [`code_93`, encodeCode93(`WHERE`)]
+  [`code_93`, encodeCode93(`WHERE`)],
+  [`databar`, encodeGS1DataBarOmni(`2001234567890`)]
 ];
 
 /** The fastest of several attempts, so that a machine busy with something else does not fail a timing test. */

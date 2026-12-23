@@ -6,6 +6,7 @@ import {
   encodeCode93,
   encodeCode93Extended,
   encodeGS1128,
+  encodeGS1DataBarOmni,
   encodeITF,
   encodeITF14
 } from "etiket";
@@ -320,13 +321,59 @@ describe(`code 93`, () => {
   });
 });
 
+describe(`gS1 DataBar`, () => {
+  const formats = [`databar`] as const;
+
+  it(`reads the GTIN across the range of values, because each group of characters has tables of its own`, () => {
+    // WHY: a wrong entry in one of them would show in some numbers and not in others.
+    const next = randoms(11);
+    for (let trial = 0; trial < 60; trial++) {
+      const digits = Array.from({ length: 13 }, () =>
+        Math.floor(next() * 10)
+      ).join(``);
+      const symbol = read(
+        encodeGS1DataBarOmni(digits),
+        { formats },
+        { height: 8 }
+      );
+      expect(symbol?.value.slice(0, 13)).toBe(digits);
+      expect(symbol?.format).toBe(`databar`);
+    }
+  });
+
+  it(`computes the check digit, which is not in the symbol`, () => {
+    expect(
+      read(encodeGS1DataBarOmni(`2001234567890`), { formats })?.value
+    ).toBe(`20012345678909`);
+  });
+
+  it(`rejects the halves of two different symbols, which only the checksum can tell apart`, () => {
+    const one = encodeGS1DataBarOmni(`2001234567890`);
+    const other = encodeGS1DataBarOmni(`0950110153000`);
+    // Two guards and a pair of characters around a finder is half of it.
+    const mixed = [...one.slice(0, 22), ...other.slice(22)];
+    expect(read(mixed, { formats })).toBeNull();
+  });
+
+  it(`reads without a quiet zone, because the symbology has none and fruit stickers leave none`, () => {
+    expect(
+      read(
+        encodeGS1DataBarOmni(`2001234567890`),
+        { formats },
+        { quiet: 1, surround: 0 }
+      )?.value
+    ).toBe(`20012345678909`);
+  });
+});
+
 describe(`asking for formats`, () => {
   const samples = {
     code_128: encodeCode128(`HELLO-128`),
     itf: encodeITF(`00012345678905`),
     code_39: encodeCode39(`HELLO39`),
     codabar: encodeCodabar(`1234567`),
-    code_93: encodeCode93(`HELLO93`)
+    code_93: encodeCode93(`HELLO93`),
+    databar: encodeGS1DataBarOmni(`2001234567890`)
   } as const;
   const names = Object.keys(samples) as (keyof typeof samples)[];
 

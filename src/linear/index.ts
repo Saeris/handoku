@@ -16,6 +16,7 @@ export { code128 } from "./symbologies/code-128.js";
 export { code39 } from "./symbologies/code-39.js";
 export type { Code39Options } from "./symbologies/code-39.js";
 export { code93 } from "./symbologies/code-93.js";
+export { databar } from "./symbologies/databar.js";
 export { eanUpc } from "./symbologies/ean-upc.js";
 export type { EanUpcFormat, EanUpcOptions } from "./symbologies/ean-upc.js";
 export { itf } from "./symbologies/itf.js";
