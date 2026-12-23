@@ -1,6 +1,10 @@
 import { encodeQR } from "etiket/qr";
 import { describe, expect, it } from "vite-plus/test";
 import { createQrDecoder } from "../qr/decoder.js";
+import { growMesh, sampleMesh } from "../qr/mesh.js";
+import { outlineOf } from "../qr/outline.js";
+import type { Pose } from "../qr/pose.js";
+import { softModules } from "../qr/soft-modules.js";
 import type { GrayImage, Point } from "../types.js";
 import { cover, photograph } from "./render.js";
 
@@ -15,6 +19,52 @@ const square = (left: number, top: number, side: number): Quad => [
   { x: left + side, y: top + side },
   { x: left, y: top + side }
 ];
+
+/** A symbol of any size and level in mild perspective, all of it decided by the seed. */
+const tilted = (seed: number) => {
+  let state = seed;
+  const random = (): number => {
+    state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0;
+    return state / 2 ** 32;
+  };
+  const below = (limit: number): number => Math.floor(random() * limit);
+
+  const letters = Array.from(
+    { length: below(140) },
+    () => `abcdefghij0123456789`[below(20)]
+  );
+  const text = `https://example.com/${letters.join(``)}`;
+  const matrix = encodeQR(text, {
+    ecLevel: ([`L`, `M`, `Q`, `H`] as const)[below(4)]
+  });
+  const side = matrix.length * (2.5 + random() * 3);
+  const jitter = (): number => (random() - 0.5) * side * 0.18;
+  const [a, b, c, d] = square(side / 4, side / 4, side).map(({ x, y }) => ({
+    x: x + jitter(),
+    y: y + jitter()
+  }));
+  const turns = [
+    [a, b, c, d],
+    [b, c, d, a],
+    [c, d, a, b],
+    [d, a, b, c]
+  ] as const;
+  const corners = turns[below(4)];
+  const width = Math.round(side * 1.5);
+  return {
+    text,
+    matrix,
+    corners,
+    module: side / matrix.length,
+    image: photograph(matrix, {
+      width,
+      height: width,
+      corners,
+      dark: 30,
+      light: 210
+    })
+  };
+};
 
 const cornersOf = (image: GrayImage): readonly Point[] => {
   const result = createQrDecoder({ timeBudgetMs: 0 }).decode(image);
@@ -125,4 +175,85 @@ describe(`corner points`, () => {
     });
     expectCorners(image, [b, c, d, a], 2);
   });
+
+  it(`marks every corner to within a module on symbols of every size, turned and tilted every way`, () => {
+    // WHY: a piece of data can pass for a finder. The symbol still reads, since so little data lies under a finder, and the box used to be drawn round the wrong place, by up to a quarter of the symbol. The first seeds are ones that did that.
+    const known = [
+      1_364_702_124, 3_631_716_411, 743_505_607, 3_400_054_615, 3_948_329_232,
+      971_227_573, 3_865_107_239, 3_622_896_785, 514_099_764, 614_896_645
+    ];
+    const misplaced: string[] = [];
+    for (const seed of [...known, ...Array.from({ length: 60 }, (_, i) => i)]) {
+      const { text, matrix, corners, module, image } = tilted(seed);
+      const result = createQrDecoder({ timeBudgetMs: 0 }).decode(image);
+      expect(result?.value).toBe(text);
+      const errors = (result?.cornerPoints ?? []).map(
+        ({ x, y }, i) => Math.hypot(x - corners[i].x, y - corners[i].y) / module
+      );
+      if (!(Math.max(...errors) < 1)) {
+        misplaced.push(
+          `seed ${seed}, ${matrix.length} modules: ${errors.map((e) => e.toFixed(1)).join(` `)}`
+        );
+      }
+    }
+    expect(misplaced).toStrictEqual([]);
+  }, 60_000);
+
+  it.each([
+    [`is in sight`, false],
+    [`is covered`, true]
+  ])(
+    `takes a corner the mesh lost back to where it belongs when its finder %s`,
+    (_, isCovered) => {
+      const size = MATRIX.length;
+      const module = 8;
+      const corners = square(90, 60, size * module);
+      const [, right] = corners;
+      const drawn = photograph(MATRIX, { width: 440, height: 400, corners });
+      const image = isCovered
+        ? cover(drawn, [right.x - 64, right.y, right.x, right.y + 64], 128)
+        : drawn;
+      const finder = (column: number, row: number): Pose => ({
+        x: 90 + column * module - 0.5,
+        y: 60 + row * module - 0.5,
+        ux: module,
+        uy: 0,
+        vx: 0,
+        vy: module,
+        score: 1
+      });
+      const mesh = growMesh(
+        image,
+        {
+          topLeft: finder(3.5, 3.5),
+          topRight: finder(size - 3.5, 3.5),
+          bottomLeft: finder(3.5, size - 3.5)
+        },
+        size,
+        {},
+        () => false
+      );
+      if (mesh === null) throw new Error(`The mesh did not grow`);
+      // Drag the top right of it towards the middle, as growing towards a false finder does.
+      const width = mesh.cells + 1;
+      for (let j = 0; j < 4; j++) {
+        for (let i = 0; i < 4; i++) {
+          const node = j * width + mesh.cells - i;
+          mesh.x[node] -= (4 - Math.max(i, j)) * 1.5 * module;
+          mesh.y[node] += (4 - Math.max(i, j)) * 1.5 * module;
+        }
+      }
+      const soft = softModules(sampleMesh(image, mesh), size);
+      const printed = Float32Array.from(MATRIX.flat(), (isDark) =>
+        isDark ? 1 : -1
+      );
+
+      const found = outlineOf(image, mesh, soft, printed);
+
+      const errors = found.map(({ x, y }, i) =>
+        Math.hypot(x + 0.5 - corners[i].x, y + 0.5 - corners[i].y)
+      );
+      expect(Math.max(...errors)).toBeLessThan(module / 2);
+    }
+  );
 });

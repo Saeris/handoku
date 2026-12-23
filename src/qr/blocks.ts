@@ -408,3 +408,22 @@ export const bitsToCodewords = (bits: Uint8Array): number[] => {
   // into a phantom codeword.
   return codewords;
 };
+
+/** Check codewords the smallest symbols set aside, by version and then level. */
+const RESERVED: Readonly<
+  Record<number, Partial<Record<ErrorCorrectionLevel, number>>>
+> = {
+  1: { L: 3, M: 2, Q: 1, H: 1 },
+  2: { L: 2 },
+  3: { L: 1 }
+};
+
+/**
+ * How many of a block's check codewords may not be spent on repairs.
+ *
+ * With only a few check codewords, damage past what a block can repair lands within reach of some other valid block too often. ISO/IEC 18004 keeps a number of them back in versions 1 to 3 to catch that, so version 1-L, with 7, repairs two errors and not three.
+ */
+export const reservedChecks = (
+  version: number,
+  level: ErrorCorrectionLevel
+): number => RESERVED[version]?.[level] ?? 0;

@@ -27,13 +27,13 @@ import { detectFinders, type FinderCandidate } from "./finders.js";
 import {
   fitPlane,
   growMesh,
-  meshCorners,
   realignMesh,
   sampleMesh,
   subdivideMesh,
   type Anchor,
   type MeshOptions
 } from "./mesh.js";
+import { outlineOf } from "./outline.js";
 import {
   FINDER_CENTER,
   formatEvidence,
@@ -46,12 +46,7 @@ import {
   type SizeGuess,
   type Trio
 } from "./pose.js";
-import {
-  decodeSoft,
-  rankFormats,
-  type RepairedBlocks,
-  type SoftPayload
-} from "./soft-decode.js";
+import { decodeSoft, rankFormats, type RepairedBlocks } from "./soft-decode.js";
 import { equalize, softModules, transpose } from "./soft-modules.js";
 import { completePairs, rankTrios } from "./trios.js";
 
@@ -212,60 +207,77 @@ const readGrid = (
   { deep }: { deep: boolean },
   expired: () => boolean
 ): Reading => {
-  let mesh = growMesh(image, trio, size, options, expired);
-  if (mesh === null) return { symbol: null, format: -1 };
+  const grown = growMesh(image, trio, size, options, expired);
+  if (grown === null) return { symbol: null, format: -1 };
+  let mesh = grown;
 
   let best = -1;
   let format = -1;
-  const attempt = (soft: Float32Array): SoftPayload | null => {
+  const attempt = (soft: Float32Array): DecodedSymbol | null => {
     const turned = transpose(soft, size);
     const upright = rankFormats(soft, size)[0].score;
     const mirrored = rankFormats(turned, size)[0].score;
     const isMirrored = mirrored > upright + 0.1;
     format = isMirrored ? mirrored : upright;
     best = Math.max(best, format);
-    return decodeSoft(isMirrored ? turned : soft, size, repaired);
+    const reading = decodeSoft(
+      isMirrored ? turned : soft,
+      size,
+      repaired,
+      expired
+    );
+    if (reading === null) return null;
+
+    const { payload, printed } = reading;
+    const corners = outlineOf(
+      image,
+      mesh,
+      soft,
+      isMirrored ? transpose(printed, size) : printed
+    );
+    return {
+      ...payload,
+      format: `qr_code`,
+      // A pixel's centre is half a pixel from its corner, which is where image coordinates are counted from.
+      cornerPoints: corners.map(({ x, y }): Point => ({
+        x: (x + 0.5) * scale,
+        y: (y + 0.5) * scale
+      }))
+    };
   };
 
   const first = softModules(sampleMesh(image, mesh), size);
-  let payload = attempt(first);
+  let symbol = attempt(first);
   if (
-    payload === null &&
+    symbol === null &&
     format > PROMISING.format &&
     timing > PROMISING.timing
   ) {
-    let soft = equalize(first, size);
-    payload = attempt(soft);
+    let soft = equalize(first, size, expired);
+    symbol = attempt(soft);
 
     const improve = (window?: number): void => {
       for (let i = 0; i < REALIGNMENTS; i++) {
-        if (payload !== null || mesh === null || expired()) return;
-        mesh = realignMesh(image, mesh, soft, window);
-        soft = equalize(softModules(sampleMesh(image, mesh), size), size);
-        payload = attempt(soft);
+        if (symbol !== null) return;
+        const moved = realignMesh(image, mesh, soft, expired, window);
+        if (moved === null) return;
+        mesh = moved;
+        soft = equalize(
+          softModules(sampleMesh(image, mesh), size),
+          size,
+          expired
+        );
+        symbol = attempt(soft);
       }
     };
     improve();
-    if (deep && payload === null && format > PRESENT.format) {
+    if (deep && symbol === null && format > PRESENT.format) {
       mesh = subdivideMesh(mesh);
       improve(3);
     }
   }
 
-  return {
-    symbol:
-      payload === null
-        ? null
-        : {
-            ...payload,
-            format: `qr_code`,
-            cornerPoints: meshCorners(mesh).map(({ x, y }): Point => ({
-              x: x * scale,
-              y: y * scale
-            }))
-          },
-    format: best
-  };
+  return { symbol, format: best };
 };
 
 /** Read a symbol at each size and fourth corner it could have. */
@@ -359,10 +371,56 @@ const retryReading = (
   return null;
 };
 
+/** How finder-like a place has to be to count as one in sight. Texture and other barcodes seldom reach this, and a clean finder scores about 15. */
+const CLEAR_FINDER = 9;
+/** One is not enough, because most photographs of anything printed hold one. */
+const FINDERS_IN_SIGHT = 2;
+
+/** What a search saw of a frame, whether or not anything was read from it. */
+interface Sightings {
+  /** Clear finders at each scale, over the polarities searched. */
+  readonly clear: Map<number, number>;
+  /** The first scale looked at, and the polarities there has not been time for. */
+  first: {
+    readonly scale: number;
+    readonly upright: BitMatrix;
+    readonly left: Set<boolean>;
+  } | null;
+}
+
+const countClear = (
+  { clear }: Sightings,
+  scale: number,
+  candidates: readonly FinderCandidate[]
+): void => {
+  const found = candidates.filter(({ quality }) => quality >= CLEAR_FINDER);
+  clear.set(scale, (clear.get(scale) ?? 0) + found.length);
+};
+
+/**
+ * Whether a frame that would not read had a symbol in sight.
+ *
+ * The search has already looked for finders, so this only has to look where it ran out of time to, which it does for as long as `expired` allows. A frame too slow to look at counts as empty.
+ */
+const showsSymbol = (seen: Sightings, expired: () => boolean): boolean => {
+  const inSight = (): boolean =>
+    [...seen.clear.values()].some((found) => found >= FINDERS_IN_SIGHT);
+  if (seen.first !== null) {
+    const { scale, upright, left } = seen.first;
+    for (const inverted of left) {
+      if (inSight() || expired()) break;
+      const matrix = inverted ? invertMatrix(upright) : upright;
+      countClear(seen, scale, detectFinders(matrix, expired));
+    }
+  }
+  return inSight();
+};
+
 /** Work on one frame, sharing the images derived from it. Nothing outlives the frame, so a caller can reuse its buffer. */
 const readFrame = (
   original: GrayImage,
   polarities: readonly boolean[],
+  seen: Sightings,
   expired: () => boolean
 ): DecodedSymbol | null => {
   const shortest = Math.min(original.width, original.height);
@@ -390,6 +448,7 @@ const readFrame = (
     const gray = imageAt(scale, false);
     if (expired()) return;
     const upright = threshold(gray);
+    seen.first ??= { scale, upright, left: new Set(polarities) };
     for (const inverted of polarities) {
       if (expired()) return;
       const image = imageAt(scale, inverted);
@@ -433,7 +492,10 @@ const readFrame = (
     image,
     candidates
   }: View): DecodedSymbol | null => {
-    for (const trio of rankTrios(image, candidates).slice(0, MAX_TRIOS)) {
+    for (const trio of rankTrios(image, candidates, expired).slice(
+      0,
+      MAX_TRIOS
+    )) {
       if (expired()) return null;
       const module = (trio[0].module + trio[1].module + trio[2].module) / 3;
       const working = workingScale(module * scale);
@@ -487,6 +549,11 @@ const readFrame = (
     if (expired()) return null;
     for (const view of viewsAt(scale, binarize)) {
       views.push(view);
+      // A search that was cut short found nothing whatever was there, so it does not count as having looked.
+      if (!expired()) {
+        countClear(seen, scale, view.candidates);
+        if (seen.first?.scale === scale) seen.first.left.delete(view.inverted);
+      }
       const symbol = fromTrios(view);
       if (symbol !== null) return symbol;
     }
@@ -530,18 +597,49 @@ const POLARITIES: Readonly<
   "light-on-dark": [true]
 };
 
-/** Create a decoder. It keeps nothing between frames, so one can be shared and reused freely. */
-export const createQrDecoder = ({
-  polarity = `both`,
-  timeBudgetMs = 120
-}: QrDecoderOptions = {}): SymbolDecoder => ({
-  decode: (image: GrayImage): DecodedSymbol | null => {
-    const deadline =
-      timeBudgetMs > 0 ? performance.now() + timeBudgetMs : Infinity;
-    return readFrame(
+/** What a frame came to, for a caller that decides how much time to give the next. */
+export interface FrameReading {
+  readonly symbol: DecodedSymbol | null;
+  /**
+   * Whether a symbol seems to be in view, read or not. Looking takes up to half the budget again, and only when the budget ran out before the finders had been looked for.
+   *
+   * Of the corpus images that more time rescues (unread at 40ms, read at 500ms) this sees 86%. It also says yes to 52% of photographs of other barcodes, where counting any candidate at all would say yes to 99%.
+   */
+  readonly showsSymbol: () => boolean;
+}
+
+/** A clock that runs out after `budget` milliseconds, or never for 0. */
+const within = (budget: number): (() => boolean) => {
+  const deadline = budget > 0 ? performance.now() + budget : Infinity;
+  return () => performance.now() >= deadline;
+};
+
+/** Create a decoder that also says whether there was anything to read. It keeps nothing between frames. */
+export const createFrameReader =
+  ({ polarity = `both`, timeBudgetMs = 120 }: QrDecoderOptions = {}): ((
+    image: GrayImage
+  ) => FrameReading) =>
+  (image) => {
+    const seen: Sightings = { clear: new Map(), first: null };
+    const symbol = readFrame(
       image,
       POLARITIES[polarity],
-      () => performance.now() >= deadline
+      seen,
+      within(timeBudgetMs)
     );
-  }
-});
+    return {
+      symbol,
+      showsSymbol: () =>
+        symbol !== null || showsSymbol(seen, within(timeBudgetMs / 2))
+    };
+  };
+
+/** Create a decoder. It keeps nothing between frames, so one can be shared and reused freely. */
+export const createQrDecoder = (
+  options: QrDecoderOptions = {}
+): SymbolDecoder => {
+  const read = createFrameReader(options);
+  return {
+    decode: (image: GrayImage): DecodedSymbol | null => read(image).symbol
+  };
+};

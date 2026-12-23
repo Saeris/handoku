@@ -1,7 +1,13 @@
 import { encodeQR } from "etiket/qr";
-import { describe, expect, it } from "vite-plus/test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi
+} from "vite-plus/test";
 import { binarize } from "../binarize.js";
-import { createQrDecoder } from "../qr/decoder.js";
 import { detectFinders } from "../qr/finders.js";
 import { createProgressiveScanner } from "../qr/progressive.js";
 import type { GrayImage } from "../types.js";
@@ -47,7 +53,8 @@ const unreadable = ({
   finders = 3,
   round = false
 } = {}): GrayImage => {
-  const width = 200;
+  // Too small to be searched at half size too, where a circle this small has lost what tells it from a square.
+  const width = 198;
   const [paper, ink] = inverted ? [0, 255] : [255, 0];
   const data = new Uint8ClampedArray(width * width).fill(paper);
   for (const [cx, cy] of CORNERS.slice(0, finders)) {
@@ -70,15 +77,20 @@ const unreadable = ({
  * A hard symbol costs more than one frame can afford, and a camera is not a still image, so effort can be spread across frames instead of crammed into one.
  */
 describe(`progressive scanner`, () => {
+  beforeEach(() => {
+    // The clock stands still unless a test moves it, so that what a budget buys does not depend on the machine.
+    vi.spyOn(performance, `now`).mockReturnValue(0);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it(`reads a clear symbol on the first frame`, () => {
     // WHY: the ramp must not delay the easy case. Most scans are of a code
     // held reasonably still in decent light, and making those wait several
     // frames to save effort on hard ones would be a bad trade.
     const url = `https://example.com/link?user_code=TFKS`;
-    // The first decode in a process compiles as it goes and can outlast the 40ms budget on its own. Another symbol takes that hit, so that this measures the scanner.
-    for (let i = 0; i < 5; i++) {
-      createQrDecoder({ timeBudgetMs: 0 }).decode(render(`warm up ${i}`));
-    }
     const scanner = createProgressiveScanner();
 
     expect(scanner.scan(render(url))?.value).toBe(url);
@@ -131,6 +143,46 @@ describe(`progressive scanner`, () => {
     scanner.scan(unreadable({ inverted: true }));
 
     expect(scanner.budgetMs).toBeGreaterThan(10);
+  });
+
+  it(`looks for finders again only where the decoder had no time to, and then only for half the budget`, () => {
+    // WHY: this runs on the calling thread after the budget is already spent. Searching the frame again from the start, with no limit, took 150ms at a 40ms budget on a frame of grain.
+    let now = 0;
+    let looks = 0;
+    let lateAt = Infinity;
+    vi.spyOn(performance, `now`).mockImplementation(() => {
+      looks++;
+      if (looks === lateAt) now += 1000;
+      return now;
+    });
+
+    // With time to spare the decoder sees both polarities itself, so one deadline is all there is to set and nothing is looked at twice.
+    const scanner = createProgressiveScanner({ initialBudgetMs: 40 });
+    scanner.scan(blank(200));
+    const whole = looks;
+    looks = 0;
+    scanner.scan(blank(200));
+    expect(looks).toBe(whole);
+
+    // Out of time from the second look, before the first scale was made: there is nothing to look at, so it says no.
+    looks = 0;
+    lateAt = 2;
+    scanner.scan(unreadable());
+    expect(looks).toBeLessThanOrEqual(3);
+    expect(scanner.budgetMs).toBe(40);
+
+    // Out of time while looking for finders: what is left is looked at, with half the budget to do it in.
+    looks = 0;
+    lateAt = 5;
+    scanner.scan(unreadable());
+    expect(scanner.budgetMs).toBeGreaterThan(40);
+
+    // And if that runs out as well, the frame counts as empty.
+    scanner.reset();
+    looks = 0;
+    vi.spyOn(performance, `now`).mockImplementation(() => 25 * looks++);
+    scanner.scan(unreadable());
+    expect(scanner.budgetMs).toBe(40);
   });
 
   it(`keeps an empty viewfinder at the cheap budget`, () => {

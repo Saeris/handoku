@@ -6,6 +6,7 @@
  * Requiring the data to match the dimensions also bounds memory: the pipeline allocates a multiple of `width * height`, and a caller cannot claim more pixels than they actually hold.
  */
 
+import type { QrDecoderOptions } from "./qr/decoder.js";
 import type { GrayImage } from "./types.js";
 
 const assertDimension = (name: string, value: number): void => {
@@ -16,14 +17,15 @@ const assertDimension = (name: string, value: number): void => {
   }
 };
 
-/** One byte per element, which `Uint8ClampedArray`, `Uint8Array` and a Node `Buffer` all are. */
+/** `Uint8ClampedArray`, `Uint8Array`, and a Node `Buffer`, which is one of those. Signed bytes are as long but not the same thing: they make every pixel brighter than 127 negative. Told by name, so that an array from another realm passes. */
+const isBytes = (data: unknown): data is Uint8Array | Uint8ClampedArray =>
+  ArrayBuffer.isView(data) &&
+  [`[object Uint8Array]`, `[object Uint8ClampedArray]`].includes(
+    Object.prototype.toString.call(data)
+  );
+
 const assertBytes = (data: unknown): number => {
-  if (
-    !ArrayBuffer.isView(data) ||
-    !(`length` in data) ||
-    typeof data.length !== `number` ||
-    data.byteLength !== data.length
-  ) {
+  if (!isBytes(data)) {
     throw new TypeError(
       `handoku: image data must be a Uint8ClampedArray or Uint8Array`
     );
@@ -75,4 +77,32 @@ export const assertBudget = (timeBudgetMs: number | undefined): void => {
       `handoku: timeBudgetMs must be 0 or more, got ${String(timeBudgetMs)}`
     );
   }
+};
+
+/** Throw on an option that used to exist, because code that is not type-checked would go on passing it and never learn that it does nothing. */
+export const assertNotRemoved = (
+  options: object,
+  removed: Readonly<Record<string, string>>
+): void => {
+  for (const [name, advice] of Object.entries(removed)) {
+    if (Reflect.get(options, name) !== undefined) {
+      throw new TypeError(`handoku: the ${name} option was removed. ${advice}`);
+    }
+  }
+};
+
+const POLARITIES = [`both`, `dark-on-light`, `light-on-dark`];
+
+/** Throw on QR decoder options that would fail later, or be ignored. */
+export const assertQrOptions = (options: QrDecoderOptions): void => {
+  const { polarity, timeBudgetMs } = options;
+  assertBudget(timeBudgetMs);
+  if (polarity !== undefined && !POLARITIES.includes(polarity)) {
+    throw new RangeError(
+      `handoku: polarity must be ${POLARITIES.join(`, `)}, got ${polarity}`
+    );
+  }
+  assertNotRemoved(options, {
+    retryBlurred: `Delete it: blurred symbols no longer need a separate pass`
+  });
 };

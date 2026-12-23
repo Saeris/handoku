@@ -162,8 +162,14 @@ const solve = (rows: Float64Array[]): number[] | null => {
  * Take out what neighbouring modules spill into each other.
  *
  * Blur, motion and a print that gained ink all mix a module with the eight around it, in the same proportions all over the symbol. Most modules read correctly even so, which is enough to fit those proportions, subtract the neighbours' share, and read again with better decisions. Blurred photographs that failed by dozens of codewords come out with none wrong.
+ *
+ * Each round improves on the last, so if `expired` turns true it returns what it has.
  */
-export const equalize = (soft: Float32Array, size: number): Float32Array => {
+export const equalize = (
+  soft: Float32Array,
+  size: number,
+  expired: () => boolean
+): Float32Array => {
   const known = knownModules(size);
   const width = size + 2;
   // Decisions, with the quiet zone around them.
@@ -172,6 +178,7 @@ export const equalize = (soft: Float32Array, size: number): Float32Array => {
   let current = soft;
 
   for (let round = 0; round < ROUNDS; round++) {
+    if (expired()) return current;
     for (let y = 0; y < size; y++) {
       for (let x = 0; x < size; x++) {
         const i = y * size + x;

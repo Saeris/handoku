@@ -5,17 +5,18 @@
  *
  * That is a false choice, because a camera is not a still image. It supplies thirty frames a second, each nearly free and each slightly different.
  *
- * So this spends a small budget per frame and raises it, frame by frame, while a symbol is in view and will not read. Each frame starts afresh, so a larger budget reaches the steps that rescue harder symbols. A frame with nothing in it costs one cheap pass and earns the next frame nothing extra.
+ * So this spends a small budget per frame and raises it, frame by frame, while a symbol is in view and will not read. Each frame starts afresh, so a larger budget reaches the steps that rescue harder symbols. A frame with nothing in it earns the next one nothing extra. Finding out whether there was takes up to half the budget again, and only where the decoder ran out of time to look.
  *
  * The decoder itself stays pure and synchronous. This wraps it rather than changing it, so a still image can still have all the time it needs at once.
  */
 
-import { binarize, downscale, invertMatrix } from "../binarize.js";
 import type { DecodedSymbol, GrayImage } from "../types.js";
-import { assertGrayImage } from "../guard.js";
-import { createQrDecoder } from "../qr-decoder.js";
-import type { QrDecoderOptions } from "./decoder.js";
-import { detectFinders } from "./finders.js";
+import {
+  assertGrayImage,
+  assertNotRemoved,
+  assertQrOptions
+} from "../guard.js";
+import { createFrameReader, type QrDecoderOptions } from "./decoder.js";
 
 /** A scanner that improves its effort as frames arrive. */
 export interface ProgressiveScanner {
@@ -46,7 +47,7 @@ export interface ProgressiveOptions extends Omit<
   `timeBudgetMs`
 > {
   /**
-   * Budget for the first frame, in milliseconds.
+   * Budget for the first frame, in milliseconds. The first decode in a process takes several times as long as later ones, so expect the very first frame to run out of it.
    *
    * Deliberately small. Most frames a camera delivers contain no code at all,
    * and this is what every one of them costs.
@@ -67,33 +68,6 @@ export interface ProgressiveOptions extends Omit<
    */
   growth?: number;
 }
-
-/** How finder-like a place has to be to count. Texture and other barcodes seldom reach this, and a clean finder scores about 15. */
-const CLEAR_FINDER = 9;
-/** One is not enough, because most photographs of anything printed hold one. */
-const FINDERS_IN_VIEW = 2;
-
-/**
- * Whether the frame shows a QR symbol, judged by its finder patterns in the polarities the decoder will try.
- *
- * Run on a half-size copy of a large frame, about 8ms on a desktop for two megapixels. Of the corpus images that more time rescues (unread at 40ms, read at 500ms) this sees 91%. It also fires on 53% of photographs of other barcodes, where counting any candidate at all would fire on 99%.
- */
-const showsSymbol = (
-  image: GrayImage,
-  polarity: QrDecoderOptions[`polarity`] = `both`
-): boolean => {
-  const small =
-    Math.min(image.width, image.height) >= 600 ? downscale(image, 2) : image;
-  const matrix = binarize(small);
-  const found = [
-    ...(polarity === `light-on-dark` ? [] : detectFinders(matrix)),
-    ...(polarity === `dark-on-light` ? [] : detectFinders(invertMatrix(matrix)))
-  ];
-  return (
-    found.filter(({ quality }) => quality >= CLEAR_FINDER).length >=
-    FINDERS_IN_VIEW
-  );
-};
 
 const assertRamp = (initial: number, max: number, growth: number): void => {
   // Below 1ms the budget rounds to 0, which the decoder reads as no limit at all.
@@ -126,6 +100,7 @@ export const createProgressiveScanner = ({
   ...decoderOptions
 }: ProgressiveOptions = {}): ProgressiveScanner => {
   assertRamp(initialBudgetMs, maxBudgetMs, growth);
+  assertQrOptions(decoderOptions);
   let budget = initialBudgetMs;
 
   return {
@@ -134,18 +109,19 @@ export const createProgressiveScanner = ({
     },
 
     scan: (image: GrayImage): DecodedSymbol | null => {
-      const result = createQrDecoder({
+      assertGrayImage(image);
+      const { symbol, showsSymbol } = createFrameReader({
         ...decoderOptions,
         timeBudgetMs: Math.round(budget)
-      }).decode(image);
+      })(image);
 
       // After a read, whatever comes next is a different scan, and starting expensive would waste effort on the frames after it.
       budget =
-        result === null && showsSymbol(image, decoderOptions.polarity)
+        symbol === null && showsSymbol()
           ? Math.min(maxBudgetMs, budget * growth)
           : initialBudgetMs;
 
-      return result;
+      return symbol;
     },
 
     reset: (): void => {
@@ -157,7 +133,7 @@ export const createProgressiveScanner = ({
 /**
  * Drive a decoder running in a worker.
  *
- * The main thread stays free: measured on a hard frame, an in-thread decode blocks 208ms at a 40ms budget and 481ms at 400ms, which at 60fps is 12 and 28 dropped frames respectively — a visible freeze on exactly the frames where someone is lining up a shot.
+ * The main thread stays free. Decoding on it blocks for the whole budget, and at 400ms that is about 25 dropped frames at 60fps: a visible freeze on exactly the frames where someone is lining up a shot.
  *
  * Frames offered while a decode is in flight are DROPPED rather than queued. A camera produces frames faster than they can be decoded, and a queue would grow without bound while returning increasingly stale results; the next frame is always a better input than a backlogged one.
  *
@@ -183,7 +159,7 @@ export interface WorkerScanner {
 /** Options for {@link createWorkerScanner}. */
 export interface WorkerScannerOptions {
   /**
-   * How long to wait for the worker to answer a frame before giving up on it, in milliseconds, or `0` to wait for ever.
+   * How long to wait for the worker to answer a frame before giving up on it, in milliseconds. `0` and `Infinity` both wait for ever, and so does anything past 24.8 days, which is as long as a timer can run.
    *
    * A minute by default, because it exists for a worker that will never answer, such as one terminated by other code, which raises no event, and not to hurry a slow frame: with no time budget a noisy 12 megapixel frame takes over 20 seconds on a desktop. The first frame also waits for the worker's script to load.
    */
@@ -210,6 +186,19 @@ interface WorkerLike {
   terminate?: () => void;
 }
 
+/** Options from before 0.2, none of which ever reached the worker. */
+const REMOVED_OPTIONS = {
+  initialBudgetMs: `Set timeBudgetMs in serveDecoder`,
+  maxBudgetMs: `Set timeBudgetMs in serveDecoder`,
+  growth: `Set timeBudgetMs in serveDecoder`,
+  timeBudgetMs: `Set it in serveDecoder`,
+  polarity: `Set it in serveDecoder`,
+  retryBlurred: `Delete it: blurred symbols no longer need a separate pass`
+};
+
+/** The most milliseconds `setTimeout` can count. It takes anything longer to mean 1. */
+const LONGEST_TIMER = 2 ** 31 - 1;
+
 /** A reply's `result`, checked as far as an application will rely on it. */
 const isResult = (value: unknown): value is DecodedSymbol | null =>
   value === null ||
@@ -228,8 +217,10 @@ const isResult = (value: unknown): value is DecodedSymbol | null =>
  */
 export const createWorkerScanner = (
   worker: WorkerLike,
-  { timeoutMs = 60_000 }: WorkerScannerOptions = {}
+  options: WorkerScannerOptions = {}
 ): WorkerScanner => {
+  const { timeoutMs = 60_000 } = options;
+  assertNotRemoved(options, REMOVED_OPTIONS);
   if (!(timeoutMs >= 0)) {
     throw new RangeError(
       `handoku: timeoutMs must be 0 or more, got ${String(timeoutMs)}`
@@ -280,11 +271,13 @@ export const createWorkerScanner = (
   const listeners: Array<[string, (event: unknown) => void]> = [];
 
   const release = (): void => {
+    // A Node worker that has already thrown may not have said so yet, and an `error` event nobody listens for takes the whole process down.
+    if (worker.addEventListener === undefined) worker.on?.(`error`, () => {});
     for (const [type, listener] of listeners) {
-      if (worker.removeEventListener === undefined) {
+      if (worker.addEventListener === undefined) {
         worker.off?.(type, listener);
       } else {
-        worker.removeEventListener(type, listener);
+        worker.removeEventListener?.(type, listener);
       }
     }
     worker.terminate?.();
@@ -346,7 +339,7 @@ export const createWorkerScanner = (
 
       return new Promise((resolve, reject) => {
         current = { id, resolve, reject, stale: false };
-        if (timeoutMs > 0) {
+        if (timeoutMs > 0 && timeoutMs <= LONGEST_TIMER) {
           current.timer = setTimeout(() => {
             fail(`the worker did not answer within ${timeoutMs}ms`);
           }, timeoutMs);
