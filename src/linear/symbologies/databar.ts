@@ -243,7 +243,7 @@ export const databar = (): Symbology => {
       start: edges[at],
       end: edges[at + MINIMUM_RUNS],
       error: Math.abs(leftUnit / rightUnit - 1),
-      caution: 1,
+      caution: 2,
       wanted: true
     };
   };

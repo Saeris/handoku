@@ -149,21 +149,32 @@ const glimpsed = (widths: readonly number[], height: number): GrayImage => {
 };
 
 describe(`agreement`, () => {
+  /** How many times the usual agreement each format needs. */
+  const NEEDS = new Map<BarcodeFormat, number>([
+    [`ean_13`, 1],
+    [`upc_a`, 1],
+    [`ean_8`, 2],
+    [`upc_e`, 2],
+    [`code_128`, 2],
+    [`code_93`, 2],
+    [`databar`, 2],
+    [`itf`, 4],
+    [`code_39`, 4],
+    [`codabar`, 4]
+  ]);
+
   it.each(SAMPLES)(
     `asks more rows of the formats with less to vouch for them: %s`,
     (format, widths) => {
-      // WHY: a check digit passes one wrong reading in ten, and eight digits, or no check at all, leave less for the rest of the symbol to object to.
-      const weak = [`ean_8`, `upc_e`, `itf`, `code_39`, `codabar`];
+      // WHY: only a full product code refuses a row it is unsure of. At two rows a Code 93 of 1.2 pixels per module came back as another one; at three it does not.
+      const rows = 5 * (NEEDS.get(format) ?? 0);
       const decoder = createLinearDecoder({
         timeBudgetMs: 0,
-        agreement: 10,
+        agreement: 5,
         formats: [format]
       });
-      expect(decoder.decode(glimpsed(widths, 24))?.format).toBe(format);
-      // Enough for ten and not for twenty, even in the pass that averages rows and so smears these over six more.
-      expect(decoder.decode(glimpsed(widths, 12))?.format).toBe(
-        weak.includes(format) ? undefined : format
-      );
+      expect(decoder.decode(glimpsed(widths, rows))?.format).toBe(format);
+      expect(decoder.decode(glimpsed(widths, rows - 1))).toBeNull();
     }
   );
 });

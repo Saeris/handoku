@@ -37,7 +37,9 @@ const CORRECTIONS = new Map([
   // A crisp packet, printed 5 000328 462622.
   [`4002378462622`, `5000328462622`],
   // A bottle of ginger drink, printed 7 610849 045549.
-  [`7300849045549`, `7610849045549`]
+  [`7300849045549`, `7610849045549`],
+  // A bottle of wine, printed 7 611422 264012.
+  [`5612322264012`, `7611422264012`]
 ]);
 
 /** A UPC-A is reported as twelve digits and labelled with thirteen. */

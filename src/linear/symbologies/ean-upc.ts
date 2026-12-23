@@ -193,6 +193,13 @@ const readDigit = (
 const RESOLVABLE = 1.5;
 
 /**
+ * The least clear space, in pixels, that any symbol {@link RESOLVABLE} lets through can need beside it: an EAN-13 with 84 of its 95 modules in digits.
+ *
+ * It refuses nothing that would not be refused at the end. It is asked first because it turns away nearly every place a symbol might start before anything is measured.
+ */
+const LEAST_CLEAR = (QUIET_LONG * RESOLVABLE * 84) / 95;
+
+/**
  * How much better the digits read have to fit than the next number that could be meant, in squared pixels.
  *
  * A check digit catches any one digit being wrong, so a wrong number that passes is wrong in two places at least. The two digits with the closest runners-up therefore say how far away the nearest one is, and a single digit in doubt is no reason to refuse. In pixels and not in modules, because what it guards against is edges rounded to them.
@@ -399,6 +406,7 @@ const readFrom = (
   compressed: boolean
 ): LinearMatch | null => {
   const { widths, count, edges } = row;
+  if (widths[at - 1] < LEAST_CLEAR) return null;
   const startError = guardError(widths, at, 3, tolerance);
   if (startError === Infinity) return null;
 

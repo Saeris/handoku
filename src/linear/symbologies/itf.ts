@@ -130,7 +130,7 @@ export const itf = ({
       start: edges[at],
       end: edges[cursor + 3],
       error: 1 / value.length,
-      caution: 2,
+      caution: 4,
       wanted: true
     };
   };

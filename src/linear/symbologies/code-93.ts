@@ -96,7 +96,7 @@ export const code93 = (): Symbology => {
       start: edges[at],
       end: edges[cursor + 1],
       error: error / (codes.length + 2),
-      caution: 1,
+      caution: 2,
       wanted: true
     };
   };

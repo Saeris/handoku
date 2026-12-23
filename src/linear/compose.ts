@@ -47,7 +47,7 @@ export interface SweepOptions {
   /**
    * How many rows must agree before a reading is returned.
    *
-   * Two by default. What refuses a wrong reading is mostly the row itself, because neighbouring rows of a compressed picture can be alike to the pixel and then agree on anything; the second row is there for the fault that only one has. It was four before the product codes could tell when they were unsure. Symbologies that carry little evidence ask for a multiple of it: see each one's own notes.
+   * Two by default. What refuses a wrong reading is mostly the row itself, because neighbouring rows of a compressed picture can be alike to the pixel and then agree on anything; the second row is there for the fault that only one has. It was four before the product codes could tell when they were unsure. The others cannot, and ask for four or eight: see `caution`.
    *
    * Lower it only where a wrong answer is cheap.
    */

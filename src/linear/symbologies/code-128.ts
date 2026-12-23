@@ -1,7 +1,7 @@
 /**
  * Code 128 and GS1-128.
  *
- * What is on parcels, cartons and most labels that have to hold letters. Every character is self-checking to a degree, the whole carries a mandatory modulo 103 check character, and it starts and stops with patterns that are not data. That is a good deal more evidence than an EAN carries, and it is why this asks for no more agreement than the default.
+ * What is on parcels, cartons and most labels that have to hold letters. Every character is self-checking to a degree, the whole carries a mandatory modulo 103 check character, and it starts and stops with patterns that are not data. That is a good deal more evidence than an EAN carries. It asks for twice the agreement all the same, because unlike an EAN it cannot tell yet when a small symbol could as well be another one.
  *
  * What it lacks is a fixed length, so nothing can be concluded from how many characters were read. The quiet zones and the stop pattern stand in for that: a reading has to start at the edge of something and end at the edge of something.
  *
@@ -171,7 +171,7 @@ export const code128 = (): Symbology => {
         start: edges[at],
         end: edges[cursor + 1],
         error: error / (codes.length + 1),
-        caution: 1,
+        caution: 2,
         wanted: true
       }
     );
