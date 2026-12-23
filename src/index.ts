@@ -25,7 +25,6 @@ export type {
 } from "./qr/progressive.js";
 export { serveDecoder } from "./worker.js";
 export type { DecodeRequest, DecodeResponse } from "./worker.js";
-export { withClearance } from "./qr/locate.js";
 export type { QrDecoderOptions } from "./qr/decoder.js";
 
 export {
@@ -39,13 +38,11 @@ export {
 export { decodeMatrix } from "./qr/decode-matrix.js";
 export type { MatrixDecodeResult } from "./qr/decode-matrix.js";
 
-export { createGpuScorer, hasWebGpu } from "./gpu.js";
-export type { GpuScorer } from "./gpu.js";
-
 export { canTransitionScan, isScanSettled, scanTransition } from "./machine.js";
 export type { ScanEvent, ScanFailure, ScanState } from "./machine.js";
 
 export type {
+  BarcodeFormat,
   BitMatrix,
   DecodedSymbol,
   GrayImage,
