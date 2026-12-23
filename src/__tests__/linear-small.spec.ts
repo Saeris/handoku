@@ -1,4 +1,9 @@
-import { encodeCode128 } from "etiket";
+import {
+  encodeCode128,
+  encodeCode39,
+  encodeCode93,
+  encodeGS1DataBarOmni
+} from "etiket";
 import { describe, expect, it } from "vite-plus/test";
 import {
   G_CODES,
@@ -7,7 +12,13 @@ import {
   R_CODES,
   checkDigit
 } from "../linear/patterns.js";
+import { codabar } from "../linear/symbologies/codabar.js";
+import { code128 } from "../linear/symbologies/code-128.js";
+import { code39 } from "../linear/symbologies/code-39.js";
+import { code93 } from "../linear/symbologies/code-93.js";
+import { databar } from "../linear/symbologies/databar.js";
 import { eanUpc } from "../linear/symbologies/ean-upc.js";
+import { itf } from "../linear/symbologies/itf.js";
 import type { ScanRow } from "../linear/symbology.js";
 import { randoms, widthsOf } from "./helpers/linear.js";
 
@@ -146,4 +157,135 @@ describe(`a stretch of a Code 128 that passes the check digit`, () => {
     // WHY: any four runs are nearest to some digit, so being nearest is no evidence. Each of these came back as a product with one of the limits off.
     expect(read(photographed(encodeCode128(text), scale, growth))).toBeNull();
   });
+});
+
+/** What each format opted into is drawn and read by. */
+const OPTED_INTO = {
+  code_128: { encode: encodeCode128, reader: code128() },
+  code_39: { encode: encodeCode39, reader: code39() },
+  code_93: { encode: encodeCode93, reader: code93() },
+  databar: { encode: encodeGS1DataBarOmni, reader: databar() }
+};
+type OptedInto = keyof typeof OPTED_INTO;
+
+const readSmall = (
+  format: OptedInto,
+  text: string,
+  scale: number,
+  growth: number
+): string | undefined => {
+  const { encode, reader } = OPTED_INTO[format];
+  return reader.read(photographed(encode(text), scale, growth))?.value;
+};
+
+describe(`a symbol of another format too small to be sure of`, () => {
+  it.each([
+    [`code_128`, `IPCH`, 1.14, 0.01, `IP%+`],
+    [`code_128`, ` bKO`, 1.31, -0.02, `Db?O`],
+    [`code_128`, `IeGG`, 1.32, 0.01, `FeGG`],
+    // A character and the check are enough to be wrong together, so it is two and not three that count.
+    [`code_128`, `TKQ+`, 1.36, -0.09, `TKQ@`],
+    [`code_93`, `+1RU`, 1.08, -0.02, `+2RU`],
+    [`code_93`, `CXG-`, 1.09, 0, `BXJY`],
+    [`databar`, `04398307274627`, 1.16, 0.06, `39303038792568`],
+    [`databar`, `07467823033791`, 1.32, -0.24, `09134336786664`]
+  ] as const)(
+    `is not another one that passes the check: %s %s`,
+    (format, text, scale, growth, mistaken) => {
+      // WHY: each came back as the other, check characters and all, because the characters were rounded to one at a time and the next one along was as near.
+      const value = readSmall(format, text, scale, growth);
+      expect(value).not.toBe(mistaken);
+      expect([text, undefined]).toContain(value);
+    }
+  );
+
+  it.each([
+    [`4%J`, 1.22, -0.02, `47J`],
+    [`I+1`, 1.22, -0.05, `I-1`],
+    [`8%X`, 1.22, -0.04, `87X`]
+  ])(
+    `does not take a narrow bar for a wide one because its own character has none to compare: Code 39 %s`,
+    (text, scale, growth, mistaken) => {
+      // WHY: `%`, `+`, `$` and `/` have no wide bars, so bars of one and two pixels looked like the two sizes, and there is no check character to object.
+      const value = readSmall(`code_39`, text, scale, growth);
+      expect(value).not.toBe(mistaken);
+      expect([text, undefined]).toContain(value);
+    }
+  );
+
+  it.each([
+    [`code_128`, `07GG`, 1.64, 0.22],
+    [`code_93`, `RJV1`, 1.62, 0.08],
+    // Two wrong characters cannot pass both checks of a short Code 93, so it may be less clear than a Code 128.
+    [`code_93`, `UJ 9`, 1.78, 0.12],
+    // Read only since the ink is measured over the whole symbol.
+    [`code_128`, `FDGE`, 1.54, 0.24],
+    [`code_93`, `J2TO`, 1.79, -0.15],
+    [`databar`, `05556405911380`, 1.65, 0.19],
+    [`code_39`, `XVS`, 1.01, -0.02],
+    [`code_39`, `C C`, 1.53, 0.11]
+  ] as const)(
+    `is still read where it is clear enough, or refusing everything would pass: %s %s`,
+    (format, text, scale, growth) => {
+      expect(readSmall(format, text, scale, growth)).toBe(text);
+    }
+  );
+
+  it.each([
+    [`code_128`, 1500],
+    [`code_39`, 1500],
+    [`code_93`, 1500],
+    [`databar`, 500]
+  ] as const)(
+    `is read as what it says or not at all, down to a pixel to the module: %s`,
+    (format, least) => {
+      // WHY: nobody notices a tracking number that is off by two characters.
+      const next = randoms(3);
+      const wrong: string[] = [];
+      let right = 0;
+      for (let trial = 0; trial < 4000; trial++) {
+        const digits = Array.from({ length: 13 }, () =>
+          Math.floor(next() * 10)
+        );
+        digits[0] = 0;
+        const text =
+          format === `databar`
+            ? [...digits, checkDigit(digits)].join(``)
+            : digits.slice(0, 6).join(``);
+        const scale = 1 + next() * 1.5;
+        const value = readSmall(format, text, scale, (next() - 0.5) / 2);
+        if (value === text) right++;
+        else if (value !== undefined) wrong.push(`${text} read as ${value}`);
+      }
+      expect(wrong).toEqual([]);
+      expect(right).toBeGreaterThan(least);
+    }
+  );
+});
+
+describe(`a Code 93 of more than fourteen characters`, () => {
+  it(`has to be as clear as a Code 128, because two wrong characters can pass both its checks`, () => {
+    // WHY: the weights of the two checks start again at different places, and from fifteen characters on there are pairs that satisfy both.
+    const text = `KGLFAIMSFAX2FT55`;
+    expect(readSmall(`code_93`, text, 1.69, -0.21)).toBeUndefined();
+    expect(readSmall(`code_93`, text, 3, 0)).toBe(text);
+  });
+});
+
+describe(`characters of whole modules that spell something in narrow and wide`, () => {
+  const sixDigits = itf({ lengths: [6], checkDigit: false });
+
+  it.each([
+    [`codabar`, `YZF/Z`, 1.18, -0.23, codabar()],
+    [`codabar`, `JNLJC`, 1.25, -0.11, codabar()],
+    [`itf`, `ML`, 1.06, 0.02, sixDigits],
+    [`itf`, `8S`, 1.45, 0.23, sixDigits]
+  ])(
+    `are not %s, because their runs are not two sizes: Code 93 %s`,
+    (_, text, scale, growth, reader) => {
+      // WHY: neither format has a check character, so nothing else would object. Each came back as a number.
+      const row = photographed(encodeCode93(text), scale, growth);
+      expect(reader.read(row)).toBeNull();
+    }
+  );
 });

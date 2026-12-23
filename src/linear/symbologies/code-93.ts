@@ -11,7 +11,8 @@ import {
   characterWidth,
   found,
   moduleTable,
-  readCharacter
+  readCharacter,
+  settle
 } from "./modules.js";
 
 /** The last four are the shifts, which are characters of their own here and have no printed form. */
@@ -78,6 +79,13 @@ export const code93 = (): Symbology => {
     if (codes.length < 3 || cursor + 1 >= count) return null;
     if (widths[cursor] > previous / 4 + 1) return null;
     if (!isApart(row, at, cursor + 1, quiet)) return null;
+
+    // Up to fourteen characters the two weights of each differ by one, and then two wrong ones cannot satisfy both checks: it takes three.
+    const symbol = [STOP, ...codes, STOP];
+    if (!settle(row, at, symbol, table, STOP, codes.length > 16 ? 2 : 3)) {
+      return null;
+    }
+    codes.splice(0, codes.length, ...symbol.slice(1, -1));
 
     const last = codes.length - 1;
     if (!checks(codes, last - 1, 20) || !checks(codes, last, 15)) return null;
