@@ -32,15 +32,7 @@ ESM only, Node 22 or later, and no dependencies.
 
 It exists because every JavaScript alternative is unmaintained: jsQR's last code commit was August 2021, qr-scanner's November 2022, and `BarcodeDetector` is still a WICG incubation that Safari has never shipped.
 
-Measured against the 718-image [BoofCV benchmark][boofcv] — photographs, not renders:
-
-| Decoder     | Recognition |
-| ----------- | ----------- |
-| **handoku** | **96.8%**   |
-| BoofCV      | 60.69%      |
-| ZBar        | 38.95%      |
-| ZXing       | 31.87%      |
-| jsQR        | 24.8%       |
+On the 718 photographs of the [BoofCV benchmark][boofcv] it reads 695, or 96.8%, where version 0.1 read 558. The reader was developed against those photographs, so read that figure as an upper bound. It is not set beside other decoders' published figures here, because those were measured in other ways and are not comparable.
 
 ### What it reads
 
@@ -254,7 +246,9 @@ createLinearDecoder({ formats: ["ean_13", "upc_a", "code_128"] });
 
 Not read: DataBar Stacked, Limited and Expanded, and the two- and five-digit supplements beside magazine and book codes. A UPC-E comes back as the twelve digits it stands for rather than the ones printed. `databar` comes back as a fourteen-digit GTIN; the W3C `BarcodeDetector` has no name for it, so this is the one name that is not from there.
 
-A symbol needs clear space beside it, less than its specification asks for. A symbol that the edge of the frame crops close still reads, except for ITF: a fourteen-digit code cut short looks like a shorter one, so it needs its clear space in the picture.
+**The whole symbol has to be in the picture, with some clear space at both ends.** Less than its specification asks for is enough, from two and a half times the narrowest bar for an EAN-13 to about six for an ITF. The edge of the frame does not count as clear space: the middle of a UPC-A held too close is a valid EAN-8, so a symbol that touches the edge is not read. If you crop to a guide box before decoding, leave a margin. DataBar has no clear space by design and is the exception.
+
+**A product code has to be at least one and a half pixels per module**, which makes an EAN-13 about 145 pixels wide. Below that a 1 and a 7 are the same few pixels, and nothing is returned. Most symbols read from two pixels up.
 
 ### GS1-128
 
@@ -283,7 +277,7 @@ ITF has no way to notice that it read half of a longer code, which is why it tak
 
 ### Shipping only what you use
 
-`createLinearDecoder` takes names, so every symbology comes with it: 20 kB minified, 9 kB gzipped. If you know the formats when you build, pass the symbologies themselves and a bundler leaves out the others:
+`createLinearDecoder` takes names, so every symbology comes with it: 24 kB minified, 10.6 kB gzipped. If you know the formats when you build, pass the symbologies themselves and a bundler leaves out the others:
 
 ```ts
 import { code128, composeLinearDecoder, eanUpc } from "@saeris/handoku/linear";
@@ -291,7 +285,7 @@ import { code128, composeLinearDecoder, eanUpc } from "@saeris/handoku/linear";
 const decoder = composeLinearDecoder({ symbologies: [eanUpc(), code128()] });
 ```
 
-Product barcodes alone are 9.2 kB minified, 4.1 kB gzipped.
+Product barcodes alone are 10.6 kB minified, 4.8 kB gzipped.
 
 ### What a product code says
 
@@ -305,52 +299,55 @@ describeGtin(`9784873115658`); // { label: "Book (ISBN)", note: … }
 describeGtin(`2001234567893`); // { label: "In-store", note: … }
 ```
 
+It takes a GTIN of 8, 12, 13 or 14 digits, so what an ITF-14 or a DataBar returns works as it is.
+
 A GS1 prefix names the organisation a company registered with, **not** where anything was made: a company can license a prefix in one country and manufacture in another.
 
 ### How well it reads
 
-The [ArTe-Lab Medium 1D corpus][artelab] is 430 photographs of EAN-13 barcodes taken with camera phones, split by whether the camera had autofocus:
+The [ArTe-Lab Medium 1D corpus][artelab] is photographs of EAN-13 barcodes taken with camera phones, split by whether the camera had autofocus:
 
 | Subset            | Images | Correct   | Misread |
 | ----------------- | ------ | --------- | ------- |
-| With autofocus    | 215    | **92.1%** | 0       |
-| Without autofocus | 215    | **27.9%** | 0       |
-| Total             | 430    | **60.0%** | 0       |
+| With autofocus    | 214    | **93.5%** | 0       |
+| Without autofocus | 213    | **32.9%** | 0       |
+| Total             | 427    | **63.2%** | 0       |
+
+The corpus has 430 photographs. Three have an empty truth file, so nothing can be right or wrong about them, and they are left out. Earlier versions of this page counted them as misses. One other truth file is corrected, because its photograph shows a different number.
 
 The other formats are measured on the test images of [ZXing][zxing] and [zxing-cpp][zxing-cpp]. Many are easy and some sets are small, so read these as "works", not as a rate to expect from a phone:
 
 | Format     | Images | Correct | Misread |
 | ---------- | ------ | ------- | ------- |
-| `upc_a`    | 243    | 174     | 0       |
-| `ean_8`    | 17     | 16      | 0       |
-| `upc_e`    | 84     | 67      | 1       |
-| `code_128` | 71     | 68      | 0       |
+| `upc_a`    | 243    | 165     | 0       |
+| `ean_8`    | 17     | 10      | 0       |
+| `upc_e`    | 84     | 73      | 0       |
+| `code_128` | 71     | 58      | 0       |
 | `itf`      | 48     | 44      | 0       |
-| `code_39`  | 31     | 31      | 0       |
-| `codabar`  | 26     | 26      | 0       |
-| `code_93`  | 6      | 6       | 0       |
+| `code_39`  | 31     | 29      | 0       |
+| `codabar`  | 26     | 16      | 0       |
+| `code_93`  | 6      | 4       | 0       |
 | `databar`  | 42     | 20      | 0       |
 
-The `itf` row accepts every even length from 6 to 20. Only a few of those images have fourteen digits, so the default reads 5 of them. About half the `databar` images are blurred or are the stacked kind.
+The `itf` row accepts every even length from 6 to 20. Only a few of those images have fourteen digits, so the default reads 5 of them. Most of the misses among `ean_8`, `code_128`, `code_39`, `codabar` and `code_93` are pictures cropped to the bars, which are not read on purpose. About half the `databar` images are blurred or are the stacked kind.
 
 Every format was also run over all 2,984 images in the three collections, QR photographs and other barcodes included. **None of them reported a code that was not there.**
 
+Symbols cut by the edge of the frame were tested apart, because hardly any photograph has one. Of 40 million made up in every format and cut at one end or both, none was read as something it was not. A symbol whose two ends are covered by something light is another matter: what is left can be another valid symbol, exactly, and a UPC-A came back as an `ean_8` once in 7,500 of those.
+
+Small symbols are where a barcode comes back with the wrong digits. Of two million made up in each format, from one to six pixels per module, none did. The price is that small ones are refused: a product code under one and a half pixels per module, and most `code_128`, `code_93` and `databar` symbols under about the same.
+
 A misread is the number to watch. A QR symbol reconstructs or it does not. A barcode has no error correction, so it can come back wrong, and a confident wrong answer is far worse than none.
 
-The lever for blur is **sampling more rows**, not processing any one row harder: the half without autofocus reads 3% at 24 rows, 16% at 64, 22% at 128 and 28% at the default 256.
+The lever for blur is **sampling more rows**, not processing any one row harder: the half without autofocus reads 20% at 24 rows, 27% at 64, 32% at 128 and 33% at the default 256.
 
-### Why it asks four rows to agree
+### Why it asks two rows to agree
 
-A check digit passes one wrong reading in ten. A real barcode is many pixels tall and reads the same on every row through it, and a coincidence rarely survives being asked again, so an answer has to come from several rows before it is returned.
+A check digit passes one wrong reading in ten. A real barcode is many pixels tall and reads the same on every row through it, and a coincidence rarely survives being asked again, so an answer has to come from more than one row before it is returned. Where rows are averaged against noise, two that share pixels count as one.
 
-What that buys, measured over the same 2,984 images with the default formats:
+It is two and not more because each row now has to vouch for itself first: every digit has to fit, and to fit clearly better than the next number that could be meant. Rows are no substitute for that. In a small or compressed picture neighbouring rows are alike to the pixel, and agree on a wrong number as readily as on a right one.
 
-| Rows that must agree | ArTe-Lab, with and without autofocus | Misreads | Codes that were not there |
-| -------------------- | ------------------------------------ | -------- | ------------------------- |
-| 2                    | 93.0%, 32.1%                         | 0        | 2                         |
-| **4**, the default   | 92.1%, 27.9%                         | 0        | 0                         |
-
-One row alone gives 7 misreads and 9 codes that were not there. Formats with less to vouch for them, `ean_8`, `upc_e`, `itf`, `code_39` and `codabar`, need twice as many rows as the rest. Lower `agreement` only where a wrong answer costs nothing.
+`ean_8`, `upc_e`, `code_128`, `code_93` and `databar` need twice as many rows, and `itf`, `code_39` and `codabar` four times as many: they have less to vouch for them, or have not been shown to do with fewer. Lower `agreement` only where a wrong answer costs nothing.
 
 ### Time
 
@@ -364,6 +361,9 @@ yarn bench:barcodes    # score it
 yarn corpus:blackbox   # fetch the ZXing and zxing-cpp images (~121 MB, Apache-2.0)
 yarn bench:linear      # every format over everything fetched
 yarn bench:linear-cost # time per frame
+yarn bench:cropped     # cut, covered and very small symbols, made up
+yarn corpus:deal       # fetch the DEAL photographs, for a check nothing is tuned on
+yarn bench:deal        # score them
 ```
 
 The measurements per format, and what was tried and rejected, are in [plan/linear-coverage.md](plan/linear-coverage.md).

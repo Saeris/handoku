@@ -16,6 +16,7 @@ import {
   expandUpcE,
   isValid
 } from "../patterns.js";
+import { isApart } from "../quiet-zone.js";
 import type { ScanRow, Symbology } from "../symbology.js";
 
 /**
@@ -96,27 +97,37 @@ const RIGHT: Alphabets = [2, 3];
 const QUIET_LONG = 2.5;
 const QUIET_SHORT = 5;
 
-/** Whether there is clear space either side of the runs from `at` to `end`. A symbol that reaches the frame has none to measure and is let through. */
-const isApart = (
-  { widths, edges, count }: ScanRow,
-  at: number,
-  end: number,
-  modules: number,
-  quiet: number
-): boolean => {
-  const needed = ((edges[end] - edges[at]) / modules) * quiet;
-  return (
-    (at === 1 || widths[at - 1] >= needed) &&
-    (end + 1 >= count || widths[end] >= needed)
-  );
-};
-
 /**
- * How far a bar and the space beside it may be, together, from what the digit says, in modules.
+ * How much wider or narrower than its neighbour a digit may be, as a share, with a pixel either way for rounding.
  *
- * Ink that spreads, or a threshold set a little high, widens every bar by what it takes from the spaces, so run by run a 6 can come out closer to a 0. The pair keeps its width, and there the two digits are a whole module apart. Checking it is worth 3 photographs of the ArTe-Lab corpus and removes the last misread the default formats had anywhere; at 0.6 it starts turning away real digits.
+ * Every digit is seven modules, so neighbours are as wide as each other but for the angle the picture was taken at. Four runs of some other symbology add up to whatever they add up to. Nothing else here looks at the size of a digit, and without this a whole Code 128, ITF or Codabar passed for an EAN-13 about once in seven thousand, and a DataBar for a UPC-E once in five hundred.
+ *
+ * It costs 3 photographs in 894. At 0.15 it costs 5, and more below that.
  */
-const PAIR_TOLERANCE = 0.75;
+const UNEVENNESS = 0.2;
+
+/** The first run of a digit, in a symbol starting at `at` with `perSide` digits before its centre guard. */
+const digitAt = (at: number, i: number, perSide: number): number =>
+  at + 3 + i * 4 + (i < perSide ? 0 : 5);
+
+/** Whether the digits are as wide as each other, `perSide` of them before the centre guard, if there is one, and the rest after it. */
+const isEven = (
+  { edges }: ScanRow,
+  at: number,
+  perSide: number,
+  digits: number
+): boolean => {
+  let previous = 0;
+  for (let i = 0; i < digits; i++) {
+    const start = digitAt(at, i, perSide);
+    const width = edges[start + 4] - edges[start];
+    if (i > 0 && Math.abs(width - previous) > previous * UNEVENNESS + 1) {
+      return false;
+    }
+    previous = width;
+  }
+  return true;
+};
 
 /** L, G then R, each ten digits of four runs. */
 const DIGITS = /* @__PURE__ */ Uint8Array.from(
@@ -125,13 +136,15 @@ const DIGITS = /* @__PURE__ */ Uint8Array.from(
   )
 );
 
-/** The digit just read, and how well it fitted. Reused, because this is the innermost call of the sweep. */
-const found = { digit: 0, alphabet: 0, error: 0 };
+/** The digit just read, as its place in {@link DIGITS}, and how well it fitted. Reused, because this is the innermost call of the sweep. */
+const found = { entry: 0, error: 0 };
 
 /**
  * Identify one digit from four consecutive runs.
  *
- * Every EAN digit is four runs — two dark, two light — totalling seven modules, whichever alphabet it is in. Which alphabet matched is reported alongside, because for EAN-13 that is the only place the first digit exists.
+ * Every EAN digit is four runs — two dark, two light — totalling seven modules, whichever alphabet it is in. Which alphabet matched is part of the answer, because for EAN-13 that is the only place the first digit exists.
+ *
+ * This is a first opinion, quick to refuse. {@link settle} has the last word, once there is a whole symbol to measure against.
  */
 const readDigit = (
   { widths, count }: ScanRow,
@@ -149,7 +162,6 @@ const readDigit = (
   const unit = total / 7;
   if (unit < THINNEST_MODULE) return false;
   const limit = unit * tolerance;
-  const slack = unit * PAIR_TOLERANCE;
 
   let best = Infinity;
   for (let entry = from * 10; entry < to * 10; entry++) {
@@ -163,21 +175,161 @@ const readDigit = (
     const fourth = Math.abs(d - DIGITS[pattern + 3] * unit);
     if (fourth > limit) continue;
 
-    const opening = (DIGITS[pattern] + DIGITS[pattern + 1]) * unit;
-    if (Math.abs(a + b - opening) > slack) continue;
-    const middle = (DIGITS[pattern + 1] + DIGITS[pattern + 2]) * unit;
-    if (Math.abs(b + c - middle) > slack) continue;
-
     const error = (first + second + third + fourth) / total;
     if (error >= best) continue;
     best = error;
-    found.digit = entry % 10;
-    found.alphabet = Math.floor(entry / 10);
+    found.entry = entry;
     found.error = error;
   }
 
   return best !== Infinity;
 };
+
+/**
+ * The thinnest module a whole symbol may have, in pixels.
+ *
+ * An edge is somewhere in the pixel it was found in, so the distance between two can be a pixel out. Below this that is most of the module that tells one digit from the next, and no comparison helps: drawn at one to one and a half pixels, one symbol in two thousand used to come back as another number. A photograph of a sandwich label at 1.2 did too, on seven rows that were alike to the pixel, so asking for more rows is no answer.
+ */
+const RESOLVABLE = 1.5;
+
+/**
+ * The least clear space, in pixels, that any symbol {@link RESOLVABLE} lets through can need beside it: an EAN-13 with 84 of its 95 modules in digits.
+ *
+ * It refuses nothing that would not be refused at the end. It is asked first because it turns away nearly every place a symbol might start before anything is measured.
+ */
+const LEAST_CLEAR = (QUIET_LONG * RESOLVABLE * 84) / 95;
+
+/**
+ * How much better the digits read have to fit than the next number that could be meant, in squared pixels.
+ *
+ * A check digit catches any one digit being wrong, so a wrong number that passes is wrong in two places at least. The two digits with the closest runners-up therefore say how far away the nearest one is, and a single digit in doubt is no reason to refuse. In pixels and not in modules, because what it guards against is edges rounded to them.
+ *
+ * In 20 million symbols at about 1.6 pixels per module, the worst there is above {@link RESOLVABLE}, 4 let 37 wrong numbers through, 5 let 12 and this 3. At 7 there are none, and 17 more photographs of EAN and UPC are lost.
+ */
+const MARGIN = 6;
+
+/**
+ * How far the digits, and the bars and spaces of the guards, may be from what they are read as: a share of a module squared, and squared pixels for the rounding.
+ *
+ * Any four runs are nearest to some digit, and in a long Code 128 there are enough of them for one in ten thousand to pass every other test. But they are not near. With the spread of the ink taken off, a real digit is out by 0.06 on average and half of the foreign ones by 0.9. Both limits are needed: the guards are where a foreign symbol fits worst and a blurred one best.
+ *
+ * This is what lets the tolerance on a single run be wide, which is worth 8 photographs of ArTe-Lab.
+ */
+const DIGIT_MISFIT = { modules: 0.3, pixels: 1 };
+const GUARD_MISFIT = { modules: 0.2, pixels: 0.3 };
+
+/** Whether a digit has a twin: 1 and 7, and 2 and 8, have their edges in the same places but for how thick the bars are. */
+const hasTwin = (entry: number): boolean => [1, 2, 7, 8].includes(entry % 10);
+
+/**
+ * Read the digits again as one symbol, correcting `entries`, and say whether they fit and can be told from any other number.
+ *
+ * Ink that spreads widens every bar in a symbol alike, and a threshold set too high or low does the same. One digit cannot show it, being only two bars, but the guards and the digits without a twin have bars of known width, and between them enough to measure it. With it taken off, a 1 and a 7 are as far apart as any two digits, where run by run they are what gets confused first.
+ *
+ * What is compared is every run and the distance between edges of the same kind, a bar and its space together, which is what the reference algorithm in ISO/IEC 15420 goes by because spread cancels in it.
+ */
+const settle = (
+  { widths, edges }: ScanRow,
+  at: number,
+  perSide: number,
+  entries: number[]
+): boolean => {
+  const unitOf = (start: number): number =>
+    (edges[start + 4] - edges[start]) / 7;
+
+  const last = digitAt(at, entries.length - 1, perSide);
+  const centred = perSide < entries.length;
+  /** Each guard: its first run, how many, and the module of the digit beside it. */
+  const guards = [
+    [at, 3, unitOf(at + 3)],
+    [last + 4, centred ? 3 : 6, unitOf(last)]
+  ];
+  if (centred) {
+    const centre = at + 3 + perSide * 4;
+    guards.push([centre, 5, unitOf(centre + 5)]);
+  }
+
+  // How much wider than drawn a bar is, over every bar whose width is known.
+  let growth = 0;
+  let bars = 0;
+  for (const [from, length, unit] of guards) {
+    for (let run = from + 1 - (from % 2); run < from + length; run += 2) {
+      growth += widths[run] - unit;
+      bars++;
+    }
+  }
+  let units = 0;
+  for (const [i, entry] of entries.entries()) {
+    const start = digitAt(at, i, perSide);
+    const unit = unitOf(start);
+    units += unit;
+    if (hasTwin(entry)) continue;
+    // A bar comes second in the left half and first in the right.
+    const dark = start % 2 === 1 ? 0 : 1;
+    const modules = DIGITS[entry * 4 + dark] + DIGITS[entry * 4 + dark + 2];
+    growth += widths[start + dark] + widths[start + dark + 2] - modules * unit;
+    bars += 2;
+  }
+  if (units < RESOLVABLE * entries.length) return false;
+  growth /= bars;
+
+  let misfits = 0;
+  let closest = Infinity;
+  let next = Infinity;
+  for (let i = 0; i < entries.length; i++) {
+    const start = digitAt(at, i, perSide);
+    const unit = unitOf(start);
+    const spread = start % 2 === 1 ? growth : -growth;
+    const [from, to] =
+      i >= perSide ? RIGHT : perSide === 4 ? LEFT_EIGHT : LEFT_THIRTEEN;
+
+    let best = Infinity;
+    let second = Infinity;
+    for (let other = from * 10; other < to * 10; other++) {
+      const pattern = other * 4;
+      const a = widths[start] - spread - DIGITS[pattern] * unit;
+      const b = widths[start + 1] + spread - DIGITS[pattern + 1] * unit;
+      const c = widths[start + 2] - spread - DIGITS[pattern + 2] * unit;
+      const d = widths[start + 3] + spread - DIGITS[pattern + 3] * unit;
+      const misfit =
+        a * a + b * b + c * c + d * d + (a + b) ** 2 + (b + c) ** 2;
+      if (misfit < best) {
+        second = best;
+        best = misfit;
+        entries[i] = other;
+      } else if (misfit < second) second = misfit;
+    }
+
+    misfits += best / unit ** 2;
+    const lead = second - best;
+    if (lead < closest) {
+      next = closest;
+      closest = lead;
+    } else if (lead < next) next = lead;
+  }
+  if (closest + next < MARGIN) return false;
+
+  let strain = 0;
+  let runs = 0;
+  for (const [from, length, unit] of guards) {
+    for (let run = from; run < from + length; run++) {
+      const spread = run % 2 === 1 ? growth : -growth;
+      strain += ((widths[run] - spread) / unit - 1) ** 2;
+      runs++;
+    }
+  }
+
+  const pixel = (entries.length / units) ** 2;
+  return (
+    misfits / entries.length <=
+      DIGIT_MISFIT.modules + DIGIT_MISFIT.pixels * pixel &&
+    strain / runs <= GUARD_MISFIT.modules + GUARD_MISFIT.pixels * pixel
+  );
+};
+
+/** Which alphabet each digit of the left half was in, 1 for G. */
+const paritiesOf = (entries: readonly number[], count: number): number[] =>
+  entries.slice(0, count).map((entry) => Math.floor(entry / 10));
 
 const sameParity = (a: readonly number[], b: readonly number[]): boolean =>
   a.every((bit, index) => bit === b[index]);
@@ -195,15 +347,13 @@ const readUpcE = (
   startError: number,
   tolerance: number
 ): LinearMatch | null => {
-  const digits: number[] = [];
-  const parities: number[] = [];
+  const entries: number[] = [];
   let error = startError;
   let cursor = at + 3;
 
   for (let i = 0; i < 6; i++) {
     if (!readDigit(row, cursor, LEFT_THIRTEEN, tolerance)) return null;
-    digits.push(found.digit);
-    parities.push(found.alphabet);
+    entries.push(found.entry);
     error += found.error;
     cursor += 4;
   }
@@ -213,6 +363,9 @@ const readUpcE = (
   const endError = guardError(row.widths, cursor, 6, tolerance);
   if (endError === Infinity) return null;
   error += endError;
+  if (!settle(row, at, 6, entries)) return null;
+  const digits = entries.map((entry) => entry % 10);
+  const parities = paritiesOf(entries, 6);
 
   // The parity pattern names the check digit. Number system 1 uses the complement of system 0's table, so a pattern matching neither is not a UPC-E — which is the guard that stops ordinary artwork becoming one.
   const inverted = parities.map((bit) => 1 - bit);
@@ -225,7 +378,9 @@ const readUpcE = (
     // Two things must agree: the check digit the parity claimed, and the one the expanded digits compute to. A coincidence rarely satisfies both.
     const full = expandUpcE(digits, system);
     if (full === null || full.at(-1) !== check) continue;
-    if (!isApart(row, at, cursor + 6, 51, QUIET_SHORT)) continue;
+    const quiet = ((row.edges[cursor + 6] - row.edges[at]) / 51) * QUIET_SHORT;
+    if (!isApart(row, at, cursor + 6, quiet)) return null;
+    if (!isEven(row, at, 6, 6)) return null;
 
     return {
       digits: full,
@@ -251,24 +406,26 @@ const readFrom = (
   compressed: boolean
 ): LinearMatch | null => {
   const { widths, count, edges } = row;
+  if (widths[at - 1] < LEAST_CLEAR) return null;
   const startError = guardError(widths, at, 3, tolerance);
   if (startError === Infinity) return null;
 
   for (const perSide of [6, 4]) {
-    const digits: number[] = [];
-    const parities: number[] = [];
+    const entries: number[] = [];
     let error = startError;
     let cursor = at + 3;
 
     // Left half: L or G on a 13, L only on an 8.
     const left = perSide === 6 ? LEFT_THIRTEEN : LEFT_EIGHT;
-    while (digits.length < perSide && readDigit(row, cursor, left, tolerance)) {
-      digits.push(found.digit);
-      parities.push(found.alphabet);
+    while (
+      entries.length < perSide &&
+      readDigit(row, cursor, left, tolerance)
+    ) {
+      entries.push(found.entry);
       error += found.error;
       cursor += 4;
     }
-    if (digits.length < perSide) continue;
+    if (entries.length < perSide) continue;
 
     // Centre guard: five runs of one module, light-dark-light-dark-light.
     if (cursor + 5 > count) continue;
@@ -279,20 +436,24 @@ const readFrom = (
 
     // Right half is always R.
     while (
-      digits.length < perSide * 2 &&
+      entries.length < perSide * 2 &&
       readDigit(row, cursor, RIGHT, tolerance)
     ) {
-      digits.push(found.digit);
+      entries.push(found.entry);
       error += found.error;
       cursor += 4;
     }
-    if (digits.length < perSide * 2) continue;
+    if (entries.length < perSide * 2) continue;
 
     // End guard, which also proves the symbol ended where it should rather than the scan having drifted into neighbouring artwork.
     if (cursor + 3 > count) continue;
     if (guardError(widths, cursor, 3, tolerance) === Infinity) continue;
 
+    if (!settle(row, at, perSide, entries)) continue;
+    const digits = entries.map((entry) => entry % 10);
+
     if (perSide === 6) {
+      const parities = paritiesOf(entries, 6);
       // The thirteenth digit is not drawn: it is which parity pattern the left half used. A pattern that matches none is not an EAN-13.
       const first = PARITY_PATTERNS.findIndex((parity) =>
         sameParity(parity, parities)
@@ -304,8 +465,10 @@ const readFrom = (
     // The check digit is the whole verification. There is no error correction in this family, so a symbol either reads consistently or is discarded — returning a plausible-looking wrong number would be far worse than returning nothing.
     if (!isValid(digits)) continue;
 
-    const quiet = perSide === 6 ? QUIET_LONG : QUIET_SHORT;
-    if (!isApart(row, at, cursor + 3, 11 + perSide * 14, quiet)) continue;
+    const unit = (edges[cursor + 3] - edges[at]) / (11 + perSide * 14);
+    const quiet = unit * (perSide === 6 ? QUIET_LONG : QUIET_SHORT);
+    if (!isApart(row, at, cursor + 3, quiet)) continue;
+    if (!isEven(row, at, perSide, perSide * 2)) continue;
 
     return {
       digits,
@@ -331,7 +494,7 @@ const readFrom = (
  */
 export const readEanUpc = (
   row: ScanRow,
-  { tolerance = 0.7, compressed = true } = {}
+  { tolerance = 1, compressed = true } = {}
 ): LinearMatch | null => {
   let best: LinearMatch | null = null;
   for (let at = 1; at + EAN_UPC_RUNS <= row.count; at += 2) {

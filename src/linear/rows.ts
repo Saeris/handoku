@@ -43,6 +43,8 @@ export interface RowSource {
   readonly rows: number;
   readonly length: number;
   readonly sideways: boolean;
+  /** How many rows of the image each of these is made from. Two closer together than this share pixels, and agreeing is not evidence. */
+  readonly blend: number;
   readonly read: (index: number, into: RowBuffer) => RowBuffer;
 }
 
@@ -123,6 +125,7 @@ export const fixedRows = (image: GrayImage, threshold: number): RowSource => {
     rows: height,
     length: width,
     sideways: false,
+    blend: 1,
     read: (index, into) =>
       scan(image, into, width, index * width, 1, thresholds, 0, 0)
   };
@@ -243,13 +246,15 @@ export const localThresholds = (
 /** Rows thresholded against their own neighbourhood. */
 export const localRows = (
   image: GrayImage,
-  { values, blocksWide }: LocalThresholds
+  { values, blocksWide }: LocalThresholds,
+  blend = 1
 ): RowSource => {
   const { width, height } = image;
   return {
     rows: height,
     length: width,
     sideways: false,
+    blend,
     read: (index, into) =>
       scan(
         image,
@@ -278,6 +283,7 @@ export const localColumns = (
     rows: width,
     length: height,
     sideways: true,
+    blend: 1,
     read: (index, into) =>
       scan(
         image,
@@ -292,6 +298,11 @@ export const localColumns = (
   };
 };
 
+/** How far above and below a pixel is averaged with it. */
+const RADIUS = 3;
+/** Rows that go into each averaged one. */
+export const AVERAGED_ROWS = RADIUS * 2 + 1;
+
 /**
  * `averageColumns`, a row at a time, or `null` if time ran out.
  *
@@ -301,7 +312,6 @@ export const averagedDown = (
   { data, width, height }: GrayImage,
   spent: () => boolean
 ): GrayImage | null => {
-  const radius = 3;
   const output = new Uint8ClampedArray(width * height);
   const sums = new Int32Array(width);
   let count = 0;
@@ -313,11 +323,11 @@ export const averagedDown = (
     for (let x = 0; x < width; x++) sums[x] += sign * data[row + x];
   };
 
-  for (let y = 0; y < radius; y++) shift(y, 1);
+  for (let y = 0; y < RADIUS; y++) shift(y, 1);
   for (let y = 0; y < height; y++) {
     if (y % BLOCK === 0 && spent()) return null;
-    shift(y + radius, 1);
-    shift(y - radius - 1, -1);
+    shift(y + RADIUS, 1);
+    shift(y - RADIUS - 1, -1);
     const row = y * width;
     for (let x = 0; x < width; x++) output[row + x] = sums[x] / count;
   }

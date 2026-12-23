@@ -42,7 +42,7 @@ export const runsInRow = (matrix: BitMatrix, y: number): Run[] => {
 export const decodeRow = (
   matrix: BitMatrix,
   y: number,
-  tolerance = 0.7
+  tolerance?: number
 ): LinearMatch | null => {
   const { width, bits } = matrix;
   const row = rowOfBits(bits, y * width, width);

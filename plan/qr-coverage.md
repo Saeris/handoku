@@ -57,7 +57,7 @@ Clean renders with one condition varied at a time, so that a limit is attributab
 
 ## Real-photograph coverage
 
-The 718-image BoofCV benchmark (`node bench/corpus.mjs`), which is photographs rather than renders: **695 of 718, 96.8%**, with no time budget. On the same images BoofCV publishes 60.69% for itself, 38.95% for ZBar and 31.87% for ZXing, and jsQR reads 24.8%.
+The 718-image BoofCV benchmark (`node bench/corpus.mjs`), which is photographs rather than renders: **695 of 718, 96.8%**, with no time budget. The reader was developed against these images, so the figure is an upper bound. An earlier version of this note set it beside figures published for BoofCV, ZBar, ZXing and jsQR; the BoofCV and ZBar figures were a vendor's re-run that counts results overlapping a labelled outline, per code and averaged per category over 536 images, not payloads read per image over 718, and the ZXing figure is not on either page. They have been removed.
 
 | category       | images | before | now | rate now |
 | -------------- | ------ | ------ | --- | -------- |
@@ -150,7 +150,24 @@ Measured on the whole corpus unless noted, against the version of the day.
 | Average modules over a wider or narrower area            | no gain at 0.15, 0.33 or 0.38 of a module against 0.28 |
 | Threshold modules over 9 to 13 of them instead of 7      | no gain                                                |
 | Local-mean threshold over 33 or 49 pixels instead of 25  | fewer reads                                            |
-| Discard a frame with over 2,000 or 1,000 finder matches  | 14 or 31 lost; the limit is 6,000                      |
+| Discard a frame with over 2,000 or 1,000 finder matches  | 14 or 31 lost; no frame is discarded now, see below    |
+
+### Textured backgrounds
+
+An independent set of phone photographs (`qr-deb-trl`, in `independent-datasets.md` on the `test/independent-datasets` branch) lay its symbols on embossed cloth, and showed two faults that the corpus had not. They had one cause, in the search for finders. A weave of dark and light threads passes the test for a finder's middle, 1:3:1 along a row and down the column, thousands of times in one photograph. The most seen was some 19,000 at half size, against a few hundred on a plain table.
+
+- **Symbols lost.** A view with over 6,000 matches was taken for sensor grain and dropped whole, with the symbol in it. On the worst cloth that happened at full, half and quarter size, which left an eighth, where these modules are under a pixel wide. The finders themselves were never in doubt: they scored 13 to 15 and the best of the cloth about 10.
+- **Time lost.** Under the limit, every match was compared with every other still open near its row, examined along 16 rays twice over, and the best 48 were weighed three at a time, up to 1,000 trios. All of it came before the first look at a symbol that then read at the first attempt.
+
+What changed is the order of work and not what counts as evidence:
+
+1. Matches are filed by column, so a row is compared only with what is above it.
+2. Places crossed by 1.5 rows or more per pixel of module size are examined first. A whole finder has three, and two thirds of the matches have fewer.
+3. Examining stops once the score cannot come to enough.
+4. The best 12 of those are tried as trios first, and the best 48 of everything only if they do not read.
+5. Over 6,000 matches no longer discards a view. It only means the fainter matches are not examined, since none could be picked out of that much texture.
+
+Nothing after the finder search was touched, so the certainty a reading needs is what it was. The corpus reads the same 695, with every category unchanged.
 
 ### How far to trust the score
 
@@ -203,6 +220,20 @@ The first decode in a process takes several times as long as the tenth, 70 to 12
 | unlimited | 77.7%  | 96.8% |
 
 These come from `corpus.mjs --budget`, with 16 workers sharing the machine and each compiling the decoder as it starts, so a single warm decoder does somewhat better: 120ms read 583 to 587 images (81%) with four. Re-measure them on the machine at hand and never compare a new figure with one recorded here.
+
+The finder search was reordered after that table was made; see [Textured backgrounds](#textured-backgrounds). Read by both builds in turn, in one warm process with a limit of two seconds, the corpus images were done within:
+
+| time   | before the reordering | after |
+| ------ | --------------------- | ----- |
+| 40ms   | 324                   | 524   |
+| 80ms   | 537                   | 565   |
+| 120ms  | 576                   | 583   |
+| 250ms  | 634                   | 642   |
+| 500ms  | 677                   | 677   |
+| 1000ms | 685                   | 685   |
+| 2000ms | 690                   | 690   |
+
+`corpus.mjs --budget 120` with its 16 workers, on a machine that other work kept over 85% busy, read 415 and 427 before and 512 and 525 after. At 500ms the same run gave anything from 579 to 659 for either build, so it cannot tell them apart there.
 
 For a worker, 1000ms is a better setting than none. It costs under 2 points and turns the 10-second worst case into one, which is time the worker would otherwise spend on a frame the camera has long since replaced.
 

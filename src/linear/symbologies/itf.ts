@@ -7,13 +7,20 @@
  *
  * - **Length.** Only fourteen digits, which is what a shipping case carries. ZXing accepts 6, 8, 10, 12, 14 and anything longer; ZBar anything from 6. Both of those let a partial read through.
  * - **Check digit.** At fourteen digits there is one, by the GS1 rule, so it is required. ZXing does not look.
- * - **Quiet zones.** On both sides, and a symbol cropped by the frame gets no benefit of the doubt, because a crop is exactly how a long symbol becomes a short one.
+ * - **Quiet zones.** On both sides, and wider than most of the others ask for.
  * - **Agreement.** Twice as many rows as an EAN-13.
  */
 
+import { isApart } from "../quiet-zone.js";
 import type { ScanRow, Symbology, SymbologyMatch } from "../symbology.js";
 import { isValid } from "../patterns.js";
-import { measure, type Limits } from "./narrow-wide.js";
+import {
+  forget,
+  isTwoSizes,
+  measure,
+  note,
+  type Limits
+} from "./narrow-wide.js";
 
 /** Five elements to a digit, two of them wide, weighted 1, 2, 4, 7 and nothing. Zero comes out as eleven. */
 const WEIGHTS = [1, 2, 4, 7, 0];
@@ -73,6 +80,7 @@ export const itf = ({
       digits[side] += WEIGHTS[i >> 1];
     }
     if (wide[0] !== 2 || wide[1] !== 2) return -1;
+    note(row, at, PAIR, limits);
     return (digits[0] % 11) * 10 + (digits[1] % 11);
   };
 
@@ -83,6 +91,7 @@ export const itf = ({
     const narrow = (edges[at + 4] - edges[at]) / 4;
     if (widths[at - 1] < narrow * 6) return null;
 
+    forget();
     let cursor = at + 4;
     let pair = readPair(row, cursor);
     if (pair === -1) return null;
@@ -113,12 +122,12 @@ export const itf = ({
       widths[cursor] <= limits.bar ||
       widths[cursor + 1] > limits.space ||
       widths[cursor + 2] > limits.bar ||
-      widths[cursor + 3] < narrow * 6
+      !isApart(row, at, cursor + 3, narrow * 6)
     ) {
       return null;
     }
 
-    if (!allowed.has(value.length)) return null;
+    if (!allowed.has(value.length) || !isTwoSizes()) return null;
     const valid = isValid(Array.from(value, Number));
     if (!valid && (checkDigit ?? value.length === 14)) return null;
 
@@ -129,7 +138,7 @@ export const itf = ({
       start: edges[at],
       end: edges[cursor + 3],
       error: 1 / value.length,
-      caution: 2,
+      caution: 4,
       wanted: true
     };
   };

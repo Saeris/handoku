@@ -24,7 +24,7 @@
 // once inside one worker would just contend for the same core.
 import { readFile, readdir } from "node:fs/promises";
 import { availableParallelism } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   Worker,
@@ -40,15 +40,22 @@ const ROOT = fileURLToPath(
   new URL("../.corpus/BarcodeDatasets", import.meta.url)
 );
 
+/** Truth files that disagree with their own photograph, each checked by eye. Listed rather than skipped, so that any other result still counts as wrong. */
+const CORRECTIONS = {
+  // The digits printed under the bars are 7 321925 005431. The file's 5322825005431 passes the check digit as well.
+  "Dataset2/Foto(839).jpg": `7321925005431`
+};
+
 /** Decode one file, and say whether it matched what the corpus expects. */
-const decodeFile = async (decoder, path, maxWidth) => {
-  let expected;
+const decodeFile = async (decoder, { set, path }, maxWidth) => {
+  let expected = CORRECTIONS[`${set}/${basename(path)}`];
   try {
-    expected = (await readFile(`${path}.txt`, `utf8`)).trim();
+    expected ??= (await readFile(`${path}.txt`, `utf8`)).trim();
   } catch {
-    // No ground truth: the image cannot be scored either way.
-    return null;
+    expected = ``;
   }
+  // No ground truth, or a file with nothing in it: the image cannot be scored either way.
+  if (expected === ``) return null;
 
   try {
     const { data, info } = await sharp(path)
@@ -166,6 +173,7 @@ if (isMainThread) {
   let total = 0;
   let correct = 0;
   let read = 0;
+  const excluded = results.flat().filter(([, result]) => result === null);
 
   for (const [set, tally] of tallies) {
     total += tally.total;
@@ -195,6 +203,10 @@ if (isMainThread) {
     ).toFixed(1)}s`
   );
 
+  console.log(
+    `${excluded.length} photographs excluded for having no truth recorded. Truth corrected for ${Object.keys(CORRECTIONS).join(`, `)} (see the source).`
+  );
+
   // A misread is the failure that matters: it is indistinguishable from a
   // reading to the caller, so it is called out rather than folded into a rate.
   if (read - correct > 0) {
@@ -208,7 +220,7 @@ if (isMainThread) {
 
   const results = [];
   for (const entry of files) {
-    results.push([entry.set, await decodeFile(decoder, entry.path, maxWidth)]);
+    results.push([entry.set, await decodeFile(decoder, entry, maxWidth)]);
   }
 
   parentPort.postMessage(results);

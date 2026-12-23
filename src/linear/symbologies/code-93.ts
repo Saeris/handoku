@@ -4,13 +4,15 @@
  * Designed to replace Code 39 in less space, and used by Canada Post and on electronic components. It has two mandatory check characters, modulo 47 with different weights, so a reading that survives both is about as well supported as a linear barcode gets.
  */
 
+import { isApart } from "../quiet-zone.js";
 import type { ScanRow, Symbology, SymbologyMatch } from "../symbology.js";
 import { expandAscii } from "./full-ascii.js";
 import {
   characterWidth,
   found,
   moduleTable,
-  readCharacter
+  readCharacter,
+  settle
 } from "./modules.js";
 
 /** The last four are the shifts, which are characters of their own here and have no printed form. */
@@ -50,7 +52,8 @@ export const code93 = (): Symbology => {
 
     const width = characterWidth(row, at);
     const quiet = (width * QUIET) / 9;
-    if (at > 1 && widths[at - 1] < quiet) return null;
+    // Checked again at the other end with the rest. Here it turns away most positions before they cost anything.
+    if (widths[at - 1] < quiet) return null;
     // Start and stop are the same pattern: four single modules, then a space of four.
     if (widths[at + 4] * 2 < width - widths[at + 4]) return null;
     if (!readCharacter(row, at, table) || found.character !== STOP) return null;
@@ -75,7 +78,14 @@ export const code93 = (): Symbology => {
     // One more bar, and then nothing.
     if (codes.length < 3 || cursor + 1 >= count) return null;
     if (widths[cursor] > previous / 4 + 1) return null;
-    if (cursor + 2 < count && widths[cursor + 1] < quiet) return null;
+    if (!isApart(row, at, cursor + 1, quiet)) return null;
+
+    // Up to fourteen characters the two weights of each differ by one, and then two wrong ones cannot satisfy both checks: it takes three.
+    const symbol = [STOP, ...codes, STOP];
+    if (!settle(row, at, symbol, table, STOP, codes.length > 16 ? 2 : 3)) {
+      return null;
+    }
+    codes.splice(0, codes.length, ...symbol.slice(1, -1));
 
     const last = codes.length - 1;
     if (!checks(codes, last - 1, 20) || !checks(codes, last, 15)) return null;
@@ -94,7 +104,7 @@ export const code93 = (): Symbology => {
       start: edges[at],
       end: edges[cursor + 1],
       error: error / (codes.length + 2),
-      caution: 1,
+      caution: 2,
       wanted: true
     };
   };

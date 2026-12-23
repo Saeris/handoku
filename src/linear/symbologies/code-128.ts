@@ -1,19 +1,21 @@
 /**
  * Code 128 and GS1-128.
  *
- * What is on parcels, cartons and most labels that have to hold letters. Every character is self-checking to a degree, the whole carries a mandatory modulo 103 check character, and it starts and stops with patterns that are not data. That is a good deal more evidence than an EAN carries, and it is why this asks for no more agreement than the default.
+ * What is on parcels, cartons and most labels that have to hold letters. Every character is self-checking to a degree, the whole carries a mandatory modulo 103 check character, and it starts and stops with patterns that are not data. That is a good deal more evidence than an EAN carries. It asks for twice the agreement all the same, because its characters are not held to any limit on how badly they fit.
  *
  * What it lacks is a fixed length, so nothing can be concluded from how many characters were read. The quiet zones and the stop pattern stand in for that: a reading has to start at the edge of something and end at the edge of something.
  *
  * **GS1-128 is not a separate symbology.** It is a Code 128 whose first character is FNC1. The value is reported the way ISO/IEC 15417 transmits it and ZXing-C++ returns it, which is what the BarcodeDetector polyfills built on ZXing hand back as `rawValue`: the leading FNC1 is not in the value, and any later one is an ASCII group separator (`\u001D`), which is what ends a variable-length element such as a batch number. The fact that it was GS1 is reported as the symbology identifier `]C1`, because the value alone cannot say it.
  */
 
+import { isApart } from "../quiet-zone.js";
 import type { ScanRow, Symbology, SymbologyMatch } from "../symbology.js";
 import {
   characterWidth,
   found,
   moduleTable,
-  readCharacter
+  readCharacter,
+  settle
 } from "./modules.js";
 
 /** Bar and space widths of characters 0 to 105, from ISO/IEC 15417. The stop pattern is matched apart, being longer. */
@@ -126,8 +128,8 @@ export const code128 = (): Symbology => {
     if (bar < space || bar < next) return null;
     const width = characterWidth(row, at);
     const quiet = (width * QUIET) / 11;
-    // A symbol cropped by the frame has no quiet zone to measure, and the check character still stands.
-    if (at > 1 && widths[at - 1] < quiet) return null;
+    // Checked again at the other end with the rest. Here it turns away most positions before they cost anything.
+    if (widths[at - 1] < quiet) return null;
     if (!readCharacter(row, at, table)) return null;
     if (found.character < START_A || found.character > START_C) return null;
 
@@ -155,7 +157,12 @@ export const code128 = (): Symbology => {
     // The bar that ends the stop pattern, and then nothing.
     if (codes.length < 3 || cursor + 1 >= count) return null;
     if (widths[cursor] > previous / 4 + 1) return null;
-    if (cursor + 2 < count && widths[cursor + 1] < quiet) return null;
+    if (!isApart(row, at, cursor + 1, quiet)) return null;
+
+    // Every weight is smaller than 103, which is prime, so one wrong character never passes.
+    const symbol = [...codes, STOP];
+    if (!settle(row, at, symbol, table, START_A, 2)) return null;
+    codes.splice(0, codes.length, ...symbol.slice(0, -1));
 
     let sum = codes[0];
     for (let i = 1; i < codes.length - 1; i++) sum += codes[i] * i;
@@ -170,7 +177,7 @@ export const code128 = (): Symbology => {
         start: edges[at],
         end: edges[cursor + 1],
         error: error / (codes.length + 1),
-        caution: 1,
+        caution: 2,
         wanted: true
       }
     );

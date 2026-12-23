@@ -9,6 +9,7 @@
 import { assertBudget, assertGrayImage } from "../guard.js";
 import type { DecodedSymbol, GrayImage, Point } from "../types.js";
 import {
+  AVERAGED_ROWS,
   averagedDown,
   createRowBuffer,
   fixedRows,
@@ -46,7 +47,7 @@ export interface SweepOptions {
   /**
    * How many rows must agree before a reading is returned.
    *
-   * Four by default, which is a deliberate trade of recognition for silence about what it is unsure of. Symbologies that carry little evidence ask for a multiple of it: see each one's own notes.
+   * Two by default. What refuses a wrong reading is mostly the row itself, because neighbouring rows of a compressed picture can be alike to the pixel and then agree on anything; the second row is there for the fault that only one has. It was four before the product codes could tell when they were unsure. The other symbologies ask for four or eight: see `caution`.
    *
    * Lower it only where a wrong answer is cheap.
    */
@@ -149,7 +150,7 @@ export const composeLinearDecoder = ({
   symbologies,
   timeBudgetMs = 120,
   rows = 256,
-  agreement = 4
+  agreement = 2
 }: ComposeOptions): {
   decode(image: GrayImage): DecodedSymbol | null;
 } => {
@@ -212,7 +213,9 @@ export const composeLinearDecoder = ({
     // These carry no error correction, so a misread is indistinguishable from a read. Measured against the QR corpus, which contains no linear barcodes at all, single-row acceptance produced a confident EAN-8 on 3 of 51 photographs: dense QR modules are alternating runs, and occasionally eight of them satisfy both the pattern match and the check.
     //
     // A real barcode is many pixels tall and reads identically on every row through it. A coincidence rarely survives being asked again, so agreement costs a few more rows of work and removes most of the failure mode.
-    const seen = new Map<string, number>();
+    //
+    // Asked again of other pixels, that is. Averaged rows closer together than what was averaged are one observation seen twice, so only rows that share nothing count.
+    const seen = new Map<string, number[]>();
 
     const middle = Math.floor(source.rows / 2);
     // From the middle outwards: a label photographed deliberately sits near the centre of frame, so the rows most likely to decode are tried first.
@@ -235,9 +238,15 @@ export const composeLinearDecoder = ({
           if (match === null) continue;
 
           const key = `${match.format} ${match.value}`;
-          const count = (seen.get(key) ?? 0) + 1;
-          seen.set(key, count);
-          if (count < agreement * match.caution) continue;
+          const rowsAgreeing = seen.get(key) ?? [];
+          seen.set(key, rowsAgreeing);
+          if (
+            rowsAgreeing.some((other) => Math.abs(other - index) < source.blend)
+          ) {
+            continue;
+          }
+          rowsAgreeing.push(index);
+          if (rowsAgreeing.length < agreement * match.caution) continue;
           const extent = trace(
             source,
             symbology,
@@ -288,7 +297,9 @@ export const composeLinearDecoder = ({
         (): RowSource | null => {
           const averaged = averagedDown(image, spent);
           const surface = averaged && localThresholds(averaged, spent);
-          return averaged && surface && localRows(averaged, surface);
+          return (
+            averaged && surface && localRows(averaged, surface, AVERAGED_ROWS)
+          );
         }
       ];
 

@@ -111,12 +111,20 @@ const ALSO_PRESENT = new Map([
   [`qrcodes/detection/nominal/image066.jpg`, `025000000591`],
   // Two books: the label names the one below.
   [`zxing/ean13-2/23.png`, `9784872348880`],
+  // Named for being partial symbols, but these two are whole: an Interleaved 2 of 5 on a label that also prints 0829 and 22-08-76.
+  [`zxing/partial/60.png`, `0829220876`],
+  [`zxing/partial/61.png`, `0829220876`],
   // The sticker has a second barcode on it, four digits of Interleaved 2 of 5.
   [`zxing/code128-2/37.png`, `9004`],
   [`zxing/code128-2/38.png`, `9004`],
   [`zxing/code128-2/39.png`, `9004`],
   [`zxing/code128-2/40.png`, `9004`],
   [`zxing-cpp/code128-2/37!f.webp`, `9004`]
+]);
+
+/** Truth files that disagree with their own photograph. The reason is in `barcodes.mjs`. */
+const CORRECTIONS = new Map([
+  [`BarcodeDatasets/Dataset2/Foto(839).jpg`, `7321925005431`]
 ]);
 
 /** Several symbols in one image, so there is no one right answer to score. */
@@ -203,7 +211,9 @@ const collect = async () => {
           set: `artelab/${folder}`,
           path,
           format: `ean_13`,
-          expected: (await readFile(`${path}.txt`, `utf8`)).trim() || null
+          expected:
+            CORRECTIONS.get(`BarcodeDatasets/${folder}/${file}`) ??
+            ((await readFile(`${path}.txt`, `utf8`)).trim() || null)
         });
       }
     }
