@@ -113,12 +113,12 @@ describe(`never returning the wrong text`, () => {
     const size = matrix.length;
     // Codewords run up the right edge two modules wide, so four rows are one.
     const wrong = (codewords: number): Float32Array => {
-      // The wrong modules are the ones that look surest, so that guessing where the damage is does not help.
+      // One module of each is wrong, which is too little for the image to object to, and the whole codeword looks surest, so that guessing where the damage is does not help. Only the reserve is left to refuse the third.
       const soft = softOf(matrix).map((value) => value * 0.9);
       for (let i = 0; i < codewords; i++) {
         for (let bit = 0; bit < 8; bit++) {
           const row = size - 1 - 4 * i - Math.trunc(bit / 2);
-          soft[row * size + size - 1 - (bit % 2)] /= -0.9;
+          soft[row * size + size - 1 - (bit % 2)] /= bit === 0 ? -0.9 : 0.9;
         }
       }
       return soft;

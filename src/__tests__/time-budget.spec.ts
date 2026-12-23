@@ -73,7 +73,7 @@ describe(`steps that take long enough to overrun`, () => {
     ],
     [
       `growing a mesh, at every node that is not part of a finder`,
-      nodes - 3 * 9,
+      nodes - 3 * 4,
       (expired: () => boolean) =>
         growMesh(UNREADABLE, TRIO, SIZE, {}, expired) === null
     ],
@@ -110,6 +110,9 @@ describe(`steps that take long enough to overrun`, () => {
   it(`stops relaxing a mesh between passes, not only while it grows`, () => {
     const patient = runsOutAt(Infinity);
     growMesh(UNREADABLE, TRIO, SIZE, {}, patient.expired);
+    // One look for each node that is not one of the four a finder covers, then one for each of three passes.
+    expect(patient.looks()).toBe(nodes - 3 * 4 + 3);
+
     const last = runsOutAt(patient.looks() - 2);
     expect(growMesh(UNREADABLE, TRIO, SIZE, {}, last.expired)).toBeNull();
     expect(last.looks()).toBe(patient.looks() - 2);
@@ -133,13 +136,13 @@ describe(`a frame with no time left`, () => {
   });
 
   it(`is given up before any scale of it is made, since shrinking a large frame is already a step`, () => {
+    // Large enough to be searched at every scale.
+    const large = render(MATRIX, 24);
     let looks = 0;
     // The first look sets the deadline and the next finds it past.
     vi.spyOn(performance, `now`).mockImplementation(() => 1e6 * looks++);
 
-    expect(
-      createQrDecoder({ timeBudgetMs: 120 }).decode(UNREADABLE)
-    ).toBeNull();
+    expect(createQrDecoder({ timeBudgetMs: 120 }).decode(large)).toBeNull();
 
     expect(looks).toBe(2);
   });
