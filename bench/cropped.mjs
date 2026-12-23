@@ -1,5 +1,5 @@
 /**
- * How often a symbol that does not fit the frame is read as something else.
+ * How often a symbol that is cut, covered, small or of another kind is read as something it is not.
  *
  * The photographs cannot answer this: hardly any of them is cut, and the failures are one in hundreds or thousands. So this makes symbols of every format, cuts them as the edge of a frame does, and hands the pieces to every reader. Every row of a cut symbol is cut in the same place, so rows agreeing is no defence and one row says it all: this calls the symbologies on a row of widths directly, which is what makes a million symbols practical.
  *
@@ -10,7 +10,7 @@
  *   node bench/cropped.mjs --count 1000000    more of them
  *   node bench/cropped.mjs --dist <path>      another build, to compare
  *
- * Symbols are drawn at one and a half to six pixels per module, with bars up to a quarter of a module too wide or too narrow, from a fixed seed.
+ * Symbols are drawn at one to six pixels per module, with bars up to a quarter of a module too wide or too narrow, from a fixed seed.
  */
 
 import { availableParallelism } from "node:os";
@@ -52,6 +52,11 @@ const CUTS = {
     const cut = 0.8 * next();
     return next() < 0.5 ? [cut, null] : [null, 1 - cut];
   },
+  // Something light lies over the ends, so a piece has clear space of its own. Nothing in the row can tell it from a whole symbol.
+  "both ends covered": (next) => [
+    ...CUTS["both ends out of the frame"](next),
+    true
+  ],
   whole: () => [null, null]
 };
 
@@ -113,8 +118,8 @@ const build = (list) => ({
 });
 
 /** The row a frame sees, as a `ScanRow`, and the same row backwards. */
-const rowsOf = (widths, [from, to], next) => {
-  const scale = 1.5 + next() * 4.5;
+const rowsOf = (widths, [from, to, covered = false], next) => {
+  const scale = 1 + next() * 5;
   const spread = (next() - 0.5) * 0.5 * scale;
   const total = widths.reduce((sum, width) => sum + width, 0);
   const left = from === null ? 0 : Math.round((QUIET + from * total) * scale);
@@ -141,10 +146,18 @@ const rowsOf = (widths, [from, to], next) => {
   edges.push(right - left);
   if (dark) edges.push(right - left);
 
-  return [
-    build(edges),
-    build(edges.toReversed().map((edge) => right - left - edge))
-  ];
+  let length = right - left;
+  if (covered) {
+    const clear = Math.round(QUIET * scale);
+    length += 2 * clear;
+    for (let i = 1; i < edges.length; i++) edges[i] += clear;
+    // A row that ends dark has light after it now, and one that ends light has more of it.
+    if (edges.at(-1) === edges.at(-2)) edges.pop();
+    if (edges.length % 2 === 0) edges[edges.length - 1] = length;
+    else edges.push(length);
+  }
+
+  return [build(edges), build(edges.toReversed().map((edge) => length - edge))];
 };
 
 // A product code is the same number however many zeros it is written with.
