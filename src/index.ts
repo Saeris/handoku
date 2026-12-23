@@ -11,7 +11,8 @@
  * own entry point, `@saeris/handoku/linear`, for the same reason.
  */
 
-export { createQrDecoder } from "./qr/decoder.js";
+export { createQrDecoder } from "./qr-decoder.js";
+export { toGray } from "./to-gray.js";
 export {
   createProgressiveScanner,
   createWorkerScanner
@@ -19,11 +20,11 @@ export {
 export type {
   ProgressiveOptions,
   ProgressiveScanner,
-  WorkerScanner
+  WorkerScanner,
+  WorkerScannerOptions
 } from "./qr/progressive.js";
 export { serveDecoder } from "./worker.js";
 export type { DecodeRequest, DecodeResponse } from "./worker.js";
-export { withClearance } from "./qr/locate.js";
 export type { QrDecoderOptions } from "./qr/decoder.js";
 
 export {
@@ -31,20 +32,17 @@ export {
   binarizeGlobal,
   blur,
   close,
-  downscale,
-  toGray
+  downscale
 } from "./binarize.js";
 
 export { decodeMatrix } from "./qr/decode-matrix.js";
 export type { MatrixDecodeResult } from "./qr/decode-matrix.js";
 
-export { createGpuScorer, hasWebGpu } from "./gpu.js";
-export type { GpuScorer } from "./gpu.js";
-
 export { canTransitionScan, isScanSettled, scanTransition } from "./machine.js";
 export type { ScanEvent, ScanFailure, ScanState } from "./machine.js";
 
 export type {
+  BarcodeFormat,
   BitMatrix,
   DecodedSymbol,
   GrayImage,

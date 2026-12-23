@@ -8,7 +8,7 @@ A field test for the reader against a real camera. See what it reads, in real li
 | `/scanner`       | reads one code and shows its type, its payload, and a link if it is one                 |
 | `/scanner-debug` | the same, stage by stage on screen, and keeps scanning so a shelf can be worked through |
 
-Both scanners read QR and the EAN/UPC family. [`src/workers/decoder.ts`](src/workers/decoder.ts) wires a QR decoder and a linear decoder into one worker by hand, and asks the QR one first: QR carries error correction, a linear barcode has only a check digit.
+Both scanners read QR and the EAN/UPC family. Both release the camera when the page is left, and `/scanner` also releases it while hidden and reopens it on return. [`src/workers/decoder.ts`](src/workers/decoder.ts) hands `serveDecoder` a decoder made of a QR one and a linear one, and asks the QR one first: QR carries error correction, a linear barcode has only a check digit.
 
 ## Just on this machine
 

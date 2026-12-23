@@ -57,11 +57,14 @@ import Base from "../layouts/Base.astro";
         <button id="copy" type="button">
           Copy
         </button>
-        <button id="again" type="button">
-          Scan again
-        </button>
       </p>
     </section>
+
+    <p class="actions">
+      <button id="again" type="button" hidden>
+        Scan again
+      </button>
+    </p>
 
     <details id="diagnostics">
       <summary>Diagnostics</summary>
@@ -137,6 +140,7 @@ import Base from "../layouts/Base.astro";
 
   .actions {
     display: flex;
+    justify-content: center;
     gap: 0.5rem;
   }
 
@@ -149,12 +153,13 @@ import Base from "../layouts/Base.astro";
 <script>
   import { createWorkerScanner } from "@saeris/handoku";
   import { describeGtin } from "@saeris/handoku/linear";
-  import { openCamera } from "../lib/camera";
+  import { describeCameraError, openCamera } from "../lib/camera";
 
   const el = <T extends HTMLElement>(id: string): T =>
     document.getElementById(id) as T;
 
   const video = el<HTMLVideoElement>(`video`);
+  const again = el<HTMLButtonElement>(`again`);
   const status = el(`status`);
   const result = el(`result`);
   const raw = el<HTMLOutputElement>(`raw`);
@@ -240,24 +245,52 @@ import Base from "../layouts/Base.astro";
     }
 
     result.hidden = false;
-    status.textContent = `Decoded.`;
   };
 
   el(`copy`).addEventListener(`click`, () => {
     void navigator.clipboard?.writeText(raw.textContent ?? ``);
   });
 
+  /** Tears down whatever is running. */
+  let stop = (): void => {};
+  /** Bumped by every start and stop, so a camera that opens late knows nobody wants it any more. */
+  let session = 0;
+  /** Set when hiding the page interrupted a scan, so returning to it resumes. */
+  let interrupted = false;
+  let running = false;
+
+  const end = (): void => {
+    session++;
+    running = false;
+    stop();
+    stop = () => {};
+    statWorker.textContent = `stopped`;
+  };
+
+  const finish = (message: string): void => {
+    end();
+    status.textContent = message;
+    again.hidden = false;
+  };
+
   const start = async (): Promise<void> => {
+    end();
+    const mine = session;
+    running = true;
     result.hidden = true;
+    again.hidden = true;
     status.textContent = `Starting the camera…`;
 
     let camera;
     try {
       camera = await openCamera(video);
     } catch (error) {
-      // Permission denied, no camera, or an insecure origin — all arrive here
-      // and all are the user's problem to fix, so say which.
-      status.textContent = `Camera unavailable: ${String(error)}`;
+      if (mine === session) finish(describeCameraError(error));
+      return;
+    }
+    // Hidden, or restarted, while the permission prompt was up.
+    if (mine !== session) {
+      camera.stop();
       return;
     }
 
@@ -274,56 +307,71 @@ import Base from "../layouts/Base.astro";
     statWorker.textContent = `running`;
 
     const scanner = createWorkerScanner(worker);
-
-    let frames = 0;
-    let stopped = false;
-
-    const stop = (): void => {
-      stopped = true;
+    stop = () => {
       scanner.close();
       camera.stop();
-      statWorker.textContent = `stopped`;
     };
-
-    el(`again`).addEventListener(`click`, () => {
-      stop();
-      void start();
+    camera.onLost(() => {
+      if (mine === session) finish(`The camera was disconnected.`);
     });
 
-    const pump = async (): Promise<void> => {
-      while (!stopped) {
-        const frame = camera.grab();
-        if (frame === null) {
-          await new Promise((resolve) => requestAnimationFrame(resolve));
-          continue;
-        }
+    status.textContent = `Point at a QR code or a product barcode.`;
 
+    let frames = 0;
+    while (mine === session) {
+      const frame = camera.grab();
+      if (frame !== null) {
         frames++;
         statFrames.textContent = String(frames);
 
         const started = performance.now();
-        const symbol = await scanner.scan(frame);
-        const elapsed = performance.now() - started;
-
-        // A dropped frame — one offered while a decode was in flight —
-        // returns instantly, so only real attempts are timed.
-        if (elapsed > 1) statDecode.textContent = `${elapsed.toFixed(0)}ms`;
-
-        if (symbol !== null) {
-          show(symbol.value, symbol.format);
-          stop();
+        let symbol;
+        try {
+          symbol = await scanner.scan(frame);
+        } catch (error) {
+          if (mine === session) finish(`The decoder failed: ${String(error)}`);
           return;
         }
+        statDecode.textContent = `${(performance.now() - started).toFixed(0)}ms`;
 
-        // Yield to the compositor. Without this the loop starves the preview
-        // even though the decoding itself is elsewhere.
-        await new Promise((resolve) => requestAnimationFrame(resolve));
+        if (mine !== session) return;
+        if (symbol !== null) {
+          show(symbol.value, symbol.format);
+          finish(`Decoded.`);
+          return;
+        }
       }
-    };
 
-    status.textContent = `Point at a QR code.`;
-    void pump();
+      // Yield to the compositor. Without this the loop starves the preview
+      // even though the decoding itself is elsewhere.
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    }
   };
 
-  void start();
+  // Wired once, here: a listener added inside `start` would pile up, and each press of the button would open one more camera than the last.
+  again.addEventListener(`click`, () => {
+    void start();
+  });
+
+  // A hidden page must not keep the camera on. `pagehide` covers navigating away, including into the back-forward cache.
+  const suspend = (): void => {
+    if (!running) return;
+    interrupted = true;
+    end();
+  };
+  const resume = (): void => {
+    if (!interrupted) return;
+    interrupted = false;
+    void start();
+  };
+
+  document.addEventListener(`visibilitychange`, () => {
+    if (document.hidden) suspend();
+    else resume();
+  });
+  addEventListener(`pagehide`, suspend);
+  addEventListener(`pageshow`, resume);
+
+  if (document.hidden) interrupted = true;
+  else void start();
 </script>

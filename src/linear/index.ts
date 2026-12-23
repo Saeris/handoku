@@ -6,7 +6,27 @@
  * The same reasoning goes one level down. `createLinearDecoder` takes format names and brings every symbology with it; `composeLinearDecoder` takes the symbologies themselves, so a bundler can leave out the ones that are never imported.
  */
 
-export { createLinearDecoder } from "./decoder.js";
+import { assertBudget, assertGrayImage } from "../guard.js";
+import type { DecodedSymbol, GrayImage, SymbolDecoder } from "../types.js";
+import {
+  createLinearDecoder as createPipeline,
+  type LinearDecoderOptions
+} from "./decoder.js";
+
+/** Create a decoder for the EAN/UPC family. Stateless: one instance can decode any number of frames. */
+export const createLinearDecoder = (
+  options: LinearDecoderOptions = {}
+): SymbolDecoder => {
+  assertBudget(options.timeBudgetMs);
+  const pipeline = createPipeline(options);
+
+  return {
+    decode: (image: GrayImage): DecodedSymbol | null => {
+      assertGrayImage(image);
+      return pipeline.decode(image);
+    }
+  };
+};
 export type { LinearDecoderOptions } from "./decoder.js";
 export { composeLinearDecoder } from "./compose.js";
 export type { ComposeOptions, SweepOptions } from "./compose.js";

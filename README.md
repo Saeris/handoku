@@ -16,13 +16,15 @@ A QR code and product barcode reader with no dependencies: pixels in, string out
 | ------------------------ | -------------------------------------------------------- |
 | `@saeris/handoku`        | QR decoding, camera scanners and the image preprocessing |
 | `@saeris/handoku/linear` | barcodes: EAN/UPC, Code 128, ITF, Code 39 and more       |
-| `@saeris/handoku/worker` | `serveDecoder`, to run QR decoding off the main thread   |
+| `@saeris/handoku/worker` | `serveDecoder`, to run decoding off the main thread      |
 
 ## 📦 Install
 
 ```sh
 yarn add @saeris/handoku
 ```
+
+ESM only, Node 22 or later, and no dependencies.
 
 ## 📷 The QR decoder
 
@@ -69,6 +71,8 @@ serveDecoder(self, { timeBudgetMs: 0 });
 
 ```ts
 // camera.ts
+import { toGray } from "@saeris/handoku";
+
 export const openCamera = async (video: HTMLVideoElement) => {
   const stream = await navigator.mediaDevices.getUserMedia({
     // A preference, not a guarantee — a laptop with one camera ignores it.
@@ -102,12 +106,7 @@ export const openCamera = async (video: HTMLVideoElement) => {
 
       // Converted here rather than in the worker: it quarters the bytes
       // transferred per frame.
-      const grey = new Uint8ClampedArray(width * height);
-      for (let i = 0, p = 0; i < grey.length; i++, p += 4) {
-        grey[i] = (data[p] * 77 + data[p + 1] * 150 + data[p + 2] * 29) >> 8;
-      }
-
-      return { data: grey, width, height };
+      return toGray(data, width, height);
     },
 
     stop: () => {
@@ -132,35 +131,74 @@ const scanner = createWorkerScanner(
 
 let scanning = true;
 
-while (scanning) {
-  const frame = camera.grab();
+// `scan` rejects if the worker fails, so release the camera either way.
+try {
+  while (scanning) {
+    const frame = camera.grab();
 
-  if (frame !== null) {
-    // Awaited one at a time on purpose. A camera produces frames faster than
-    // they decode, and `scan` drops anything offered while a decode is in
-    // flight rather than queueing it — the next frame is always a better
-    // input than a backlogged one.
-    const symbol = await scanner.scan(frame);
+    if (frame !== null) {
+      // Awaited one at a time on purpose. A camera produces frames faster than
+      // they decode, and `scan` drops anything offered while a decode is in
+      // flight rather than queueing it — the next frame is always a better
+      // input than a backlogged one.
+      const symbol = await scanner.scan(frame);
 
-    if (symbol !== null) {
-      console.log(symbol.value);
-      scanning = false;
-      break;
+      if (symbol !== null) {
+        console.log(symbol.value);
+        scanning = false;
+        break;
+      }
     }
+
+    // Yield to the compositor. The decode happens on another thread, but this
+    // loop still runs on the main one.
+    await new Promise((resolve) => requestAnimationFrame(resolve));
   }
-
-  // Yield to the compositor. The decode happens on another thread, but this
-  // loop still runs on the main one.
-  await new Promise((resolve) => requestAnimationFrame(resolve));
+} finally {
+  scanner.close();
+  camera.stop();
 }
-
-scanner.close();
-camera.stop();
 ```
 
 A scanned payload is untrusted input. If you turn one into a link, restrict it to `http:` and `https:` and show the raw text beside it — `new URL()` happily accepts `javascript:`.
 
-For a camera that should keep trying across frames rather than exhausting the ladder on one, `createProgressiveScanner` spends a small budget per frame and raises it while a symbol is in view.
+#### What the worker scanner does when things go wrong
+
+`scan` always settles.
+
+| What happens                                                                | `scan`                                        | Scanner afterwards       |
+| --------------------------------------------------------------------------- | --------------------------------------------- | ------------------------ |
+| Nothing readable, a frame already in flight, or `reset()` since             | resolves `null`                               | usable                   |
+| `close()`                                                                   | resolves `null`, then and on every later call | finished                 |
+| Malformed image, a decode that threw, a reply that makes no sense           | rejects                                       | usable                   |
+| The worker emits `error` or `exit`, or is silent for `timeoutMs` (a minute) | rejects, then and on every later call         | finished: make a new one |
+
+To read barcodes as well, hand `serveDecoder` your own decoder instead of options:
+
+```ts
+// decoder.worker.ts
+import { createQrDecoder } from "@saeris/handoku";
+import { createLinearDecoder } from "@saeris/handoku/linear";
+import { serveDecoder } from "@saeris/handoku/worker";
+
+const qr = createQrDecoder({ timeBudgetMs: 0 });
+const linear = createLinearDecoder({ timeBudgetMs: 0 });
+
+serveDecoder(self, {
+  decode: (image) => qr.decode(image) ?? linear.decode(image)
+});
+```
+
+### Scanning without a worker
+
+`createProgressiveScanner` decodes on the calling thread. It starts each frame on a 40ms budget, raises it frame by frame (to 400ms) while a finder pattern is in view and the symbol will not read, and drops back when the symbol reads or leaves the frame. A frame with nothing in it never earns the next one more time.
+
+### Limits
+
+- It does not open the camera, ask for permission, or draw anything. It takes pixels; [the demo](examples/astro) shows the rest.
+- A mistake in the calling code throws: dimensions that are not positive integers, or data that is not exactly one byte per pixel (four for `toGray`). A well-formed image with no symbol returns `null`.
+- **A QR time budget is not a deadline.** It is checked between stages, so a frame can run well past it. The barcode reader in `@saeris/handoku/linear` does hold to its budget.
+- **Cost grows with the image, so downscale untrusted or very large ones first.** Measured on a desktop with the default 120ms budget: a 720p frame takes under 0.3s, a 12 megapixel image about 2s and a 48 megapixel one about 9s, using up to 400MB. With no budget, a 12 megapixel frame of noise took 24s and 520MB. There is no built-in size limit; if the pixels come from someone else, set one.
 
 Coverage per condition, and the negative results behind it, live in [plan/qr-coverage.md](plan/qr-coverage.md). Both move often.
 
@@ -341,7 +379,9 @@ A phone needs the second one: a camera only opens over HTTPS or on `localhost`. 
 
 | What           | Command               | Notes                                                              |
 | -------------- | --------------------- | ------------------------------------------------------------------ |
-| Everything     | `vp run ci`           | `vp pack && vp check && vp test`, what CI runs.                    |
+| Everything     | `vp run ci`           | What CI runs: build, check, test, then the two rows below.         |
+| Package        | `yarn check:package`  | Packs, then checks the tarball, its types and its imports.         |
+| Example        | `yarn check:example`  | Type-checks and builds the demo pages.                             |
 | Tests          | `vp test`             | Pure TypeScript.                                                   |
 | Recognition    | `yarn bench:corpus`   | The 718-image corpus, sharded across workers.                      |
 | Barcodes       | `yarn bench:barcodes` | The ArTe-Lab corpus; reports misreads separately from recognition. |
