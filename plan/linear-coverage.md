@@ -87,7 +87,7 @@ In rough order of value for a product-identification path:
 **The expensive parts are already built and are format-agnostic.** The
 binarizer ladder, row sweeping, transposition for sideways symbols, column
 averaging for defocus, and agreement voting all live in
-`src/scan/linear/decoder.ts` and know nothing about EAN. A new symbology is a
+`src/linear/decoder.ts` and know nothing about EAN. A new symbology is a
 pattern table plus a decode function in the shape of `decodeRow`, reusing
 every rung.
 
