@@ -20,6 +20,7 @@
 
 import { binarize, downscale, invertMatrix } from "../binarize.js";
 import type { DecodedSymbol, GrayImage } from "../types.js";
+import { assertGrayImage } from "../guard.js";
 import { createQrDecoder } from "../qr-decoder.js";
 import type { QrDecoderOptions } from "./decoder.js";
 import { findFinderPatterns } from "./locate.js";
@@ -157,143 +158,223 @@ export const createProgressiveScanner = ({
 /**
  * Drive a decoder running in a worker.
  *
- * Same shape as {@link createProgressiveScanner} but asynchronous, because
- * the work happens elsewhere. The main thread stays free: measured on a hard
- * frame, an in-thread decode blocks 208ms at a 40ms budget and 481ms at
- * 400ms, which at 60fps is 12 and 28 dropped frames respectively — a visible
- * freeze on exactly the frames where someone is lining up a shot.
+ * The main thread stays free: measured on a hard frame, an in-thread decode blocks 208ms at a 40ms budget and 481ms at 400ms, which at 60fps is 12 and 28 dropped frames respectively — a visible freeze on exactly the frames where someone is lining up a shot.
  *
- * Frames offered while a decode is in flight are DROPPED rather than queued.
- * A camera produces frames faster than they can be decoded, and a queue would
- * grow without bound while returning increasingly stale results; the next
- * frame is always a better input than a backlogged one.
+ * Frames offered while a decode is in flight are DROPPED rather than queued. A camera produces frames faster than they can be decoded, and a queue would grow without bound while returning increasingly stale results; the next frame is always a better input than a backlogged one.
+ *
+ * There is no effort ramp here: how long the worker spends on a frame is set where its decoder is built, by `serveDecoder`, since nothing it does can stall the preview.
  */
 export interface WorkerScanner {
-  /** Offer a frame. Resolves `null` if dropped, still ramping, or unreadable. */
+  /**
+   * Offer a frame.
+   *
+   * Resolves `null` if the frame held nothing readable, was dropped because one was already in flight, was overtaken by `reset()`, or if the scanner is closed.
+   *
+   * Rejects if the frame is malformed or the worker failed. A decode that threw, or a reply that made no sense, costs that frame only. A worker that emits `error` or `exit`, or does not answer within `timeoutMs`, is terminated and every later call rejects: make a new worker and scanner to carry on.
+   */
   scan(image: GrayImage): Promise<DecodedSymbol | null>;
-  /** Reset the effort ramp — call when the scene changes. */
+  /** Discard the result of the frame in flight. Call when the scene changes, so a symbol from the old one is not reported for the new. */
   reset(): void;
-  /** Stop the worker and release it. */
+  /** Stop the worker and release it. A scan in flight resolves `null`. */
   close(): void;
   /** Whether a decode is currently in flight. */
   readonly busy: boolean;
 }
 
+/** Options for {@link createWorkerScanner}. */
+export interface WorkerScannerOptions {
+  /**
+   * How long to wait for the worker to answer a frame before giving up on it, in milliseconds, or `0` to wait for ever.
+   *
+   * 30 seconds by default, far beyond any real frame: it exists for a worker that will never answer, such as one terminated by other code, which raises no event. The first frame also waits for the worker's script to load.
+   */
+  timeoutMs?: number;
+}
+
 /**
- * Wrap a worker in the progressive interface.
+ * The parts of a DOM or Node worker the scanner uses.
  *
- * The worker is supplied rather than constructed here, because how a worker
- * is created is a bundler question — `new Worker(new URL(...), { type:
- * "module" })` in Vite, a blob URL elsewhere — and a library that guessed
- * would be wrong for most consumers.
+ * This package compiles without the DOM lib on purpose, so the type is written out rather than referencing `Worker`, and it asks no more than is called. Anything wider is a claim about the worker that a real one may not meet: parameters are contravariant, so asking for an optional or `unknown` second argument rejects both the DOM's `Worker` and Node's under `strict`, while working perfectly at runtime.
+ */
+interface WorkerLike {
+  postMessage: (message: unknown, transfer: ArrayBuffer[]) => void;
+  addEventListener?: (
+    type: string,
+    listener: (event: { data: unknown }) => void
+  ) => void;
+  removeEventListener?: (
+    type: string,
+    listener: (event: { data: unknown }) => void
+  ) => void;
+  on?: (type: string, listener: (message: unknown) => void) => void;
+  off?: (type: string, listener: (message: unknown) => void) => void;
+  terminate?: () => void;
+}
+
+/** A reply's `result`, checked as far as an application will rely on it. */
+const isResult = (value: unknown): value is DecodedSymbol | null =>
+  value === null ||
+  (typeof value === `object` &&
+    `value` in value &&
+    typeof value.value === `string` &&
+    `format` in value &&
+    typeof value.format === `string` &&
+    `cornerPoints` in value &&
+    Array.isArray(value.cornerPoints));
+
+/**
+ * Wrap a worker running {@link serveDecoder}.
+ *
+ * The worker is supplied rather than constructed here, because how a worker is created is a bundler question — `new Worker(new URL(...), { type: "module" })` in Vite, a blob URL elsewhere — and a library that guessed would be wrong for most consumers.
  */
 export const createWorkerScanner = (
-  worker: {
-    // This package compiles without the DOM lib on purpose, so the type is
-    // written out rather than referencing `Worker`, and it describes only the
-    // one call made below. Anything wider is a claim about the worker that a
-    // real one may not meet: parameters are contravariant, so asking for an
-    // optional or `unknown` second argument rejects both the DOM's `Worker`
-    // and Node's under `strict`, while working perfectly at runtime.
-    postMessage: (message: unknown, transfer: ArrayBuffer[]) => void;
-    addEventListener?: (
-      type: string,
-      listener: (event: { data: unknown }) => void
-    ) => void;
-    on?: (type: string, listener: (message: unknown) => void) => void;
-    terminate?: () => void;
-  },
-  {
-    initialBudgetMs = 40,
-    maxBudgetMs = 400,
-    growth = 1.6
-  }: ProgressiveOptions = {}
+  worker: WorkerLike,
+  { timeoutMs = 30_000 }: WorkerScannerOptions = {}
 ): WorkerScanner => {
-  let budget = initialBudgetMs;
+  if (!(timeoutMs >= 0)) {
+    throw new RangeError(
+      `handoku: timeoutMs must be 0 or more, got ${String(timeoutMs)}`
+    );
+  }
+
   let nextId = 0;
-  let inFlight = false;
-  const pending = new Map<
-    number,
-    (response: { result: DecodedSymbol | null }) => void
-  >();
+  let closed = false;
+  let failure: Error | null = null;
+  let current: {
+    readonly id: number;
+    readonly resolve: (result: DecodedSymbol | null) => void;
+    readonly reject: (error: Error) => void;
+    timer?: ReturnType<typeof setTimeout>;
+    stale: boolean;
+  } | null = null;
 
-  const receive = (payload: unknown): void => {
-    // Narrowed by runtime checks rather than a cast: a DOM MessageEvent
-    // carries the payload on `.data` while a Node message IS the payload, and
-    // asserting one shape would silently misread the other.
-    if (payload === null || typeof payload !== `object`) return;
-
-    const envelope = payload as { data?: unknown };
-    const body: unknown =
-      typeof envelope.data === `object` && envelope.data !== null
-        ? envelope.data
-        : payload;
-
-    if (body === null || typeof body !== `object`) return;
-    if (!(`id` in body) || typeof body.id !== `number`) return;
-
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `id` is checked above; `result` is the worker's own reply and is passed through unchecked, as before
-    const response = body as { id: number; result: DecodedSymbol | null };
-    const resolve = pending.get(response.id);
-    if (resolve === undefined) return;
-
-    pending.delete(response.id);
-    inFlight = false;
-    resolve(response);
+  /** Take the frame in flight, so that it can be settled exactly once. */
+  const take = (): typeof current => {
+    const taken = current;
+    current = null;
+    clearTimeout(taken?.timer);
+    return taken;
   };
 
-  if (typeof worker.addEventListener === `function`) {
-    worker.addEventListener(`message`, receive);
-  } else if (typeof worker.on === `function`) {
-    worker.on(`message`, receive);
+  const receive = (payload: unknown): void => {
+    if (current === null) return;
+    // A Node message is the reply itself; a DOM MessageEvent carries it on `.data`.
+    const body =
+      typeof payload === `object` && payload !== null && !(`id` in payload)
+        ? (payload as { data?: unknown }).data
+        : payload;
+    if (typeof body !== `object` || body === null) return;
+    if (!(`id` in body) || body.id !== current.id) return;
+
+    const frame = take();
+    if (`error` in body && typeof body.error === `string`) {
+      frame?.reject(
+        new Error(`handoku: decoding failed in the worker: ${body.error}`)
+      );
+    } else if (`result` in body && isResult(body.result)) {
+      frame?.resolve(frame.stale ? null : body.result);
+    } else {
+      frame?.reject(new Error(`handoku: the worker's reply has no result`));
+    }
+  };
+
+  const listeners: Array<[string, (event: unknown) => void]> = [];
+
+  const release = (): void => {
+    for (const [type, listener] of listeners) {
+      if (worker.removeEventListener === undefined) {
+        worker.off?.(type, listener);
+      } else {
+        worker.removeEventListener(type, listener);
+      }
+    }
+    worker.terminate?.();
+  };
+
+  const fail = (reason: string): void => {
+    failure = new Error(`handoku: ${reason}`);
+    const frame = take();
+    release();
+    frame?.reject(failure);
+  };
+
+  listeners.push(
+    [`message`, receive],
+    [
+      `messageerror`,
+      (): void => {
+        take()?.reject(
+          new Error(`handoku: the worker's reply could not be deserialised`)
+        );
+      }
+    ],
+    [
+      `error`,
+      (): void => {
+        fail(`the worker failed to load or threw`);
+      }
+    ],
+    [
+      `exit`,
+      (): void => {
+        fail(`the worker exited`);
+      }
+    ]
+  );
+
+  for (const [type, listener] of listeners) {
+    if (worker.addEventListener === undefined) {
+      worker.on?.(type, listener);
+    } else {
+      worker.addEventListener(type, listener);
+    }
   }
 
   return {
     get busy(): boolean {
-      return inFlight;
+      return current !== null;
     },
 
     scan: async (image: GrayImage): Promise<DecodedSymbol | null> => {
-      // Dropped rather than queued: a camera outruns the decoder, and a queue
-      // would grow unbounded while returning ever staler results.
-      if (inFlight) return null;
+      if (closed) return null;
+      if (failure !== null) throw failure;
+      assertGrayImage(image);
+      if (current !== null) return null;
 
-      inFlight = true;
+      // Copied before transfer: transferring detaches the buffer, and a caller reusing one frame buffer across frames — the normal pattern — would find it empty on the next read.
+      const copy = new Uint8ClampedArray(image.data);
       const id = nextId++;
 
-      const settled = new Promise<{ result: DecodedSymbol | null }>(
-        (resolve) => {
-          pending.set(id, resolve);
+      return new Promise((resolve, reject) => {
+        current = { id, resolve, reject, stale: false };
+        if (timeoutMs > 0) {
+          current.timer = setTimeout(() => {
+            fail(`the worker did not answer within ${timeoutMs}ms`);
+          }, timeoutMs);
         }
-      );
 
-      // Copied before transfer: transferring detaches the caller's buffer,
-      // and a caller reusing one frame buffer across frames — which is the
-      // normal pattern — would find it empty on the next read.
-      const copy = new Uint8ClampedArray(image.data);
-      worker.postMessage(
-        { id, data: copy, width: image.width, height: image.height },
-        [copy.buffer]
-      );
-
-      const { result } = await settled;
-
-      budget =
-        result === null
-          ? Math.min(maxBudgetMs, budget * growth)
-          : initialBudgetMs;
-
-      return result;
+        try {
+          worker.postMessage(
+            { id, data: copy, width: image.width, height: image.height },
+            [copy.buffer]
+          );
+        } catch (error) {
+          take();
+          reject(error instanceof Error ? error : new Error(String(error)));
+        }
+      });
     },
 
     reset: (): void => {
-      budget = initialBudgetMs;
+      if (current !== null) current.stale = true;
     },
 
     close: (): void => {
-      pending.clear();
-      inFlight = false;
-      worker.terminate?.();
+      if (closed) return;
+      closed = true;
+      const frame = take();
+      if (failure === null) release();
+      frame?.resolve(null);
     }
   };
 };

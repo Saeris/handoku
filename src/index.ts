@@ -20,7 +20,8 @@ export {
 export type {
   ProgressiveOptions,
   ProgressiveScanner,
-  WorkerScanner
+  WorkerScanner,
+  WorkerScannerOptions
 } from "./qr/progressive.js";
 export { serveDecoder } from "./worker.js";
 export type { DecodeRequest, DecodeResponse } from "./worker.js";
