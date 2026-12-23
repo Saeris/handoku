@@ -1,6 +1,6 @@
 {
   "name": "@saeris/handoku",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Zero-dependency QR code and linear barcode (UPC/EAN) reader for the browser, workers, and Node.js",
   "keywords": [
     "qr-code",
