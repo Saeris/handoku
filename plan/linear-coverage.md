@@ -111,7 +111,7 @@ Two collections are kept for checking only. They are scored once when a piece of
 
 Four of its labels disagree with the number printed in the photograph, and are corrected in the bench with what each one shows; its record says that up to 25 are wrong. The one real misread, `5029730074254` as `6122238072254`, is what [the section on small symbols](#small-symbols-and-the-right-kind-with-the-wrong-digits) is about. The price is 34 photographs. How much of that is each rule was not measured, because measuring it would be tuning.
 
-**Dynamsoft's synthetic set**, 8,000 images, each symbology alone. The scripts that fetch and score it are not in this branch yet.
+**Dynamsoft's synthetic set**, 8,000 images, each symbology alone. `yarn corpus:dynamsoft` fetches it, and [`independent-datasets.md`](independent-datasets.md) has how it is scored.
 
 | symbology       | images | before | product codes surer | every format surer |
 | --------------- | ------ | ------ | ------------------- | ------------------ |
