@@ -1,4 +1,4 @@
-import { encodeQR } from "etiket/qr";
+import { encodeQR, encodeQRSequence } from "etiket/qr";
 import { describe, expect, it } from "vite-plus/test";
 import { blockStructure, totalCodewords } from "../qr/blocks.js";
 import { decodeMatrix } from "../qr/decode-matrix.js";
@@ -76,7 +76,7 @@ describe(`decodeMatrix`, () => {
     expect(masks.size).toBeGreaterThan(1);
   });
 
-  it(`reads all three supported segment modes`, () => {
+  it(`reads the ragged tail of numeric, alphanumeric and byte segments`, () => {
     // WHY: numeric packs 3 digits per 10 bits, alphanumeric 2 chars per 11,
     // and each has a ragged tail for the final 1 or 2 characters. Those tails
     // are separate code paths and are where off-by-one errors live, so the
@@ -119,14 +119,78 @@ describe(`decodeMatrix`, () => {
     }
   });
 
-  it(`returns null for Kanji mode rather than guessing`, () => {
-    // WHY: Kanji is deliberately out of scope — it is a large share of what
-    // makes general-purpose decoders big, and nothing encoding a sign-in URL
-    // uses it. etiket picks Kanji mode for Japanese text (7 kanji fit in a
-    // version 1 symbol where 21 ASCII bytes need version 2), so this asserts
-    // the exclusion is honest: an unreadable symbol reports nothing rather
-    // than returning a partial or corrupted string.
-    expect(roundTrip(`日本語テキスト`, `M`)).toBeNull();
+  it(`reads Kanji mode`, () => {
+    // WHY: etiket picks Kanji mode for Japanese text, so this is the symbol a Japanese generator actually produces.
+    const result = decodeMatrix(toBitMatrix(encodeQR(`日本語テキスト`)));
+
+    expect(result?.value).toBe(`日本語テキスト`);
+    expect(result?.segments.map((segment) => segment.mode)).toStrictEqual([
+      `kanji`
+    ]);
+    expect(result?.bytes).toHaveLength(14);
+  });
+
+  it(`reads Kanji at every character-count width`, () => {
+    // WHY: the Kanji count widens at versions 10 and 27 like the other modes, but to widths of its own.
+    for (const version of [9, 10, 26, 27]) {
+      const text = `漢字`.repeat(20);
+      const result = decodeMatrix(
+        toBitMatrix(encodeQR(text, { version, mode: `kanji` }))
+      );
+
+      expect(result?.value).toBe(text);
+      expect(result?.version).toBe(version);
+    }
+  });
+
+  it(`reports a declared ECI from a real symbol`, () => {
+    const result = decodeMatrix(
+      toBitMatrix(encodeQR(`héllo wörld`, { eci: 26 }))
+    );
+
+    expect(result?.value).toBe(`héllo wörld`);
+    expect(result?.segments[0].eci).toBe(26);
+  });
+
+  it(`reads GS1 element strings with their separators restored`, () => {
+    // WHY: the separator is what tells a GS1 parser where a variable-length field ends. etiket writes it as `%` in alphanumeric mode and as 0x1D in byte mode, and both must read the same.
+    for (const [input, expected] of [
+      [`(10)LOT42(21)7`, `10LOT42\u001D217`],
+      [`(10)lot%(21)7`, `10lot%\u001D217`],
+      [`(10)A%B(21)7`, `10A%B\u001D217`]
+    ]) {
+      const result = decodeMatrix(toBitMatrix(encodeQR(input, { gs1: true })));
+
+      expect(result?.value).toBe(expected);
+      expect(result?.fnc1).toStrictEqual({ position: 1 });
+    }
+  });
+
+  it(`reads an AIM application indicator`, () => {
+    const result = decodeMatrix(
+      toBitMatrix(encodeQR(`PAYLOAD`, { applicationIndicator: `Q` }))
+    );
+
+    expect(result?.value).toBe(`QPAYLOAD`);
+    expect(result?.fnc1).toStrictEqual({
+      position: 2,
+      applicationIndicator: `Q`
+    });
+  });
+
+  it(`reads each symbol of a Structured Append sequence with what reassembly needs`, () => {
+    const message = `split across several symbols `.repeat(4);
+    const parts = encodeQRSequence(message, { symbols: 3 }).map((matrix) =>
+      decodeMatrix(toBitMatrix(matrix))
+    );
+    const parity = new TextEncoder()
+      .encode(message)
+      .reduce((all, byte) => all ^ byte, 0);
+
+    expect(parts.map((part) => part?.structuredAppend)).toStrictEqual(
+      [0, 1, 2].map((index) => ({ index, total: 3, parity }))
+    );
+    expect(parts.map((part) => part?.value).join(``)).toBe(message);
   });
 
   it(`returns null for a matrix that is not a QR`, () => {

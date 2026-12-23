@@ -53,8 +53,48 @@ export interface Point {
  */
 export type BarcodeFormat = `qr_code` | `ean_13` | `ean_8` | `upc_a` | `upc_e`;
 
+/** The data modes a QR symbol's payload is built from: the four of ISO/IEC 18004, and the Chinese mode of GB/T 18284. */
+export type QrMode = `numeric` | `alphanumeric` | `byte` | `kanji` | `hanzi`;
+
+/** One run of a QR payload, as the symbol encoded it. */
+export interface QrSegment {
+  readonly mode: QrMode;
+  /** This segment's share of {@link QrPayload.bytes}. */
+  readonly bytes: Uint8Array;
+  /** The ECI assignment number in force, when the symbol declared one. */
+  readonly eci?: number;
+  /** The `TextDecoder` label a byte or Kanji segment was read as: declared when `eci` is set or the mode is Kanji or Hanzi, otherwise a guess. Absent when `eci` names no known character set. */
+  readonly charset?: string;
+}
+
+/** FNC1 marks a payload as following an industry format: GS1 in the first position, or one named by an AIM application indicator in the second. */
+export type QrFnc1 =
+  | { readonly position: 1 }
+  | { readonly position: 2; readonly applicationIndicator: string };
+
+/** A symbol's place in a message split across up to 16 symbols. */
+export interface QrStructuredAppend {
+  /** Zero-based position of this symbol. */
+  readonly index: number;
+  /** Number of symbols in the message. */
+  readonly total: number;
+  /** XOR of every byte of the whole message, shared by its symbols. */
+  readonly parity: number;
+}
+
+/** What a QR symbol carries besides its text. */
+export interface QrPayload {
+  /** The payload bytes. Numeric and alphanumeric data appear as ASCII, Kanji as Shift JIS, Hanzi as GB 2312, and byte data exactly as stored. */
+  readonly bytes: Uint8Array;
+  readonly segments: readonly QrSegment[];
+  /** `false` when this runtime could not decode part of the payload in its character set. The text then holds U+FFFD there, and `bytes` still holds everything. */
+  readonly textComplete: boolean;
+  readonly fnc1?: QrFnc1;
+  readonly structuredAppend?: QrStructuredAppend;
+}
+
 /** What a successful decode yields. */
-export interface DecodedSymbol {
+export interface DecodedSymbol extends Partial<QrPayload> {
   /** The decoded payload. */
   readonly value: string;
   /**
