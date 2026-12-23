@@ -54,7 +54,7 @@ export const codabar = ({
       start: row.edges[at],
       end: row.edges[symbol.end],
       error: 1 / length,
-      caution: 2,
+      caution: 4,
       wanted: true
     };
   };

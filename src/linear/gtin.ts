@@ -117,10 +117,9 @@ const BLOCKS: ReadonlyArray<readonly [string, GtinPrefix]> = [
 /**
  * Describe a scanned GTIN, if anything is known about its prefix.
  *
- * A UPC-A is padded back to thirteen digits before matching, because that is
- * the space the prefixes are allocated in — a twelve-digit UPC beginning `0`
- * is a thirteen-digit GTIN beginning `00`, and matching the printed form would
- * put every US product in the wrong block.
+ * Prefixes are allocated in thirteen digits, so the other lengths are turned into that first. A UPC-A gains a leading zero: matched as printed, `036…` would be in France's block. A fourteen-digit GTIN, which is what an ITF-14 and a DataBar hold, loses its first digit: that one says how the goods are packed, and the thirteen after it start with the prefix of the product inside.
+ *
+ * A GTIN-8 has no prefix in this sense, and is not described at any length it is padded to. Neither is a number that is not a GTIN's length.
  *
  * A GS1 prefix names the organisation a company registered with, **not** where
  * anything was made: a company may license a prefix in one country and
@@ -128,13 +127,12 @@ const BLOCKS: ReadonlyArray<readonly [string, GtinPrefix]> = [
  * that reason, and nothing here should be presented as origin.
  */
 export const describeGtin = (value: string): GtinPrefix | null => {
-  if (!/^\d+$/u.test(value)) return null;
+  if (!/^(?:\d{8}|\d{12,14})$/u.test(value)) return null;
 
-  // EAN-8 has no room for these blocks: eight digits are a compressed
-  // allocation, not a prefix plus a company code.
-  if (value.length === 8) return null;
+  const padded = value.padStart(14, `0`).slice(1);
 
-  const padded = value.length === 12 ? `0${value}` : value;
+  // EAN-8 has no room for these blocks: eight digits are a compressed allocation, not a prefix plus a company code. GS1 keeps five leading zeros free for them, so nothing else looks like this.
+  if (padded.startsWith(`00000`)) return null;
 
   // Longest first, so `02` wins over `0` and `978` over a shorter block.
   const sorted = BLOCKS.toSorted(
