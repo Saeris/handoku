@@ -285,7 +285,7 @@ ITF has no way to notice that it read half of a longer code, which is why it tak
 
 ### Shipping only what you use
 
-`createLinearDecoder` takes names, so every symbology comes with it: 22 kB minified, 9.7 kB gzipped. If you know the formats when you build, pass the symbologies themselves and a bundler leaves out the others:
+`createLinearDecoder` takes names, so every symbology comes with it: 24 kB minified, 10.6 kB gzipped. If you know the formats when you build, pass the symbologies themselves and a bundler leaves out the others:
 
 ```ts
 import { code128, composeLinearDecoder, eanUpc } from "@saeris/handoku/linear";
@@ -341,9 +341,9 @@ The `itf` row accepts every even length from 6 to 20. Only a few of those images
 
 Every format was also run over all 2,984 images in the three collections, QR photographs and other barcodes included. **None of them reported a code that was not there.**
 
-Symbols cut by the edge of the frame were tested apart, because hardly any photograph has one. Of 40 million made up in every format and cut at one end or both, one was read as something it was not, a DataBar.
+Symbols cut by the edge of the frame were tested apart, because hardly any photograph has one. Of 40 million made up in every format and cut at one end or both, none was read as something it was not. A symbol whose two ends are covered by something light is another matter: what is left can be another valid symbol, exactly, and a UPC-A came back as an `ean_8` once in 7,500 of those.
 
-Small symbols are where a barcode comes back with the wrong digits. Of two million made up in each format, from one to six pixels per module, no product code did. The formats you opt into have no such limit yet, and below two pixels some do: one `code_128` in 12,000 over the whole range, one `code_39` in 19,000. Hold those closer, or check the value against what you expect.
+Small symbols are where a barcode comes back with the wrong digits. Of two million made up in each format, from one to six pixels per module, none did. The price is that small ones are refused: a product code under one and a half pixels per module, and most `code_128`, `code_93` and `databar` symbols under about the same.
 
 A misread is the number to watch. A QR symbol reconstructs or it does not. A barcode has no error correction, so it can come back wrong, and a confident wrong answer is far worse than none.
 
@@ -355,7 +355,7 @@ A check digit passes one wrong reading in ten. A real barcode is many pixels tal
 
 It is two and not more because each row now has to vouch for itself first: every digit has to fit, and to fit clearly better than the next number that could be meant. Rows are no substitute for that. In a small or compressed picture neighbouring rows are alike to the pixel, and agree on a wrong number as readily as on a right one.
 
-`ean_8`, `upc_e`, `code_128`, `code_93` and `databar` need twice as many rows, and `itf`, `code_39` and `codabar` four times as many: they have less to vouch for them, or cannot refuse a row they are unsure of. Lower `agreement` only where a wrong answer costs nothing.
+`ean_8`, `upc_e`, `code_128`, `code_93` and `databar` need twice as many rows, and `itf`, `code_39` and `codabar` four times as many: they have less to vouch for them, or have not been shown to do with fewer. Lower `agreement` only where a wrong answer costs nothing.
 
 ### Time
 

@@ -113,26 +113,28 @@ Four of its labels disagree with the number printed in the photograph, and are c
 
 **Dynamsoft's synthetic set**, 8,000 images, each symbology alone. The scripts that fetch and score it are not in this branch yet.
 
-| symbology       | images | before | now |
-| --------------- | ------ | ------ | --- |
-| EAN-13          | 319    | 269    | 258 |
-| EAN-8           | 319    | 289    | 284 |
-| UPC-A           | 318    | 271    | 268 |
-| UPC-E           | 318    | 296    | 297 |
-| Codabar         | 319    | 260    | 260 |
-| Code 93         | 319    | 236    | 234 |
-| Code 128        | 319    | 221    | 221 |
-| GS1-128         | 319    | 204    | 202 |
-| Code 39         | 319    | 214    | 208 |
-| ITF, any length | 319    | 264    | 263 |
+| symbology       | images | before | product codes surer | every format surer |
+| --------------- | ------ | ------ | ------------------- | ------------------ |
+| EAN-13          | 319    | 269    | 258                 | 258                |
+| EAN-8           | 319    | 289    | 284                 | 284                |
+| UPC-A           | 318    | 271    | 268                 | 268                |
+| UPC-E           | 318    | 296    | 297                 | 297                |
+| Codabar         | 319    | 260    | 260                 | 259                |
+| Code 93         | 319    | 236    | 234                 | 218                |
+| Code 128        | 319    | 221    | 221                 | 201                |
+| GS1-128         | 319    | 204    | 202                 | 178                |
+| Code 39         | 319    | 214    | 208                 | 208                |
+| ITF, any length | 319    | 264    | 263                 | 262                |
 
-Nothing in it is read wrong and there are no false positives, for any format. There were four wrong answers before. It was scored twice, because the first time, with two rows for every format, one Code 93 came back wrong. That is why only product codes ask for two.
+Nothing in it is read wrong in either of the last two columns, and there are no false positives, for any format. There were four wrong answers before. For the second column it was scored twice, because the first time, with two rows for every format, one Code 93 came back wrong. For the third, once.
+
+The rules for the other formats cost 20 of the Code 128s here, 24 of the GS1-128s and 16 of the Code 93s, where they cost none of the photographs above. DEAL, which has only product codes, reads the same.
 
 ## Symbols that do not fit the frame
 
 A camera held too close sees part of a symbol, and part of one symbol can be the whole of another. Nothing in the photographs above shows this, because hardly any of them is cut. `yarn bench:cropped` makes symbols of every format, cuts them, and gives the pieces to every reader. Every row is cut in the same place, so agreement is no defence.
 
-Times read as something else in 2,000,000 symbols of each of the ten formats, every reader alone, at one to six pixels per module. "0.1" is from an earlier run of 200,000 at one and a half to six, times ten; "the frame rules" are the two below, and "now" adds the rules for small symbols. In 0.1 whole symbols with the right kind and the wrong content came to 300, over every format:
+Times read as something else in 2,000,000 symbols of each of the ten formats, every reader alone, at one to six pixels per module. "0.1" is from an earlier run of 200,000 at one and a half to six, times ten; "the frame rules" are the two below, and "now" adds the rules for small symbols, in every format. In 0.1 whole symbols with the right kind and the wrong content came to 300, over every format:
 
 | what was cut   | what it was read as                                                | 0.1   | with the frame rules | now |
 | -------------- | ------------------------------------------------------------------ | ----- | -------------------- | --- |
@@ -141,13 +143,11 @@ Times read as something else in 2,000,000 symbols of each of the ten formats, ev
 | both ends      | everything else                                                    | 530   | 1                    | 0   |
 | one end        | UPC-A as `ean_8`                                                   | 540   | 0                    | 0   |
 | one end        | anything as `upc_e`                                                | 8,850 | 0                    | 0   |
-| one end        | everything else                                                    | 460   | 2                    | 1   |
+| one end        | everything else                                                    | 460   | 2                    | 0   |
 | nothing, whole | a product code as another product code                             |       | 1,532                | 0   |
 | nothing, whole | another kind as a product code                                     | 5,180 | 17                   | 0   |
-| nothing, whole | `code_128`, `code_39`, `code_93`, `databar` with the wrong content |       | 313                  | 313 |
-| nothing, whole | another kind as `codabar`                                          |       | 6                    | 6   |
-
-The one left with an end cut is a DataBar as another DataBar.
+| nothing, whole | `code_128`, `code_39`, `code_93`, `databar` with the wrong content |       | 313                  | 0   |
+| nothing, whole | another kind as `codabar`                                          |       | 6                    | 0   |
 
 Two rules did it.
 
@@ -155,7 +155,9 @@ Two rules did it.
 
 **Digits are as wide as their neighbours**, within a fifth and a pixel. A product code was never checked for this, so four runs of anything were a digit, and a whole ITF or Code 128 passed for an EAN-13. It costs 3 of the 894 EAN-13 and UPC-A photographs, one of them in ArTe-Lab.
 
-**What is covered and not cut** cannot be settled here. If something light lies over both ends of a symbol, the piece between has clear space like any other, and nothing in the row says otherwise: a UPC-A comes back as an `ean_8` once in 7,500 of those, where it was once in 2,800, and with `upc_e` asked for an EAN-13 does once in 12,400.
+**What is covered and not cut** cannot be settled here. If something light lies over both ends of a symbol, the piece between has clear space like any other, and nothing in the row says otherwise: a UPC-A comes back as an `ean_8` once in 7,500 of those, where it was once in 2,800, and with `upc_e` asked for an EAN-13 does once in 12,400. A Code 39 comes back as part of itself once in 200,000 and an ITF as a Code 39 once in 330,000.
+
+These are not near misses that a stricter limit would catch. Drawn at 40 to 60 pixels per module, where rounding is nothing, the same pieces read at the same rate, and nearly all fit to a hundredth of a module: the bars between the strips _are_ that other symbol. Refusing a `code_39` of one character would remove half of its share and every real one. What could tell is other rows, if the strip does not cover the whole height, or the digits printed underneath, and neither is in a row of widths. What did not fit exactly, some 40 in 20 million as `codabar` and `code_39`, went with the rules for small symbols.
 
 ## Small symbols, and the right kind with the wrong digits
 
@@ -171,11 +173,29 @@ So once a whole symbol has been read, run by run, it is read again as one:
 - **A module has to be one and a half pixels.**
 - **The digits and the guards have to fit.** Four runs of anything are nearest to some digit, but in a Code 128 not near. This is what turned away the other kinds.
 
-With that in place a single run may be a whole module out, where it was 0.7, and two rows have to agree, where it was four. An `ean_8` and a `upc_e` need four, where it was eight. The other formats still need four or eight, because none of this is in them: at two, a Code 93 of 1.16 pixels per module in Dynamsoft's set came back as another one. Two averaged rows count as two only if they have no pixel in common.
+With that in place a single run may be a whole module out, where it was 0.7, and two rows have to agree, where it was four. An `ean_8` and a `upc_e` need four, where it was eight. The other formats still need four or eight: when they were tried at two, before the rules below, a Code 93 of 1.16 pixels per module in Dynamsoft's set came back as another one. Two averaged rows count as two only if they have no pixel in common.
 
 In the worst band there is, 1.45 to 1.8 pixels per module, one in 32 million is still wrong: twins, with the bars as far out as the bench goes. Over one to six pixels nothing was in 8 million.
 
-The formats that are not product codes have none of this. `code_128` is wrong once in 12,000, `code_39` once in 19,000, `databar` once in 77,000 and `code_93` once in 111,000, mostly under one and a half pixels per module, which the bench did not draw before. A floor in `modules.ts` and `narrow-wide.ts` is the likely answer.
+### The other formats
+
+They had the same trouble, for three different reasons, and a size floor turned out to be the answer to none of them.
+
+| format              | wrong before    | where                                   | what went wrong                                                                                                    |
+| ------------------- | --------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `code_128`          | 1 in 12,000     | 94% under 1.5 pixels per module         | two characters or more, each the next one along; the first that rounded into place was taken                       |
+| `code_93`           | 1 in 111,000    | the same, some up to 2                  | the same                                                                                                           |
+| `databar`           | 1 in 77,000     | the same, some up to 2.2                | two edges of a character off by a module, and a check that passes one wrong number in 79                           |
+| `code_39`           | 1 in 19,000     | all under 1.25 pixels to the narrow bar | `$`, `/`, `+` or `%` for another character: they have no wide bar, so the wider of the narrow ones passed for wide |
+| others as `codabar` | 6 in 20 million | 1 to 1.75                               | runs of one to four modules sorted into narrow and wide                                                            |
+
+- **`code_128`, `code_93`: read again as one symbol**, as a product code is, with the spread taken off, and refused when the closest runners-up are less than 10 squared pixels behind. Two of them count for a Code 128. For a Code 93 it is three, because two wrong characters cannot satisfy both its checks, up to fourteen characters; from there on a few pairs can.
+- **`databar`: the same measure** against the characters with two edges moved, 12 squared pixels for the two closest.
+- **`code_39`, `codabar`, `itf`: the runs have to be two sizes over the whole symbol**, each nearer to its own than to the other, and not scattered by more than a quarter of the difference. They have no check to pass, so there is no next number to be far from. This costs nothing in the bench down to one pixel.
+
+No photograph of the development sets is lost to any of it. Dynamsoft's set loses some, as listed there. In made-up symbols, reading again gains as well as loses: between 1.75 and 2 pixels per module Code 93 went from 91% read to 96%, and Code 128 and DataBar from 96.5% to 95.4% and 72.3% to 71.5%; between 1.5 and 1.75 they went from 54% to 43%, 72% to 47% and 35% to 26%.
+
+In the worst bands nothing was wrong in 6 million DataBars at 1 to 2.2. One Code 128 in 16 million at 1 to 1.8 pixels was 9.3 squared pixels clear, which is why the limit is 10.
 
 ## The module structure
 
@@ -190,15 +210,15 @@ What each costs, minified and gzipped with esbuild, on top of the 5,599 bytes (2
 
 | symbology | alone, bytes | alone, gzipped | added to the rest, bytes | added to the rest, gzipped |
 | --------- | ------------ | -------------- | ------------------------ | -------------------------- |
-| `eanUpc`  | 4,958        | 2,204          | 4,779                    | 2,020                      |
-| `code128` | 3,297        | 1,579          | 2,198                    | 907                        |
-| `itf`     | 1,809        | 879            | 1,351                    | 559                        |
-| `code39`  | 2,086        | 1,077          | 866                      | 381                        |
-| `codabar` | 1,458        | 703            | 521                      | 213                        |
-| `code93`  | 2,680        | 1,303          | 1,289                    | 438                        |
-| `databar` | 2,470        | 1,191          | 2,384                    | 1,067                      |
+| `eanUpc`  | 4,958        | 2,204          | 4,784                    | 1,974                      |
+| `code128` | 3,887        | 1,879          | 2,285                    | 916                        |
+| `itf`     | 2,420        | 1,165          | 1,377                    | 555                        |
+| `code39`  | 2,702        | 1,364          | 866                      | 365                        |
+| `codabar` | 2,074        | 996            | 521                      | 206                        |
+| `code93`  | 3,286        | 1,607          | 1,391                    | 460                        |
+| `databar` | 3,158        | 1,528          | 3,073                    | 1,352                      |
 
-`createLinearDecoder` went from 6,692 bytes (2,738 gzipped) to 21,931 (9,730), because names are only known when it runs. A caller of today who wants the old size uses `composeLinearDecoder({ symbologies: [eanUpc()] })`, at 10,557 (4,819).
+`createLinearDecoder` went from 6,692 bytes (2,738 gzipped) to 23,961 (10,613), because names are only known when it runs. A caller of today who wants the old size uses `composeLinearDecoder({ symbologies: [eanUpc()] })`, at 10,557 (4,819).
 
 ## The time budget
 
@@ -243,7 +263,8 @@ With all formats in one decoder, 120 ms loses one `ean_13` of the 651 and nothin
 - **Holding every digit to the average width** of the symbol. It cost 11 of the 198 focused photographs, because perspective makes one end wider than the other. Holding each to its neighbour costs one.
 - **A looser tolerance on its own.** At 0.85 a Code 128 passed for an EAN-8 31 times in a million, against 4 in two million at 0.7. It only became safe, at 1, once the digits had to fit as a whole.
 - **One row.** With the default formats it now gives no misread in 2,984 images and 7 more of ArTe-Lab, but `upc_e` misreads four, and one row is one accident.
-- **A lower floor for small symbols.** 1.35 pixels keeps 6 more UPC-A photographs, and lets 7 wrong numbers in 16 million through just above it.
+- **A size floor for the other formats.** 1.5 pixels lost 4 Code 128 photographs of 71, 2 Code 39 of 31, 4 Codabar of 26 and 2 ITF of 48. The rules they have lose none.
+- **A lower floor for product codes.** 1.35 pixels keeps 6 more UPC-A photographs, and lets 7 wrong numbers in 16 million through just above it.
 - **Fitting the grid to nearby digits instead of to each one.** A wider window misread labels on curved packets.
 - **Holding the clear space to the brightness of the paper**, to notice something lying over the end. What covered the one example was darker by 10% of the contrast; a quarter of the real clear spaces in ArTe-Lab are darker by 12% or more.
 - **A check on how far each pair of runs is out**, which was in for a while. The rules for small symbols do its work, and nothing changed when it went.
@@ -251,7 +272,6 @@ With all formats in one decoder, 120 ms loses one `ean_13` of the 651 and nothin
 
 ## What to do next
 
-- **A floor for small symbols in the other formats**, as the product codes have. See above.
 - **Rotation and combined damage**, the weakest groups of Dynamsoft's set when it was first scored, at 41.5% and 49.6%.
 - **DataBar Expanded, then Stacked.** Expanded carries weights and dates on fresh food and coupons. Stacked is the same characters over two rows, and needs the sweep to pair rows, which nothing here does yet.
 - **Blur.** 143 of the 157 misses on ArTe-Lab are the half without autofocus. Every pass thresholds before it measures, and at this blur a narrow bar never crosses a threshold. Matching the grey profile against the expected digits is the way past that, and it needs its own misread budget.

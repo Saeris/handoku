@@ -14,7 +14,13 @@
 import { isApart } from "../quiet-zone.js";
 import type { ScanRow, Symbology, SymbologyMatch } from "../symbology.js";
 import { isValid } from "../patterns.js";
-import { measure, type Limits } from "./narrow-wide.js";
+import {
+  forget,
+  isTwoSizes,
+  measure,
+  note,
+  type Limits
+} from "./narrow-wide.js";
 
 /** Five elements to a digit, two of them wide, weighted 1, 2, 4, 7 and nothing. Zero comes out as eleven. */
 const WEIGHTS = [1, 2, 4, 7, 0];
@@ -74,6 +80,7 @@ export const itf = ({
       digits[side] += WEIGHTS[i >> 1];
     }
     if (wide[0] !== 2 || wide[1] !== 2) return -1;
+    note(row, at, PAIR, limits);
     return (digits[0] % 11) * 10 + (digits[1] % 11);
   };
 
@@ -84,6 +91,7 @@ export const itf = ({
     const narrow = (edges[at + 4] - edges[at]) / 4;
     if (widths[at - 1] < narrow * 6) return null;
 
+    forget();
     let cursor = at + 4;
     let pair = readPair(row, cursor);
     if (pair === -1) return null;
@@ -119,7 +127,7 @@ export const itf = ({
       return null;
     }
 
-    if (!allowed.has(value.length)) return null;
+    if (!allowed.has(value.length) || !isTwoSizes()) return null;
     const valid = isValid(Array.from(value, Number));
     if (!valid && (checkDigit ?? value.length === 14)) return null;
 

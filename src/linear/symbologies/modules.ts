@@ -117,3 +117,72 @@ export const readCharacter = (
   found.error = best;
   return match !== -1;
 };
+
+/**
+ * How much better the characters read have to fit than the next symbol that could be meant, in squared pixels.
+ *
+ * As for a product code, and in pixels for the same reason. In 16 million symbols between 1 and 1.8 pixels per module, 8 let one wrong Code 128 through, at 9.3. At 12, two photographs of 71 are lost, and at this none.
+ */
+const MARGIN = 10;
+
+/**
+ * Read the characters again as one symbol, correcting `codes`, and say whether they can be told from any other text.
+ *
+ * Character by character, whichever rounds into place first is taken, and under two pixels per module that is often the neighbour of the right one. Over the whole symbol the spread of the ink can be measured, since what the bars of each character add up to is known. With it taken off, every character is compared by its runs and by the distance between edges of the same kind.
+ *
+ * `codes` starts with the start and ends with the stop, which are not in question. The others are characters below `data`. `wrong` is how many have to be wrong together before the check characters pass by chance: that many closest runners-up say how far away the nearest other text is.
+ */
+export const settle = (
+  { widths, edges }: ScanRow,
+  at: number,
+  codes: number[],
+  table: ModuleTable,
+  data: number,
+  wrong: number
+): boolean => {
+  const unitOf = (start: number): number =>
+    (edges[start + RUNS] - edges[start]) / table.modules;
+
+  // How much wider than drawn a bar is.
+  let growth = 0;
+  for (const [i, code] of codes.entries()) {
+    const start = at + i * RUNS;
+    const unit = unitOf(start);
+    for (let run = 0; run < RUNS; run += 2) {
+      growth += widths[start + run] - table.widths[code * RUNS + run] * unit;
+    }
+  }
+  growth /= (codes.length * RUNS) / 2;
+
+  const leads: number[] = [];
+  for (let i = 1; i < codes.length - 1; i++) {
+    const start = at + i * RUNS;
+    const unit = unitOf(start);
+    let best = Infinity;
+    let second = Infinity;
+    for (let code = 0; code < data; code++) {
+      let misfit = 0;
+      let previous = 0;
+      for (let run = 0; run < RUNS; run++) {
+        const spread = run % 2 === 0 ? growth : -growth;
+        const off =
+          widths[start + run] - spread - table.widths[code * RUNS + run] * unit;
+        misfit += off ** 2;
+        if (run > 0) misfit += (off + previous) ** 2;
+        previous = off;
+      }
+      if (misfit < best) {
+        second = best;
+        best = misfit;
+        codes[i] = code;
+      } else if (misfit < second) second = misfit;
+    }
+    leads.push(second - best);
+  }
+
+  const doubt = leads
+    .toSorted((a, b) => a - b)
+    .slice(0, wrong)
+    .reduce((sum, lead) => sum + lead, 0);
+  return doubt >= MARGIN;
+};

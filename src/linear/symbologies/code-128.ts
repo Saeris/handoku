@@ -1,7 +1,7 @@
 /**
  * Code 128 and GS1-128.
  *
- * What is on parcels, cartons and most labels that have to hold letters. Every character is self-checking to a degree, the whole carries a mandatory modulo 103 check character, and it starts and stops with patterns that are not data. That is a good deal more evidence than an EAN carries. It asks for twice the agreement all the same, because unlike an EAN it cannot tell yet when a small symbol could as well be another one.
+ * What is on parcels, cartons and most labels that have to hold letters. Every character is self-checking to a degree, the whole carries a mandatory modulo 103 check character, and it starts and stops with patterns that are not data. That is a good deal more evidence than an EAN carries. It asks for twice the agreement all the same, because its characters are not held to any limit on how badly they fit.
  *
  * What it lacks is a fixed length, so nothing can be concluded from how many characters were read. The quiet zones and the stop pattern stand in for that: a reading has to start at the edge of something and end at the edge of something.
  *
@@ -14,7 +14,8 @@ import {
   characterWidth,
   found,
   moduleTable,
-  readCharacter
+  readCharacter,
+  settle
 } from "./modules.js";
 
 /** Bar and space widths of characters 0 to 105, from ISO/IEC 15417. The stop pattern is matched apart, being longer. */
@@ -157,6 +158,11 @@ export const code128 = (): Symbology => {
     if (codes.length < 3 || cursor + 1 >= count) return null;
     if (widths[cursor] > previous / 4 + 1) return null;
     if (!isApart(row, at, cursor + 1, quiet)) return null;
+
+    // Every weight is smaller than 103, which is prime, so one wrong character never passes.
+    const symbol = [...codes, STOP];
+    if (!settle(row, at, symbol, table, START_A, 2)) return null;
+    codes.splice(0, codes.length, ...symbol.slice(0, -1));
 
     let sum = codes[0];
     for (let i = 1; i < codes.length - 1; i++) sum += codes[i] * i;

@@ -88,6 +88,11 @@ const rankOf = (
 interface Character {
   readonly value: number;
   readonly checksum: number;
+  /** Modules in each of the eight runs, and where they are in the row. */
+  readonly elements: readonly number[];
+  readonly from: number;
+  readonly step: 1 | -1;
+  readonly unit: number;
 }
 
 /** What half a character adds to the checksum: its widths as digits in base nine. */
@@ -153,8 +158,89 @@ const readCharacter = (
       (inside
         ? evenRank * kind.radix[group] + oddRank
         : oddRank * kind.radix[group] + evenRank),
-    checksum: portion(odd) + 3 * portion(even)
+    checksum: portion(odd) + 3 * portion(even),
+    elements,
+    from,
+    step,
+    unit: total / modules
   };
+};
+
+/**
+ * How much better the characters read have to fit than another set that could be meant, in squared pixels.
+ *
+ * The checksum is only modulo 79 and the finders that spell it are read with a tolerance, so wrong numbers pass. In 6 million symbols at 1 to 2.2 pixels per module 178 did without this, 3 at 8 and none here, and no photograph is lost.
+ */
+const MARGIN = 12;
+
+/**
+ * Whether the characters can be told from their nearest neighbours.
+ *
+ * The nearest have two edges moved by a module, because one alone would make the odd elements add up to an odd number, which none does. The two characters with the closest neighbours decide, as in the other symbologies.
+ */
+const isClear = (
+  { widths }: ScanRow,
+  characters: readonly Character[]
+): boolean => {
+  const isBar = ({ from, step }: Character, i: number): boolean =>
+    (from + i * step) % 2 === 1;
+
+  // How much wider than drawn a bar is.
+  let growth = 0;
+  for (const character of characters) {
+    const { elements, from, step, unit } = character;
+    for (const [i, modules] of elements.entries()) {
+      if (isBar(character, i)) {
+        growth += widths[from + i * step] - modules * unit;
+      }
+    }
+  }
+  growth /= characters.length * 4;
+
+  const leads = characters.map((character) => {
+    const { elements, from, step, unit } = character;
+    const measured = elements.map(
+      (_, i) =>
+        widths[from + i * step] - (isBar(character, i) ? growth : -growth)
+    );
+    const misfit = (modules: readonly number[]): number => {
+      let sum = 0;
+      let previous = 0;
+      for (const [i, width] of measured.entries()) {
+        const off = width - modules[i] * unit;
+        sum += off ** 2;
+        if (i > 0) sum += (off + previous) ** 2;
+        previous = off;
+      }
+      return sum;
+    };
+
+    const own = misfit(elements);
+    let lead = Infinity;
+    for (let first = 0; first < 6; first++) {
+      for (let second = first + 1; second < 7; second++) {
+        for (const [a, b] of [
+          [1, 1],
+          [1, -1],
+          [-1, 1],
+          [-1, -1]
+        ]) {
+          const moved = [...elements];
+          moved[first] += a;
+          moved[first + 1] -= a;
+          moved[second] += b;
+          moved[second + 1] -= b;
+          if (moved.every((modules) => modules > 0)) {
+            lead = Math.min(lead, misfit(moved) - own);
+          }
+        }
+      }
+    }
+    return lead;
+  });
+
+  const [closest, next] = leads.toSorted((a, b) => a - b);
+  return closest + next >= MARGIN;
 };
 
 /** Which finder the five runs from `from` are, or `-1`. */
@@ -217,8 +303,10 @@ export const databar = (): Symbology => {
 
     let checksum = 0;
     const values: number[] = [];
+    const read: Character[] = [];
     for (const [index, character] of characters.entries()) {
       if (character === null) return null;
+      read.push(character);
       checksum += character.checksum * 4 ** index;
       values.push(character.value);
     }
@@ -227,7 +315,7 @@ export const databar = (): Symbology => {
     let expected = 9 * left + right;
     if (expected > 72) expected--;
     if (expected > 8) expected--;
-    if (checksum % 79 !== expected) return null;
+    if (checksum % 79 !== expected || !isClear(row, read)) return null;
 
     let number =
       4_537_077 * (1597 * values[0] + values[1]) + 1597 * values[2] + values[3];
