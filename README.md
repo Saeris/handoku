@@ -34,7 +34,7 @@ Measured against the 718-image [BoofCV benchmark][boofcv] — photographs, not r
 
 | Decoder     | Recognition |
 | ----------- | ----------- |
-| **handoku** | **74.4%**   |
+| **handoku** | **96.9%**   |
 | BoofCV      | 60.69%      |
 | ZBar        | 38.95%      |
 | ZXing       | 31.87%      |
@@ -46,7 +46,7 @@ QR versions 1 to 40 at every error-correction level, in every ISO/IEC 18004 mode
 
 There are no character-set tables. Text is decoded by the platform's `TextDecoder`: a symbol that declares a character set through ECI is read in that set, and byte data that declares none is read as UTF-8 if it is valid UTF-8, as Shift JIS if it shows clear signs of Japanese, and as ISO-8859-1 otherwise.
 
-`decodeMatrix`, which reads an already sampled module grid, also returns the payload `bytes`, the `segments` with their modes and character sets, and the `fnc1` and `structuredAppend` headers where a symbol has them. Where this runtime cannot decode a character set, `textComplete` is `false`, the text holds U+FFFD in that place, and the bytes are still exact. Structured Append symbols are reported one at a time, and joining them is up to the caller: join `bytes` rather than text, because a character can straddle two symbols.
+Beside its text, a symbol comes with the payload `bytes`, the `segments` with their modes and character sets, and the `fnc1` and `structuredAppend` headers where a symbol has them. Where this runtime cannot decode a character set, `textComplete` is `false`, the text holds U+FFFD in that place, and the bytes are still exact. Structured Append symbols are reported one at a time, and joining them is up to the caller: join `bytes` rather than text, because a character can straddle two symbols.
 
 ### Decoding one image
 
@@ -56,23 +56,27 @@ import { createQrDecoder, toGray } from "@saeris/handoku";
 const decoder = createQrDecoder();
 const symbol = decoder.decode(toGray(rgba, width, height));
 
-symbol?.value; // the payload, or null if nothing was found
+symbol?.value; // the payload, or undefined if nothing was found
+symbol?.cornerPoints; // where it is in the image
 ```
+
+`cornerPoints` are the four outer corners of the symbol in pixels of the image you passed in, clockwise from the symbol's own top-left. A decode stops at `timeBudgetMs`, 120 by default. For a still image pass `{ timeBudgetMs: 0 }`, which takes as long as it takes and reads the most.
 
 ### Scanning with a camera
 
 Three pieces: a worker holding the decoder, something to turn a camera into greyscale frames, and a loop between them.
 
-The worker is not optional. The retry ladder deliberately outruns its own time budget — the budget is checked between attempts, not inside them — so a synchronous decode stalls the preview on exactly the frames someone is lining up.
+Use a worker. A decode takes tens of milliseconds, and up to its time budget on a frame that is hard to read, so a synchronous one stalls the preview on exactly the frames someone is lining up.
 
 ```ts
 // decoder.worker.ts
 import { serveDecoder } from "@saeris/handoku/worker";
 
-// No time budget: a worker has no preview to block, so the ladder may run to
-// exhaustion. Worth roughly twenty points of recognition over the 120ms a
-// synchronous decode has to respect.
-serveDecoder(self, { timeBudgetMs: 0 });
+// A worker has no preview to block, so it can afford more than the 120ms default.
+// On the benchmark 120ms reads 75%, one second 95% and no limit 97%, but with no
+// limit a frame that cannot be read may take ten seconds, and by then the camera
+// has a better one.
+serveDecoder(self, { timeBudgetMs: 1000 });
 ```
 
 ```ts
@@ -168,7 +172,7 @@ camera.stop();
 
 A scanned payload is untrusted input. If you turn one into a link, restrict it to `http:` and `https:` and show the raw text beside it — `new URL()` happily accepts `javascript:`.
 
-For a camera that should keep trying across frames rather than exhausting the ladder on one, `createProgressiveScanner` spends a small budget per frame and raises it while a symbol is in view.
+For a camera without a worker, `createProgressiveScanner` spends a small budget per frame and raises it while a symbol is in view.
 
 Coverage per condition, and the negative results behind it, live in [plan/qr-coverage.md](plan/qr-coverage.md). Both move often.
 
@@ -286,13 +290,14 @@ A phone needs the second one: a camera only opens over HTTPS or on `localhost`. 
 
 ## 🧪 Development
 
-| What           | Command               | Notes                                                              |
-| -------------- | --------------------- | ------------------------------------------------------------------ |
-| Everything     | `vp run ci`           | `vp pack && vp check && vp test`, what CI runs.                    |
-| Tests          | `vp test`             | Pure TypeScript.                                                   |
-| Recognition    | `yarn bench:corpus`   | The 718-image corpus, sharded across workers.                      |
-| Barcodes       | `yarn bench:barcodes` | The ArTe-Lab corpus; reports misreads separately from recognition. |
-| Decode profile | `yarn bench`          | Still images, for `deoptkit`.                                      |
+| What           | Command                      | Notes                                                              |
+| -------------- | ---------------------------- | ------------------------------------------------------------------ |
+| Everything     | `vp run ci`                  | `vp pack && vp check && vp test`, what CI runs.                    |
+| Tests          | `vp test`                    | Pure TypeScript.                                                   |
+| Recognition    | `yarn bench:corpus`          | The 718-image corpus, sharded across workers.                      |
+| Barcodes       | `yarn bench:barcodes`        | The ArTe-Lab corpus; reports misreads separately from recognition. |
+| Decode profile | `yarn bench`                 | Still images, for `deoptkit`.                                      |
+| False reads    | `node bench/false-reads.mjs` | QR symbols read from photographs that have none.                   |
 
 The benchmarks run the built output rather than the source, so run `vp pack` first. The corpora are downloaded on demand into a gitignored `.corpus/` and are never part of the published package:
 

@@ -1,0 +1,5 @@
+---
+"@saeris/handoku": minor
+---
+
+The QR reader has been rewritten and reads far more photographs: 97% of the 718-image BoofCV benchmark with no time limit, up from 78%, and 75% within the default 120ms budget, up from 58%. It is also several times faster. Curved labels, very dense symbols, glare, blur, mirrored symbols and symbols with a hidden corner are where the difference is largest. `cornerPoints` are now the four outer corners of the symbol, in pixels of the image you passed in, clockwise from the symbol's own top-left; before, they were the centres of the finder patterns, sometimes in the coordinates of a resized copy, so remove any padding you add when drawing a box from them. `timeBudgetMs` is now honoured to within a few tens of milliseconds instead of overrunning by seconds, so a worker can be given a real limit: 1000 is a good one. A decoder no longer holds on to the frames it has seen. `createQrDecoder` results now carry `bytes`, `segments` and the other payload fields. `retryBlurred` no longer does anything and is deprecated, and `withClearance`, which the reader no longer needs, is gone.
