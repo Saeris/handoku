@@ -24,7 +24,8 @@
  */
 
 import type { DecodedSymbol, GrayImage } from "../types.js";
-import { createQrDecoder, type QrDecoderOptions } from "./decoder.js";
+import { createQrDecoder } from "../qr-decoder.js";
+import type { QrDecoderOptions } from "./decoder.js";
 
 /** A scanner that improves its effort as frames arrive. */
 export interface ProgressiveScanner {

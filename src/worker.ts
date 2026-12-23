@@ -22,7 +22,8 @@
  * beyond the decoder, so it can be bundled as a worker entry by any tool.
  */
 
-import { createQrDecoder, type QrDecoderOptions } from "./qr/decoder.js";
+import { createQrDecoder } from "./qr-decoder.js";
+import type { QrDecoderOptions } from "./qr/decoder.js";
 import type { DecodedSymbol } from "./types.js";
 
 /** A frame handed to the worker. */

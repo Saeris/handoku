@@ -11,7 +11,8 @@
  * own entry point, `@saeris/handoku/linear`, for the same reason.
  */
 
-export { createQrDecoder } from "./qr/decoder.js";
+export { createQrDecoder } from "./qr-decoder.js";
+export { toGray } from "./to-gray.js";
 export {
   createProgressiveScanner,
   createWorkerScanner
@@ -31,8 +32,7 @@ export {
   binarizeGlobal,
   blur,
   close,
-  downscale,
-  toGray
+  downscale
 } from "./binarize.js";
 
 export { decodeMatrix } from "./qr/decode-matrix.js";

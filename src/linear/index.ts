@@ -7,7 +7,27 @@
  * for the other's tables.
  */
 
-export { createLinearDecoder } from "./decoder.js";
+import { assertBudget, assertGrayImage } from "../guard.js";
+import type { DecodedSymbol, GrayImage, SymbolDecoder } from "../types.js";
+import {
+  createLinearDecoder as createPipeline,
+  type LinearDecoderOptions
+} from "./decoder.js";
+
+/** Create a decoder for the EAN/UPC family. Stateless: one instance can decode any number of frames. */
+export const createLinearDecoder = (
+  options: LinearDecoderOptions = {}
+): SymbolDecoder => {
+  assertBudget(options.timeBudgetMs);
+  const pipeline = createPipeline(options);
+
+  return {
+    decode: (image: GrayImage): DecodedSymbol | null => {
+      assertGrayImage(image);
+      return pipeline.decode(image);
+    }
+  };
+};
 export type { LinearDecoderOptions } from "./decoder.js";
 export { decodeRow, runsInRow } from "./scanline.js";
 export type { LinearMatch } from "./scanline.js";
