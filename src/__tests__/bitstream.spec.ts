@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { readBitstream } from "../qr/bitstream.js";
+import { decodeText } from "../qr/charset.js";
 import {
   bits,
   byteSegment,
@@ -297,9 +298,27 @@ describe(`byte data with no declared character set`, () => {
     ],
     [
       `half-width katakana words are recognised without any double-byte character`,
-      [0xc3, 0xbd, 0xde],
-      `ﾃｽﾞ`,
+      [0xca, 0xde, 0xb0, 0xba, 0xb0, 0xc4, 0xde],
+      `ﾊﾞｰｺｰﾄﾞ`,
       `shift_jis`
+    ],
+    [
+      `German umlauts in a row are not katakana, though every byte is one`,
+      [0xc4, 0xd6, 0xdc],
+      `ÄÖÜ`,
+      `iso-8859-1`
+    ],
+    [
+      `nor with an eszett after them`,
+      [0xc4, 0xd6, 0xdc, 0xdf],
+      `ÄÖÜß`,
+      `iso-8859-1`
+    ],
+    [
+      `measurement signs in a row are not katakana either`,
+      [0xb0, 0xb1, 0xb2],
+      `°±²`,
+      `iso-8859-1`
     ],
     [
       `two accented capitals are not enough to call a Latin-1 word Japanese`,
@@ -321,6 +340,65 @@ describe(`byte data with no declared character set`, () => {
     ]
   ])(`%s`, (_, bytes, value, charset) => {
     expect(guess(...bytes)).toStrictEqual([value, charset]);
+  });
+
+  it.each([
+    [`a runtime without strict decoding`, true],
+    [`a runtime with no TextDecoder at all`, false]
+  ])(`reads UTF-8 correctly on %s`, (_, exists) => {
+    // WHY: a Node built without ICU rejects \`fatal\`. Taking that to mean "not UTF-8" turned every accented letter into two wrong ones and reported the text as complete.
+    vi.stubGlobal(
+      `TextDecoder`,
+      exists
+        ? class {
+            constructor(_label: string, options?: { fatal?: boolean }) {
+              if (options?.fatal === true) throw new TypeError(`no fatal`);
+            }
+          }
+        : undefined
+    );
+
+    const result = read(...byteSegment(...utf8(`café 日本語 🔍`)));
+    expect(result?.value).toBe(`café 日本語 🔍`);
+    expect(result?.textComplete).toBe(true);
+    expect(read(...eciHeader(7), ...byteSegment(0xb6))?.textComplete).toBe(
+      false
+    );
+  });
+
+  it.each([
+    [`an overlong slash`, [0xc0, 0xaf]],
+    [`an overlong three-byte form`, [0xe0, 0x80, 0xaf]],
+    [`an overlong four-byte form`, [0xf0, 0x80, 0x80, 0xaf]],
+    [`a surrogate half`, [0xed, 0xa0, 0x80]],
+    [`a code point past the last`, [0xf4, 0x90, 0x80, 0x80]],
+    [`a lone continuation byte`, [0x80]],
+    [`a character cut short`, [0x61, 0xe6, 0x97]]
+  ])(`does not take %s for UTF-8`, (_, bytes) => {
+    const result = read(...eciHeader(26), ...byteSegment(...bytes));
+
+    expect(result?.textComplete).toBe(false);
+  });
+
+  it(`agrees with the platform on every two-byte sequence and the boundaries of the longer ones`, () => {
+    // WHY: the check is written out by hand, so it needs something to be right against.
+    const platform = new TextDecoder(`utf-8`, { fatal: true });
+    const sequences: number[][] = [];
+    for (let a = 0; a < 256; a++) {
+      for (let b = 0; b < 256; b++) {
+        sequences.push([a, b], [a, b, 0x80], [a, b, 0xbf, 0x80]);
+      }
+    }
+    const disagreements = sequences.filter((bytes) => {
+      let expected: string | null = null;
+      try {
+        expected = platform.decode(Uint8Array.from(bytes));
+      } catch {
+        // Not UTF-8.
+      }
+      return decodeText(Uint8Array.from(bytes), `utf-8`) !== expected;
+    });
+    expect(disagreements).toStrictEqual([]);
   });
 
   it(`reads one message one way, even when a later segment alone would pass as UTF-8`, () => {

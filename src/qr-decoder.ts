@@ -2,7 +2,7 @@
  * The public QR decoder: the pipeline behind the entry-point checks.
  */
 
-import { assertBudget, assertGrayImage } from "./guard.js";
+import { assertGrayImage, assertQrOptions } from "./guard.js";
 import { createQrDecoder as createPipeline } from "./qr/decoder.js";
 import type { QrDecoderOptions } from "./qr/decoder.js";
 import type { DecodedSymbol, GrayImage, SymbolDecoder } from "./types.js";
@@ -15,14 +15,13 @@ import type { DecodedSymbol, GrayImage, SymbolDecoder } from "./types.js";
 export const createQrDecoder = (
   options: QrDecoderOptions = {}
 ): SymbolDecoder => {
-  const settings = { ...options };
-  assertBudget(settings.timeBudgetMs);
+  assertQrOptions(options);
+  const decoder = createPipeline(options);
 
   return {
     decode: (image: GrayImage): DecodedSymbol | null => {
       assertGrayImage(image);
-      // A fresh pipeline for every image. The pipeline remembers where it found a symbol, keyed by the image object, and never forgets: kept across calls, that retains every frame a camera delivers and answers a reused frame object from the previous frame's position. Building one costs two closures.
-      return createPipeline(settings).decode(image);
+      return decoder.decode(image);
     }
   };
 };

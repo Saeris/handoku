@@ -15,9 +15,9 @@ import {
   createLinearDecoder,
   type LinearDecoderOptions
 } from "../linear/decoder.js";
-import { crop } from "../binarize.js";
 import type { DecodedSymbol, GrayImage } from "../types.js";
 import {
+  crop,
   encodeCode128Raw,
   randoms,
   renderWidths,

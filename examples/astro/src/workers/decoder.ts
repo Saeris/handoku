@@ -12,10 +12,8 @@ import { createQrDecoder } from "@saeris/handoku";
 import { createLinearDecoder } from "@saeris/handoku/linear";
 import { serveDecoder } from "@saeris/handoku/worker";
 
-// No time budget on QR. A worker has no preview to block, so the QR retry
-// ladder may run to exhaustion — worth roughly twenty points of recognition
-// against the 120ms a synchronous decode has to respect.
-const qr = createQrDecoder({ timeBudgetMs: 0 });
+// A second for QR. A worker has no preview to block, so it can afford more than the 120ms default, and nearly everything that reads at all reads within this. With no limit, a frame that looks like a symbol and cannot be read could hold the worker for ten seconds while the camera moves on.
+const qr = createQrDecoder({ timeBudgetMs: 1000 });
 // UPC-E is asked for explicitly, because the library does not enable it by
 // default — six digits is thin evidence and it costs false positives on a
 // corpus that holds none. This is a scanner pointed at real packaging, where

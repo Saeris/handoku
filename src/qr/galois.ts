@@ -70,6 +70,9 @@ export const divide = (a: number, b: number): number => {
   return EXP[LOG[a] + 255 - LOG[b]];
 };
 
+/** The exponent that produces a non-zero element. */
+export const log = (value: number): number => LOG[value];
+
 /** Raise the field's generator to a power. */
 export const exp = (power: number): number => EXP[power % 255];
 

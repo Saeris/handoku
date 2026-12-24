@@ -1,3 +1,4 @@
+import { setImmediate } from "node:timers/promises";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 import { encodeQR } from "etiket/qr";
@@ -5,8 +6,10 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   createProgressiveScanner,
   createQrDecoder,
+  createWorkerScanner,
   decodeMatrix,
-  toGray
+  toGray,
+  type QrDecoderOptions
 } from "../index.js";
 import { createLinearDecoder } from "../linear/index.js";
 import type { GrayImage } from "../types.js";
@@ -120,6 +123,64 @@ describe(`images that are a programmer mistake`, () => {
     ).toBeNull();
   });
 
+  it.each([Int8Array, Uint16Array, Float32Array])(
+    `rejects a %o, whose elements are not the 0 to 255 every step assumes`,
+    (Type) => {
+      // WHY: an Int8Array is the right length and reads every pixel brighter than 127 as darker than black.
+      const data = new Type(100) as unknown as Uint8ClampedArray;
+      expect(() =>
+        createQrDecoder().decode({ data, width: 10, height: 10 })
+      ).toThrow(/^handoku: image data must be a Uint8ClampedArray/u);
+    }
+  );
+
+  it(`accepts bytes from another realm, as a test runner or an iframe supplies`, () => {
+    const data = runInNewContext(
+      `new Uint8ClampedArray(100)`
+    ) as Uint8ClampedArray;
+    expect(
+      createQrDecoder().decode({ data, width: 10, height: 10 })
+    ).toBeNull();
+  });
+
+  it.each([createQrDecoder, createProgressiveScanner])(
+    `%o rejects an unknown polarity when it is made, not at the first frame`,
+    (create) => {
+      const options = { polarity: `inverted` } as unknown as QrDecoderOptions;
+      expect(() => create(options)).toThrow(/^handoku: polarity/u);
+    }
+  );
+
+  it.each([
+    [`createQrDecoder`, createQrDecoder],
+    [`createProgressiveScanner`, createProgressiveScanner],
+    [
+      `createWorkerScanner`,
+      (options: object) =>
+        createWorkerScanner({ postMessage: () => {} }, options)
+    ]
+  ])(`%s says that retryBlurred was removed`, (_, create) => {
+    // WHY: only the type checker would complain otherwise, and JavaScript has none. The option would be passed for years and do nothing.
+    const options = { retryBlurred: true } as object;
+    expect(() => create(options)).toThrow(
+      /^handoku: the retryBlurred option was removed/u
+    );
+  });
+
+  it(`createWorkerScanner says where the options it no longer takes belong`, () => {
+    for (const name of [
+      `initialBudgetMs`,
+      `maxBudgetMs`,
+      `growth`,
+      `timeBudgetMs`,
+      `polarity`
+    ]) {
+      expect(() =>
+        createWorkerScanner({ postMessage: () => {} }, { [name]: 1 })
+      ).toThrow(/^handoku: .* was removed\. .*serveDecoder/u);
+    }
+  });
+
   it(`rejects a NaN time budget, which would silently mean no limit at all`, () => {
     expect(() => createQrDecoder({ timeBudgetMs: Number.NaN })).toThrow(
       /^handoku:/u
@@ -196,7 +257,7 @@ describe(`a long-lived decoder`, () => {
     const collect = runInNewContext(`gc`) as () => void;
     const decoder = createQrDecoder({ timeBudgetMs: 0 });
 
-    // Three finder patterns and no data: unreadable, so the ladder runs through the stages that locate the symbol.
+    // Three finder patterns and no data: unreadable, so every step that keeps something about the frame gets to.
     const frame = (): WeakRef<GrayImage> => {
       const width = 200;
       const data = new Uint8ClampedArray(width * width).fill(255);
@@ -220,10 +281,10 @@ describe(`a long-lived decoder`, () => {
     };
 
     const seen = frame();
-    await new Promise<void>((resolve) => {
-      setTimeout(resolve, 0);
-    });
-    collect();
+    for (let i = 0; i < 20 && seen.deref() !== undefined; i++) {
+      await setImmediate();
+      collect();
+    }
 
     expect(seen.deref()).toBeUndefined();
   }, 60_000);

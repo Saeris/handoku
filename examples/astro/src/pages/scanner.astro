@@ -297,9 +297,7 @@ import Base from "../layouts/Base.astro";
     const { width, height } = camera.settings;
     statCamera.textContent = `${width ?? `?`}x${height ?? `?`}`;
 
-    // The decoder runs in a worker so the preview never stutters. A decode
-    // that overruns its budget — which the ladder does — would otherwise drop
-    // frames on exactly the frames someone is trying to line up.
+    // The decoder runs in a worker so the preview never stutters. A frame that is hard to read takes up to the decoder's whole budget, which would otherwise freeze the preview just when someone is trying to line it up.
     const worker = new Worker(
       new URL(`../workers/decoder.ts`, import.meta.url),
       { type: `module` }

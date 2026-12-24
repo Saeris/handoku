@@ -78,6 +78,22 @@ export const place = (
   return { data, width, height };
 };
 
+/** Cut a rectangle out of a picture, as the edge of a frame does. */
+export const crop = (
+  image: GrayImage,
+  x: number,
+  y: number,
+  width: number,
+  height: number
+): GrayImage => {
+  const data = new Uint8ClampedArray(width * height);
+  for (let row = 0; row < height; row++) {
+    const from = (y + row) * image.width + x;
+    data.set(image.data.subarray(from, from + width), row * width);
+  }
+  return { data, width, height };
+};
+
 /** Deterministic, so a failure is reproducible. */
 export const randoms = (seed: number): (() => number) => {
   let state = seed;

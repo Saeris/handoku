@@ -62,99 +62,6 @@ export const toGray = (
   return { data, width, height };
 };
 
-/** Pickers for {@link closeGray}: dilation keeps the darker value, erosion the lighter. */
-const darker = (best: number, value: number): number =>
-  value < best ? value : best;
-const lighter = (best: number, value: number): number =>
-  value > best ? value : best;
-
-/**
- * Enlarge by an integer factor, replicating pixels.
- *
- * The mirror of {@link downscale}, and it exists for the same reason in
- * reverse. Local binarization thresholds over a fixed 8px block, so what
- * matters is not the module size in pixels but its RATIO to that block. A
- * symbol far from the camera can land at two or three pixels per module, at
- * which point one block spans several modules and averages them into a single
- * verdict — the data is destroyed before geometry ever runs.
- *
- * Enlarging the frame changes that ratio without inventing detail. Measured on
- * the benchmark corpus, a 2x pass takes `nominal` from 99 of 125 to 106 and
- * `rotations` from 36 of 44 to 37.
- *
- * Nearest-neighbour rather than interpolation, deliberately. Smooth
- * interpolation manufactures intermediate greys along every module edge, which
- * is exactly the ambiguity the threshold then has to resolve; replication
- * leaves each measured value untouched and changes only the block-to-module
- * ratio, which is the whole point.
- */
-/**
- * Cut a rectangular region out of a frame.
- *
- * For stages whose cost scales with pixel count but whose subject occupies a
- * small part of the frame. Measured across the corpus, a symbol's finder
- * bounding box covers a median **13%** of the image it sits in — so a stage
- * that must enlarge in order to work can enlarge that instead of everything.
- *
- * The region is clamped rather than validated, so a caller may pad generously
- * past an edge without checking.
- */
-/**
- * Morphological closing on the greyscale image, before any threshold.
- *
- * {@link close} does the same job on a binarized matrix, and by then the
- * information it needs is gone: a 1-bit speckle can only be flipped to its
- * neighbours' bit, where a grey speckle is filled with their actual
- * intensities. Thresholding is the most destructive step in the pipeline —
- * eight bits to one — so an operation that benefits from intensity has to run
- * before it, not after.
- *
- * That ordering is worth real coverage. Measured across the categories where
- * speckle and highlights dominate, running the closing on grey rather than
- * bits recovers images that the binary form cannot: `glare` +5, with
- * `damaged`, `monitor` and `bright_spots` each gaining as well. A specular
- * highlight is exactly the case — its edges are graded in the grey image and
- * hard-clipped after thresholding.
- *
- * Dark-on-light convention: dilation of the dark foreground is a local
- * minimum, erosion a local maximum. Separable, like its binary counterpart.
- */
-export const closeGray = (image: GrayImage, radius = 1): GrayImage => {
-  const { width, height, data } = image;
-  const pass = new Uint8ClampedArray(width * height);
-  const output = new Uint8ClampedArray(width * height);
-
-  const sweep = (
-    source: Uint8ClampedArray,
-    target: Uint8ClampedArray,
-    vertical: boolean,
-    pick: (best: number, value: number) => number,
-    seed: number
-  ): void => {
-    for (let y = 0; y < height; y++) {
-      for (let x = 0; x < width; x++) {
-        let best = seed;
-        for (let offset = -radius; offset <= radius; offset++) {
-          const sx = vertical ? x : x + offset;
-          const sy = vertical ? y + offset : y;
-          if (sx < 0 || sy < 0 || sx >= width || sy >= height) continue;
-          best = pick(best, source[sy * width + sx]);
-        }
-        target[y * width + x] = best;
-      }
-    }
-  };
-
-  // Dilate the dark, then erode it back: speckle inside a dark region is
-  // swallowed, while the region's own extent is preserved.
-  sweep(data, pass, false, darker, 255);
-  sweep(pass, output, true, darker, 255);
-  sweep(output, pass, false, lighter, 0);
-  sweep(pass, output, true, lighter, 0);
-
-  return { data: output, width, height };
-};
-
 /**
  * Average each pixel with its neighbours ABOVE and BELOW, and nothing else.
  *
@@ -206,46 +113,99 @@ export const averageColumns = (image: GrayImage, radius = 3): GrayImage => {
   return { data: output, width, height };
 };
 
-export const crop = (
-  image: GrayImage,
-  left: number,
-  top: number,
-  width: number,
-  height: number
-): GrayImage => {
-  const x0 = Math.max(0, Math.min(image.width - 1, Math.round(left)));
-  const y0 = Math.max(0, Math.min(image.height - 1, Math.round(top)));
-  const x1 = Math.max(x0 + 1, Math.min(image.width, Math.round(left + width)));
-  const y1 = Math.max(y0 + 1, Math.min(image.height, Math.round(top + height)));
+/** Turn a greyscale image into its negative, so that a light-on-dark symbol can be read as any other. */
+export const invertGray = ({ data, width, height }: GrayImage): GrayImage => ({
+  data: data.map((value) => 255 - value),
+  width,
+  height
+});
 
-  const outWidth = x1 - x0;
-  const outHeight = y1 - y0;
-  const data = new Uint8ClampedArray(outWidth * outHeight);
-
-  for (let y = 0; y < outHeight; y++) {
-    const source = (y0 + y) * image.width + x0;
-    data.set(image.data.subarray(source, source + outWidth), y * outWidth);
-  }
-
-  return { data, width: outWidth, height: outHeight };
-};
-
-export const upscale = (image: GrayImage, factor: number): GrayImage => {
-  if (factor <= 1) return image;
-
+/**
+ * Enlarge by an integer factor, interpolating between pixels.
+ *
+ * The mirror of {@link downscale}. Local binarization compares each pixel with the average of a fixed 8px block, so a symbol at two pixels a module has whole modules averaged away before its geometry is looked at. Enlarging changes the ratio of module to block. The values between samples matter because a finder's edge that falls between two pixels is otherwise rounded to one of them, which at this size is half a module.
+ */
+export const enlarge = (image: GrayImage, factor: number): GrayImage => {
+  const { data: source } = image;
   const width = image.width * factor;
   const height = image.height * factor;
   const data = new Uint8ClampedArray(width * height);
 
+  // Every row mixes the same pairs of columns, so they are worked out once.
+  const lefts = new Int32Array(width);
+  const rights = new Int32Array(width);
+  const mixes = new Float64Array(width);
+  for (let x = 0; x < width; x++) {
+    const sx = Math.max(0, (x + 0.5) / factor - 0.5);
+    lefts[x] = Math.trunc(sx);
+    rights[x] = Math.min(image.width - 1, lefts[x] + 1);
+    mixes[x] = sx - lefts[x];
+  }
+
+  const column = new Float64Array(image.width);
   for (let y = 0; y < height; y++) {
-    const sourceRow = Math.floor(y / factor) * image.width;
-    const targetRow = y * width;
+    const sy = Math.max(0, (y + 0.5) / factor - 0.5);
+    const top = Math.trunc(sy);
+    const upper = top * image.width;
+    const lower = Math.min(image.height - 1, top + 1) * image.width;
+    const mix = sy - top;
+    for (let x = 0; x < image.width; x++) {
+      const above = source[upper + x];
+      column[x] = above + (source[lower + x] - above) * mix;
+    }
+    const row = y * width;
     for (let x = 0; x < width; x++) {
-      data[targetRow + x] = image.data[sourceRow + Math.floor(x / factor)];
+      const left = column[lefts[x]];
+      data[row + x] = left + (column[rights[x]] - left) * mixes[x];
     }
   }
 
   return { data, width, height };
+};
+
+/** Half the side of the square a pixel is compared with, and how much darker than its average counts as dark. */
+const LOCAL_RADIUS = 12;
+const LOCAL_BIAS = 1;
+
+/**
+ * Binarize each pixel against the average of the pixels around it, however little contrast there is.
+ *
+ * {@link binarize} calls a block of low contrast blank, which keeps walls and paper clean and is right nearly always. It also blanks a finder washed out by glare. This keeps the finder, at the price of turning every flat region to noise, so it is only useful to something that can tell a pattern from noise.
+ */
+export const binarizeLocalMean = ({
+  data,
+  width,
+  height
+}: GrayImage): BitMatrix => {
+  // Sums over every rectangle from the origin, so that any window costs four reads.
+  const stride = width + 1;
+  const sums = new Float64Array(stride * (height + 1));
+  for (let y = 0; y < height; y++) {
+    let row = 0;
+    for (let x = 0; x < width; x++) {
+      row += data[y * width + x];
+      sums[(y + 1) * stride + x + 1] = sums[y * stride + x + 1] + row;
+    }
+  }
+
+  const bits = new Uint8Array(width * height);
+  for (let y = 0; y < height; y++) {
+    const top = Math.max(0, y - LOCAL_RADIUS) * stride;
+    const bottom = Math.min(height, y + LOCAL_RADIUS + 1) * stride;
+    for (let x = 0; x < width; x++) {
+      const left = Math.max(0, x - LOCAL_RADIUS);
+      const right = Math.min(width, x + LOCAL_RADIUS + 1);
+      const sum =
+        sums[bottom + right] -
+        sums[top + right] -
+        sums[bottom + left] +
+        sums[top + left];
+      const count = ((bottom - top) / stride) * (right - left);
+      bits[y * width + x] =
+        data[y * width + x] < sum / count - LOCAL_BIAS ? 1 : 0;
+    }
+  }
+  return { bits, width, height };
 };
 
 /**
@@ -387,11 +347,11 @@ export const close = (matrix: BitMatrix): BitMatrix => {
   // three 1x3 neighbourhoods. That turns nine reads per pixel into six, and
   // removes the inner bounds checks and early-exit branches entirely.
   //
-  // Worth doing: measured with deoptkit, this function was 54 of 327 JS ticks
-  // — 17% of the decoder's CPU — as the LAST rung in the retry ladder.
+  // Worth doing: it runs over every pixel, and was 17% of the decoder's CPU
+  // when the QR reader still used it.
   // Two buffers, not four. The four sweeps read one and write the other in
   // turn, so they can ping-pong: on a 1280x720 frame the old form allocated
-  // 3.7MB per call, and this runs on half of every ladder rung's passes.
+  // 3.7MB per call.
   // Profiled under viewfinder load it was 14% of JS time with the garbage
   // collector visible behind it.
   const scratch = new Uint8Array(width * height);
@@ -443,6 +403,31 @@ export const close = (matrix: BitMatrix): BitMatrix => {
   return { bits: output, width, height };
 };
 
+/** {@link downscale} by two, which every frame starts with, written out because the general loop takes several times as long. */
+const halve = (image: GrayImage): GrayImage => {
+  const { data: source, width: stride } = image;
+  const width = Math.max(1, Math.trunc(stride / 2));
+  const height = Math.max(1, Math.trunc(image.height / 2));
+  // A side of one pixel has no second one to average with.
+  const right = stride > 1 ? 1 : 0;
+  const below = image.height > 1 ? stride : 0;
+  const data = new Uint8ClampedArray(width * height);
+  for (let y = 0; y < height; y++) {
+    const from = 2 * y * stride;
+    const to = y * width;
+    for (let x = 0; x < width; x++) {
+      const at = from + 2 * x;
+      data[to + x] =
+        (source[at] +
+          source[at + right] +
+          source[at + below] +
+          source[at + below + right]) /
+        4;
+    }
+  }
+  return { data, width, height };
+};
+
 /**
  * Downscale by box-averaging whole blocks of pixels.
  *
@@ -463,6 +448,7 @@ export const close = (matrix: BitMatrix): BitMatrix => {
  */
 export const downscale = (image: GrayImage, factor: number): GrayImage => {
   if (factor <= 1) return image;
+  if (factor === 2) return halve(image);
 
   const width = Math.max(1, Math.floor(image.width / factor));
   const height = Math.max(1, Math.floor(image.height / factor));
@@ -496,9 +482,8 @@ export const downscale = (image: GrayImage, factor: number): GrayImage => {
  *
  * Binarization spends nearly all its time computing an adaptive threshold
  * surface; inverting only changes the final comparison against it. Since the
- * decoder tries both polarities on every rung of its retry ladder, computing
- * the surface twice wastes half of that work — measured at 31 of 279 ticks,
- * 11% of the decoder's CPU. Flipping the bits costs one pass over the array.
+ * decoder tries both polarities, computing the surface twice wastes half of
+ * that work. Flipping the bits costs one pass over the array.
  */
 export const invertMatrix = (matrix: BitMatrix): BitMatrix => {
   const bits = new Uint8Array(matrix.bits.length);
@@ -714,19 +699,22 @@ export const binarize = (
   const { averages, global } = blockAverages(image, blocksWide, blocksHigh);
   const thresholds = smoothThresholds(averages, blocksWide, blocksHigh, global);
 
-  const bits = new Uint8Array(image.width * image.height);
+  const { data, width, height } = image;
+  const bits = new Uint8Array(width * height);
+  const light = invert ? 1 : 0;
 
-  for (let y = 0; y < image.height; y++) {
-    const blockY = Math.min(blocksHigh - 1, Math.floor(y / BLOCK_SIZE));
-
-    for (let x = 0; x < image.width; x++) {
-      const blockX = Math.min(blocksWide - 1, Math.floor(x / BLOCK_SIZE));
-      const threshold = thresholds[blockY * blocksWide + blockX];
-      const dark = image.data[y * image.width + x] < threshold;
-
-      bits[y * image.width + x] = (invert ? !dark : dark) ? 1 : 0;
+  // A run of eight pixels shares a threshold, so it is looked up once for each.
+  for (let y = 0; y < height; y++) {
+    const row = y * width;
+    const blocks = Math.trunc(y / BLOCK_SIZE) * blocksWide;
+    for (let block = 0; block < blocksWide; block++) {
+      const threshold = thresholds[blocks + block];
+      const end = row + Math.min(width, (block + 1) * BLOCK_SIZE);
+      for (let at = row + block * BLOCK_SIZE; at < end; at++) {
+        bits[at] = data[at] < threshold ? 1 - light : light;
+      }
     }
   }
 
-  return { bits, width: image.width, height: image.height };
+  return { bits, width, height };
 };

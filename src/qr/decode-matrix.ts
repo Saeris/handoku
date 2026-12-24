@@ -12,7 +12,8 @@ import {
   bitsToCodewords,
   blockStructure,
   deinterleave,
-  interleaveMap
+  interleaveMap,
+  reservedChecks
 } from "./blocks.js";
 import { readBitstream } from "./bitstream.js";
 import {
@@ -107,7 +108,8 @@ export const decodeMatrix = (
         ...correctBlock(
           [...block.data, ...block.error],
           structure.errorCodewordsPerBlock,
-          erasures[index]
+          erasures[index],
+          reservedChecks(version, format.errorCorrectionLevel)
         )
       );
     } catch (error) {

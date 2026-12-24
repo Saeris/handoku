@@ -127,7 +127,13 @@ export interface DecodedSymbol extends Partial<QrPayload> {
    * `]C1` is the one that matters: a Code 128 that opens with FNC1, which makes it a GS1-128 whose value is application identifiers rather than free text.
    */
   readonly symbologyIdentifier?: string;
-  /** Corners in the coordinates of the image passed in, clockwise. A linear symbol's start from the corner nearest the image's top left, whichever way up the symbol is. */
+  /**
+   * Where the symbol is, in pixels of the image passed in.
+   *
+   * For a QR symbol, the four outer corners of its outline, without the quiet zone. They run clockwise as seen in the image and start at the symbol's own top-left, the corner between its other two finders, so a symbol that is upside down starts at the bottom right of the image.
+   *
+   * A linear symbol's run clockwise too, but start from the corner nearest the image's top left, whichever way up the symbol is.
+   */
   readonly cornerPoints: readonly Point[];
 }
 
