@@ -1,10 +1,9 @@
 import { encodeDataMatrix, encodeGS1DataMatrix } from "etiket/datamatrix";
 import { describe, expect, it } from "vite-plus/test";
-import type { DataMatrixMode } from "../datamatrix/codewords.js";
 import { decodeDataMatrix } from "../datamatrix/decode-matrix.js";
 import { placement } from "../datamatrix/placement.js";
 import { SYMBOL_SIZES, type SymbolSize } from "../datamatrix/sizes.js";
-import type { BitMatrix } from "../types.js";
+import type { BitMatrix, DataMatrixMode } from "../types.js";
 import {
   encodeWithBwip,
   nameOf,

@@ -107,3 +107,11 @@ export const SYMBOL_SIZES: readonly SymbolSize[] = [
 export const symbolSize = (rows: number, columns: number): SymbolSize | null =>
   SYMBOL_SIZES.find((size) => size.rows === rows && size.columns === columns) ??
   null;
+
+/** A size by its rows and columns, as in `8x32`. */
+export type DataMatrixSize = `${number}x${number}`;
+
+/** Every size there is, the squares first, then the rectangles, then the extended rectangles. */
+export const DATA_MATRIX_SIZES: readonly DataMatrixSize[] = SYMBOL_SIZES.map(
+  ({ rows, columns }): DataMatrixSize => `${rows}x${columns}`
+);

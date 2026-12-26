@@ -9,49 +9,13 @@
  */
 
 import { decodeText, eciCharset, guessCharset } from "../qr/charset.js";
-import type { QrFnc1 } from "../types.js";
-
-/** How a run of a Data Matrix payload was packed. */
-export type DataMatrixMode =
-  | `ascii`
-  | `c40`
-  | `text`
-  | `x12`
-  | `edifact`
-  | `base256`;
-
-/** One run of a Data Matrix payload, as the symbol encoded it. */
-export interface DataMatrixSegment {
-  readonly mode: DataMatrixMode;
-  /** This segment's share of {@link DataMatrixPayload.bytes}. */
-  readonly bytes: Uint8Array;
-  /** The ECI assignment number in force, when the symbol declared one. */
-  readonly eci?: number;
-  /** The `TextDecoder` label the segment was read as: declared when `eci` is set, otherwise a guess. Absent when `eci` names no known character set. */
-  readonly charset?: string;
-}
-
-/** A symbol's place in a message split across up to 16 symbols. */
-export interface DataMatrixStructuredAppend {
-  /** Zero-based position of this symbol. */
-  readonly index: number;
-  /** Number of symbols in the message. */
-  readonly total: number;
-  /** A number shared by the symbols of one message, and with luck by no others. Unlike QR's parity it cannot be checked against the message. */
-  readonly fileId: number;
-}
-
-/** What a Data Matrix symbol says. The counterpart of `QrPayload`. */
-export interface DataMatrixPayload {
-  readonly value: string;
-  /** The payload bytes, one for each character except where the character set needs more. */
-  readonly bytes: Uint8Array;
-  readonly segments: readonly DataMatrixSegment[];
-  /** `false` when this runtime could not decode part of the payload in its character set. The text then holds U+FFFD there, and `bytes` still holds everything. */
-  readonly textComplete: boolean;
-  readonly fnc1?: QrFnc1;
-  readonly structuredAppend?: DataMatrixStructuredAppend;
-}
+import type {
+  DataMatrixMode,
+  DataMatrixPayload,
+  DataMatrixSegment,
+  DataMatrixStructuredAppend,
+  QrFnc1
+} from "../types.js";
 
 /** What the codewords mean in ASCII mode, besides characters (1 to 128), pairs of digits (130 to 229) and the latches in {@link LATCHES}. */
 const CODEWORD = {

@@ -40,12 +40,13 @@ export const photograph = (
   matrix: readonly (readonly boolean[])[],
   { width, height, corners, dark = 0, light = 255, bend = 0 }: PhotographOptions
 ): GrayImage => {
-  const size = matrix.length;
+  const rows = matrix.length;
+  const columns = matrix[0].length;
   const printed = [
     { x: 0, y: 0 },
-    { x: size, y: 0 },
-    { x: size, y: size },
-    { x: 0, y: size }
+    { x: columns, y: 0 },
+    { x: columns, y: rows },
+    { x: 0, y: rows }
   ];
   const toSymbol = fitTransform(
     corners.map((source, i) => ({ source, target: printed[i] }))

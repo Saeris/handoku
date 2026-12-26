@@ -6,8 +6,8 @@
 
 import { BinaryField, type Field } from "../qr/galois.js";
 import { certainty, repairBlock } from "../qr/reed-solomon.js";
-import type { BitMatrix } from "../types.js";
-import { readCodewords, type DataMatrixPayload } from "./codewords.js";
+import type { BitMatrix, DataMatrixPayload } from "../types.js";
+import { readCodewords } from "./codewords.js";
 import { placement } from "./placement.js";
 import { symbolSize, type SymbolSize } from "./sizes.js";
 

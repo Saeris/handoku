@@ -1,0 +1,321 @@
+/**
+ * From two solid edges to a decoded symbol.
+ *
+ * The alternating edges opposite them give the size and place the far corner. The grid through all four corners is then fitted to everything the size alone says is printed, and decoded only if those modules read as they should.
+ */
+
+import { softModules } from "../qr/soft-modules.js";
+import type { GrayImage, Point } from "../types.js";
+import {
+  decodeDataMatrix,
+  type DataMatrixDecodeResult
+} from "./decode-matrix.js";
+import type { Legs } from "./finder.js";
+import {
+  brightness,
+  knownModules,
+  refineGrid,
+  sampleModules,
+  type Corners,
+  type Fit
+} from "./grid.js";
+import { sharpen } from "./sharpen.js";
+import type { SymbolSize } from "./sizes.js";
+import { followTiming, type TimingEdge } from "./timing.js";
+
+/** A symbol that was read, and where it is. */
+export interface Reading {
+  readonly payload: DataMatrixDecodeResult;
+  /** The outer corners, clockwise as seen in the image from the symbol's own top left. */
+  readonly corners: Corners;
+}
+
+/** Least difference in brightness between a leg and the margin beside it. */
+const MIN_CONTRAST = 6;
+/** Sizes to fit a grid for. The count along the edges is exact when they are clean, and off by a few when they are not. */
+const MAX_FITS = 4;
+/** Agreement with the fixed pattern at which no other size needs trying, and below which there is no symbol. */
+const CLEAR_FIT = 0.85;
+const MIN_FIT = 0.35;
+/** The share of the finder's modules, solid and alternating, that may read as the wrong colour: 4 of the 36 in a 10x10, 11 of the 92 in a 24x24. */
+const MAX_WRONG = 0.12;
+/** How sure a module has to be of its colour, where 1 is as dark or as light as its neighbourhood gets, not to be passed on as doubtful. */
+const DOUBTFUL = 0.3;
+
+const distance = (a: Point, b: Point): number =>
+  Math.hypot(b.x - a.x, b.y - a.y);
+
+/** How much lighter the outside of the legs is than the inside: the median along both. */
+const contrastOf = (
+  image: GrayImage,
+  { corner, first, second, module }: Legs
+): number => {
+  const differences: number[] = [];
+  for (const [end, other] of [
+    [first, second],
+    [second, first]
+  ]) {
+    const scale = module / distance(corner, other);
+    const dx = (other.x - corner.x) * scale;
+    const dy = (other.y - corner.y) * scale;
+    for (let i = 1; i < 12; i++) {
+      const x = corner.x + ((end.x - corner.x) * i) / 12;
+      const y = corner.y + ((end.y - corner.y) * i) / 12;
+      differences.push(
+        brightness(image, x - 0.6 * dx, y - 0.6 * dy) -
+          brightness(image, x + 0.5 * dx, y + 0.5 * dy)
+      );
+    }
+  }
+  differences.sort((a, b) => a - b);
+  return differences[differences.length >> 1];
+};
+
+/** The alternating edges, named by the leg they start from. */
+interface Edges {
+  readonly fromFirst: TimingEdge | null;
+  readonly fromSecond: TimingEdge | null;
+}
+
+/** The more telling of two readings of one edge. */
+const better = (
+  a: TimingEdge | null,
+  b: TimingEdge | null
+): TimingEdge | null => {
+  if (a === null || b === null) return a ?? b;
+  if (a.isWhole !== b.isWhole) return a.isWhole ? a : b;
+  return b.modules > a.modules ? b : a;
+};
+
+const followEdges = (
+  image: GrayImage,
+  { corner, first, second, module }: Legs,
+  contrast: number
+): Edges => {
+  const followFirst = (size: number): TimingEdge | null =>
+    followTiming(image, corner, first, second, size, contrast);
+  const followSecond = (size: number): TimingEdge | null =>
+    followTiming(image, corner, second, first, size, contrast);
+
+  const fromFirst = followFirst(module);
+  const fromSecond = followSecond(module);
+  // An edge that was followed to its end says how large a module is far better than the thickness of a leg does.
+  if (fromFirst?.isWhole === true && fromSecond?.isWhole !== true) {
+    const measured = distance(corner, second) / fromFirst.modules;
+    return {
+      fromFirst,
+      fromSecond: better(fromSecond, followSecond(measured))
+    };
+  }
+  if (fromSecond?.isWhole === true && fromFirst?.isWhole !== true) {
+    const measured = distance(corner, first) / fromSecond.modules;
+    return { fromFirst: better(fromFirst, followFirst(measured)), fromSecond };
+  }
+  return { fromFirst, fromSecond };
+};
+
+/** Where two lines cross, each through two points. */
+const crossing = (
+  [a, b]: readonly [Point, Point],
+  [c, d]: readonly [Point, Point]
+): Point | null => {
+  const abx = b.x - a.x;
+  const aby = b.y - a.y;
+  const cdx = d.x - c.x;
+  const cdy = d.y - c.y;
+  const denominator = abx * cdy - aby * cdx;
+  if (Math.abs(denominator) < 1e-6) return null;
+  const t = ((c.x - a.x) * cdy - (c.y - a.y) * cdx) / denominator;
+  return { x: a.x + t * abx, y: a.y + t * aby };
+};
+
+/** The corner that nothing solid reaches: where the outsides of the alternating edges meet, or for want of one of those, where a flat symbol would have it. */
+const farCorner = (
+  { corner, first, second, module }: Legs,
+  { fromFirst, fromSecond }: Edges
+): Point => {
+  const flat = {
+    x: first.x + second.x - corner.x,
+    y: first.y + second.y - corner.y
+  };
+  const outside = (edge: TimingEdge | null, start: Point): [Point, Point] => {
+    if (edge === null) return [start, flat];
+    // The edge was followed along its middle, half a module in.
+    const scale = (0.5 * module) / distance(corner, start);
+    const dx = (start.x - corner.x) * scale;
+    const dy = (start.y - corner.y) * scale;
+    const from = edge.boundaries[0];
+    const to = edge.boundaries.at(-1) ?? from;
+    return [
+      { x: from.x + dx, y: from.y + dy },
+      { x: to.x + dx, y: to.y + dy }
+    ];
+  };
+  return (
+    crossing(outside(fromFirst, first), outside(fromSecond, second)) ?? flat
+  );
+};
+
+interface Candidate {
+  readonly size: SymbolSize;
+  /** The rows run along the first leg in a symbol as printed, and along the second in the mirror image of a rectangle. For a square there is no telling yet. */
+  readonly isMirrored: boolean;
+  readonly distance: number;
+}
+
+/** How far a count along an edge is from what a size would have there. */
+const off = (modules: number, edge: TimingEdge | null): number => {
+  if (edge === null) return 2;
+  const short = modules - edge.modules;
+  // An edge that was lost part of the way along says only that there are at least so many.
+  return edge.isWhole || short < 0 ? Math.abs(short) : Math.min(3, short * 0.4);
+};
+
+/** The sizes that go with what was counted, the nearest first. */
+const likelySizes = (
+  sizes: readonly SymbolSize[],
+  { fromFirst, fromSecond }: Edges,
+  { corner, first, second }: Legs
+): Candidate[] => {
+  const ratio = distance(corner, first) / distance(corner, second);
+  const found: Candidate[] = [];
+  for (const size of sizes) {
+    for (const isMirrored of size.rows === size.columns
+      ? [false]
+      : [false, true]) {
+      const alongFirst = isMirrored ? size.columns : size.rows;
+      const alongSecond = isMirrored ? size.rows : size.columns;
+      // Perspective foreshortens one side against the other, up to about a half.
+      const skew = Math.abs(Math.log((ratio * alongSecond) / alongFirst));
+      if (skew > 0.8) continue;
+      // Each leg is as long as the alternating edge that starts from the other one's end.
+      const distanceOff =
+        off(alongFirst, fromSecond) + off(alongSecond, fromFirst) + 2 * skew;
+      if (distanceOff < 6) {
+        found.push({ size, isMirrored, distance: distanceOff });
+      }
+    }
+  }
+  return found.toSorted((a, b) => a.distance - b.distance);
+};
+
+/** How dark each module is against its surroundings. A rectangle is repeated until it is as tall as it is wide, because that is the shape `softModules` takes. */
+const judgeModules = (
+  grays: Float32Array,
+  { rows, columns }: SymbolSize
+): Float32Array => {
+  if (rows === columns) return softModules(grays, rows);
+  const square = new Float32Array(columns * columns);
+  for (let i = 0; i < square.length; i++) square[i] = grays[i % grays.length];
+  return softModules(square, columns).slice(0, grays.length);
+};
+
+/** The share of the modules whose colour the size decides that have the other one. */
+const shareWrong = (soft: Float32Array, known: Uint8Array): number => {
+  let wrong = 0;
+  let count = 0;
+  for (let i = 0; i < known.length; i++) {
+    if (known[i] === 2) continue;
+    count++;
+    if (soft[i] > 0 !== (known[i] === 1)) wrong++;
+  }
+  return wrong / count;
+};
+
+/** Flip a square over the diagonal from bottom left to top right, which leaves its finder pattern where it was. */
+const flip = (soft: Float32Array, side: number): Float32Array => {
+  const out = new Float32Array(soft.length);
+  for (let y = 0; y < side; y++) {
+    for (let x = 0; x < side; x++) {
+      out[(side - 1 - x) * side + (side - 1 - y)] = soft[y * side + x];
+    }
+  }
+  return out;
+};
+
+const decodeSoft = (
+  soft: Float32Array,
+  { rows, columns }: SymbolSize
+): DataMatrixDecodeResult | null =>
+  decodeDataMatrix(
+    {
+      bits: Uint8Array.from(soft, (value) => (value > 0 ? 1 : 0)),
+      width: columns,
+      height: rows
+    },
+    Uint8Array.from(soft, (value) => (Math.abs(value) < DOUBTFUL ? 1 : 0))
+  );
+
+/** Fit a grid for each likely size and keep the one that shows best. */
+const fitGrid = (
+  image: GrayImage,
+  legs: Legs,
+  sizes: readonly SymbolSize[],
+  contrast: number,
+  expired: () => boolean
+): (Candidate & { readonly fit: Fit }) | null => {
+  const edges = followEdges(image, legs, contrast);
+  if (edges.fromFirst === null && edges.fromSecond === null) return null;
+  const { corner, first, second } = legs;
+  const far = farCorner(legs, edges);
+
+  let best: (Candidate & { readonly fit: Fit }) | null = null;
+  const candidates = likelySizes(sizes, edges, legs);
+  for (const candidate of candidates.slice(0, MAX_FITS)) {
+    if (expired()) return null;
+    const corners: Corners = candidate.isMirrored
+      ? [second, far, first, corner]
+      : [first, far, second, corner];
+    const fit = refineGrid(image, candidate.size, corners, contrast, expired);
+    if (fit === null || (best !== null && fit.score <= best.fit.score)) {
+      continue;
+    }
+    best = { ...candidate, fit };
+    if (fit.score > CLEAR_FIT) break;
+  }
+  return best === null || best.fit.score < MIN_FIT ? null : best;
+};
+
+/** Read the symbol that has these legs, or return `null` if they are not a symbol's or it is past reading. */
+export const readSymbol = (
+  image: GrayImage,
+  legs: Legs,
+  sizes: readonly SymbolSize[],
+  expired: () => boolean
+): Reading | null => {
+  const contrast = contrastOf(image, legs);
+  if (contrast < MIN_CONTRAST) return null;
+  const fitted = fitGrid(image, legs, sizes, contrast, expired);
+  if (fitted === null || expired()) return null;
+
+  const { size, isMirrored, fit } = fitted;
+  const [topLeft, topRight, bottomRight, bottomLeft] = fit.corners;
+  const known = knownModules(size);
+  const plain = judgeModules(sampleModules(image, size, fit.grid), size);
+  let likeliest: { soft: Float32Array; wrong: number } | null = null;
+  for (const sharpened of [false, true]) {
+    if (expired()) return null;
+    const soft = sharpened ? sharpen(plain, known, size.columns) : plain;
+    const wrong = shareWrong(soft, known);
+    if (wrong > MAX_WRONG) continue;
+    const payload = decodeSoft(soft, size);
+    if (payload !== null) {
+      return {
+        payload,
+        corners: isMirrored
+          ? [topLeft, bottomLeft, bottomRight, topRight]
+          : [topLeft, topRight, bottomRight, bottomLeft]
+      };
+    }
+    if (likeliest === null || wrong < likeliest.wrong) {
+      likeliest = { soft, wrong };
+    }
+  }
+
+  // A mirrored rectangle shows itself by lying the wrong way round, but a mirrored square has the finder it always had. It gets one try, since each is another chance of reading something that is not there.
+  if (likeliest === null || size.rows !== size.columns) return null;
+  const payload = decodeSoft(flip(likeliest.soft, size.rows), size);
+  return payload === null
+    ? null
+    : { payload, corners: [bottomRight, bottomLeft, topLeft, topRight] };
+};
