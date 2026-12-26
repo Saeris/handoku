@@ -19,7 +19,7 @@
  */
 // oxlint-disable no-bitwise -- a random number generator IS bitwise arithmetic.
 
-import { availableParallelism } from "node:os";
+import { availableParallelism, constants, setPriority } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
@@ -177,6 +177,8 @@ const photograph = (widths, next, grain) => {
 const bare = (value) => value.replace(/^0+(?=\d)/, ``);
 
 if (isMainThread) {
+  // This runs for minutes to an hour on every core it is given. At the lowest priority, whatever else the machine is doing goes first.
+  setPriority(constants.priority.PRIORITY_LOW);
   const args = process.argv.slice(2);
   const option = (name, fallback) => {
     const index = args.indexOf(name);
