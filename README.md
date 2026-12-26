@@ -350,6 +350,23 @@ Symbols cut by the edge of the frame were tested apart, because hardly any photo
 
 Small symbols are where a barcode comes back with the wrong digits. Of two million made up in each format, from one to six pixels per module, none did. The price is that small ones are refused: a product code under one and a half pixels per module, and most `code_128`, `code_93` and `databar` symbols under about the same.
 
+**That holds for a symbol in focus. A small one that is also out of focus can still come back wrong.** Of 300,000 made up in each format, at one and a half to five pixels per module and blurred by a tenth of a module to a whole one, with every product format asked for:
+
+| Format                              | Read    | Wrong | What came back                                   |
+| ----------------------------------- | ------- | ----- | ------------------------------------------------ |
+| `ean_13`                            | 105,572 | 82    | Another EAN-13, or a `upc_e` when that was asked |
+| `upc_a`                             | 105,564 | 96    | Another UPC-A                                    |
+| `ean_8`                             | 107,968 | 80    | Another EAN-8                                    |
+| `upc_e`                             | 109,855 | 0     |                                                  |
+| `code_128`                          | 108,885 | 2     | Two digits wrong                                 |
+| `code_39`                           | 96,522  | 63    | A piece of the symbol, as a shorter one          |
+| `codabar`                           | 100,545 | 13    | A piece of the symbol, as a shorter one          |
+| `code_93`, `itf`, `databar` as such | 308,546 | 0     |                                                  |
+
+That is about one blurred product code in 1,200 of those read. The wrong digits are a 1 for a 7 or a 2 for an 8, two at a time, so the check digit passes. A number made only of those four digits came back wrong between once in 50 and once in 150. One `databar` in 300,000 came back as a `upc_e`. A blur moves the edges the same way in every row, so the rows agree on the wrong digits.
+
+No photograph in the collections does any of this, the half of ArTe-Lab without autofocus included, so these figures are for made-up symbols and say how often it can happen, not how often it does. `yarn bench:blurred` reproduces them.
+
 A misread is the number to watch. A QR symbol reconstructs or it does not. A barcode has no error correction, so it can come back wrong, and a confident wrong answer is far worse than none.
 
 The lever for blur is **sampling more rows**, not processing any one row harder: the half without autofocus reads 20% at 24 rows, 27% at 64, 32% at 128 and 33% at the default 256.
@@ -375,6 +392,7 @@ yarn corpus:blackbox   # fetch the ZXing and zxing-cpp images (~121 MB, Apache-2
 yarn bench:linear      # every format over everything fetched
 yarn bench:linear-cost # time per frame
 yarn bench:cropped     # cut, covered and very small symbols, made up
+yarn bench:blurred     # small symbols out of focus, made up
 yarn corpus:deal       # fetch the DEAL photographs, for a check nothing is tuned on
 yarn bench:deal        # score them
 ```
