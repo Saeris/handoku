@@ -2,7 +2,7 @@
  * A grid laid over the image, and how well what is printed on every symbol of that size shows through it.
  */
 
-import { fitTransform, type Transform } from "../qr/sample.js";
+import type { Transform } from "../qr/sample.js";
 import type { GrayImage, Point } from "../types.js";
 import type { SymbolSize } from "./sizes.js";
 
@@ -30,17 +30,38 @@ export const brightness = (
   return upper + (lower - upper) * fy;
 };
 
-/** The transform from modules, `columns` across and `rows` down, to pixels. */
+/**
+ * The transform from modules, `columns` across and `rows` down, to pixels. `null` when the corners do not go round in order, which no view of a flat symbol does.
+ *
+ * Four points fix it exactly, so it is written out here instead of solved for: a search for the grid needs thousands of them.
+ */
 export const gridThrough = (
   { rows, columns }: Pick<SymbolSize, "rows" | "columns">,
   [topLeft, topRight, bottomRight, bottomLeft]: Corners
-): Transform | null =>
-  fitTransform([
-    { source: { x: 0, y: 0 }, target: topLeft },
-    { source: { x: columns, y: 0 }, target: topRight },
-    { source: { x: columns, y: rows }, target: bottomRight },
-    { source: { x: 0, y: rows }, target: bottomLeft }
-  ]);
+): Transform | null => {
+  const rightX = topRight.x - bottomRight.x;
+  const rightY = topRight.y - bottomRight.y;
+  const bottomX = bottomLeft.x - bottomRight.x;
+  const bottomY = bottomLeft.y - bottomRight.y;
+  // How far the corners are from being a parallelogram's is what the perspective has to account for.
+  const skewX = topLeft.x - topRight.x + bottomRight.x - bottomLeft.x;
+  const skewY = topLeft.y - topRight.y + bottomRight.y - bottomLeft.y;
+  const area = rightX * bottomY - bottomX * rightY;
+  const across = (skewX * bottomY - bottomX * skewY) / area;
+  const down = (rightX * skewY - skewX * rightY) / area;
+  if (!(across > -1 && down > -1 && across + down > -1)) return null;
+  return {
+    a11: (topRight.x - topLeft.x + across * topRight.x) / columns,
+    a12: (topRight.y - topLeft.y + across * topRight.y) / columns,
+    a13: across / columns,
+    a21: (bottomLeft.x - topLeft.x + down * bottomLeft.x) / rows,
+    a22: (bottomLeft.y - topLeft.y + down * bottomLeft.y) / rows,
+    a23: down / rows,
+    a31: topLeft.x,
+    a32: topLeft.y,
+    a33: 1
+  };
+};
 
 /** Where a point of the symbol falls in the image. */
 export const project = (t: Transform, x: number, y: number): Point => {
@@ -93,11 +114,17 @@ export const knownModules = ({
   return known;
 };
 
-/** What a pose is judged by: places in the symbol, in modules, each with the place it is compared with. */
-export interface Probe {
-  /** `x, y, x, y` for each pair: the first is dark in a symbol of this size and the second light. */
-  readonly pairs: Float64Array;
+/** What a grid is judged by: places in the symbol, in modules, each with the place it is compared with. As `x, y, x, y` for each pair, the first dark in a symbol of this size and the second light. */
+type Pairs = Float64Array;
+
+/** Few pairs to find roughly where the grid goes, and more to settle it. */
+interface Probe {
+  readonly rough: Pairs;
+  readonly fine: Pairs;
 }
+
+const ROUGH_PAIRS = 150;
+const FINE_PAIRS = 600;
 
 /** How far from the middle of a module it is looked at. Points near the edges are what notice a grid that is slightly off. */
 const SPREAD = 0.3;
@@ -135,13 +162,20 @@ const makeProbe = (size: SymbolSize): Probe => {
       if (isLight(x, y - 1)) add(x, y, x, y - 1);
     }
   }
-  return { pairs: Float64Array.from(pairs) };
+  /** At most this many, taken evenly from all round the symbol. The step is odd so that it does not keep to one side of the modules. */
+  const thin = (most: number): Pairs => {
+    const step = Math.ceil(pairs.length / 4 / most) | 1;
+    return Float64Array.from(
+      pairs.filter((_, i) => Math.trunc(i / 4) % step === 0)
+    );
+  };
+  return { rough: thin(ROUGH_PAIRS), fine: thin(FINE_PAIRS) };
 };
 
 const probes = new Map<SymbolSize, Probe>();
 
 /** The probe for a size, made when it is first asked for. */
-export const probeOf = (size: SymbolSize): Probe => {
+const probeOf = (size: SymbolSize): Probe => {
   const made = probes.get(size) ?? makeProbe(size);
   probes.set(size, made);
   return made;
@@ -152,9 +186,9 @@ export const probeOf = (size: SymbolSize): Probe => {
  *
  * Each pair counts by the sign of its difference and, up to the contrast of the legs, by its size, so one glint cannot outvote a row of modules.
  */
-export const agreement = (
+const agreement = (
   image: GrayImage,
-  { pairs }: Probe,
+  pairs: Pairs,
   grid: Transform,
   contrast: number
 ): number => {
@@ -176,8 +210,9 @@ export const agreement = (
   return (sum * 4) / pairs.length;
 };
 
-/** Distances to move a corner by, in modules, from coarse to fine. */
-const NUDGES = [0.5, 0.25, 0.12, 0.06] as const;
+/** Distances to move a corner by, in modules, while finding roughly where the grid goes and while settling it. */
+const ROUGH_NUDGES = [0.5, 0.25] as const;
+const FINE_NUDGES = [0.12, 0.06] as const;
 const DIRECTIONS = [
   [1, 0],
   [-1, 0],
@@ -210,20 +245,21 @@ export interface Fit {
 const span = (a: Point, b: Point): number => Math.hypot(b.x - a.x, b.y - a.y);
 
 /** Move the corners about for as long as the pattern shows through better. */
-export const refineGrid = (
+const improve = (
   image: GrayImage,
   size: SymbolSize,
   start: Corners,
   contrast: number,
+  pairs: Pairs,
+  nudges: readonly number[],
   expired: () => boolean
 ): Fit | null => {
-  const probe = probeOf(size);
   const first = gridThrough(size, start);
   if (first === null) return null;
   let best: Fit = {
     corners: start,
     grid: first,
-    score: agreement(image, probe, first, contrast)
+    score: agreement(image, pairs, first, contrast)
   };
   const module = Math.min(
     span(start[0], start[1]) / size.columns,
@@ -232,7 +268,7 @@ export const refineGrid = (
     span(start[1], start[2]) / size.rows
   );
 
-  for (const nudge of NUDGES) {
+  for (const nudge of nudges) {
     for (let round = 0; round < 4; round++) {
       const before = best.score;
       for (const group of GROUPS) {
@@ -249,7 +285,7 @@ export const refineGrid = (
           const corners: Corners = [moved[0], moved[1], moved[2], moved[3]];
           const grid = gridThrough(size, corners);
           if (grid === null) continue;
-          const score = agreement(image, probe, grid, contrast);
+          const score = agreement(image, pairs, grid, contrast);
           if (score > best.score + 1e-4) best = { corners, grid, score };
         }
       }
@@ -258,3 +294,39 @@ export const refineGrid = (
   }
   return best;
 };
+
+/** Find roughly where the grid goes, which is enough to tell whether the size is worth more. */
+export const placeGrid = (
+  image: GrayImage,
+  size: SymbolSize,
+  start: Corners,
+  contrast: number,
+  expired: () => boolean
+): Fit | null =>
+  improve(
+    image,
+    size,
+    start,
+    contrast,
+    probeOf(size).rough,
+    ROUGH_NUDGES,
+    expired
+  );
+
+/** Settle a grid that is roughly in place. */
+export const settleGrid = (
+  image: GrayImage,
+  size: SymbolSize,
+  { corners }: Fit,
+  contrast: number,
+  expired: () => boolean
+): Fit | null =>
+  improve(
+    image,
+    size,
+    corners,
+    contrast,
+    probeOf(size).fine,
+    FINE_NUDGES,
+    expired
+  );

@@ -14,7 +14,8 @@ import type { Legs } from "./finder.js";
 import {
   brightness,
   knownModules,
-  refineGrid,
+  placeGrid,
+  settleGrid,
   type Corners,
   type Fit
 } from "./grid.js";
@@ -37,6 +38,8 @@ const MAX_FITS = 4;
 /** Agreement with the fixed pattern at which no other size needs trying, and below which there is no symbol. */
 const CLEAR_FIT = 0.85;
 const MIN_FIT = 0.35;
+/** The most that agreement is expected to gain from settling a grid that is roughly in place. A size that would need more to win is left there. */
+const MOST_GAIN = 0.2;
 /** The share of the finder's modules, solid and alternating, that may read as the wrong colour: 4 of the 36 in a 10x10, 11 of the 92 in a 24x24. */
 const MAX_WRONG = 0.12;
 /** How sure a module has to be of its colour, where 1 is as dark or as light as its neighbourhood gets, not to be passed on as doubtful. */
@@ -279,18 +282,35 @@ const fitGrid = (
   const { corner, first, second } = legs;
   const far = farCorner(legs, edges);
 
-  let best: Fitted | null = null;
-  const candidates = likelySizes(sizes, edges, legs);
-  for (const candidate of candidates.slice(0, MAX_FITS)) {
+  const placed: Fitted[] = [];
+  for (const candidate of likelySizes(sizes, edges, legs).slice(0, MAX_FITS)) {
     if (expired()) return null;
     const corners: Corners = candidate.isMirrored
       ? [second, far, first, corner]
       : [first, far, second, corner];
-    const fit = refineGrid(image, candidate.size, corners, contrast, expired);
+    const fit = placeGrid(image, candidate.size, corners, contrast, expired);
+    if (fit === null) continue;
+    placed.push({ ...candidate, fit, edges });
+    if (fit.score > CLEAR_FIT) break;
+  }
+  placed.sort((a, b) => b.fit.score - a.fit.score);
+
+  let best: Fitted | null = null;
+  for (const candidate of placed) {
+    if (expired()) return null;
+    const least = Math.max(MIN_FIT, best?.fit.score ?? 0);
+    if (candidate.fit.score + MOST_GAIN < least) break;
+    const fit = settleGrid(
+      image,
+      candidate.size,
+      candidate.fit,
+      contrast,
+      expired
+    );
     if (fit === null || (best !== null && fit.score <= best.fit.score)) {
       continue;
     }
-    best = { ...candidate, fit, edges };
+    best = { ...candidate, fit };
     if (fit.score > CLEAR_FIT) break;
   }
   return best === null || best.fit.score < MIN_FIT ? null : best;
