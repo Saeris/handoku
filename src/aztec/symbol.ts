@@ -113,6 +113,28 @@ const isAlone = (
   return dark <= MAX_AROUND;
 };
 
+/** The least of a symbol that has to be in the image, as a share of its area. With little to say, one still reads with half of it cut off by the edge, and the rest of the allowance is for one that is seen at a slant. */
+const LEAST_IN_VIEW = 0.25;
+
+/** Whether enough of a symbol of so many modules is in the image, going by the size and place of its middle. The error correction of a large one takes long, and any 15 modules can claim to be the middle of one. */
+const isInView = (
+  size: number,
+  { width, height }: GrayImage,
+  { size: across, corners }: Fit
+): boolean => {
+  const [a, b, c, d] = corners;
+  const area =
+    Math.abs((c.x - a.x) * (d.y - b.y) - (c.y - a.y) * (d.x - b.x)) / 2;
+  const side = (size * Math.sqrt(area)) / across;
+  const inView = (middle: number, length: number): number =>
+    Math.min(length, middle + side / 2) - Math.max(0, middle - side / 2);
+  return (
+    inView((a.x + b.x + c.x + d.x) / 4, width) *
+      inView((a.y + b.y + c.y + d.y) / 4, height) >=
+    LEAST_IN_VIEW * side * side
+  );
+};
+
 /** Every symbol that the ring could be the middle of. */
 const readRing = (
   soft: Float32Array,
@@ -132,7 +154,11 @@ const readRing = (
     for (const pose of posesOf(kind, at)) {
       const mode = kinds.includes(kind) ? readMode(kind, at, pose) : null;
       const format = mode === null ? null : formatOf(kind, mode);
-      if (mode !== null && format !== null) {
+      if (
+        mode !== null &&
+        format !== null &&
+        isInView(format.shape.size, image, core)
+      ) {
         found.push({ kind, mode, pose, format });
       }
       if (
@@ -236,7 +262,8 @@ const readLayers = (
         height: size
       },
       Uint8Array.from(soft, (value) => (Math.abs(value) < DOUBTFUL ? 1 : 0)),
-      format
+      format,
+      expired
     );
 
   let grays = sample(image, fit);
@@ -245,7 +272,6 @@ const readLayers = (
   for (let round = 0; ; round++) {
     if (expired()) return null;
     const plain = softModules(grays, size);
-    if (expired()) return null;
     let payload = attempt(plain);
     let soft = plain;
     if (payload === null) {
@@ -256,7 +282,7 @@ const readLayers = (
     if (payload !== null) {
       return { payload, corners: nameCorners(cornersOf(fit), pose) };
     }
-    if (round === MAX_BENDS) return null;
+    if (round === MAX_BENDS || expired()) return null;
     flat ??= straighten(image, fit);
     const bent = bendToModules(
       flat.image,

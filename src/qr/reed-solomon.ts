@@ -65,12 +65,19 @@ const evaluateAt = (
   return value;
 };
 
+/** Codewords worked through between two looks at the clock. */
+const LOOK_EVERY = 64;
+
+const never = (): boolean => false;
+
 /**
  * Repair a block in place, given the positions of any codewords known to be bad.
  *
  * An **erasure** is damage whose position is known and whose value is not. It costs one check codeword to repair where an unknown error costs two, because the decoder does not have to find it.
  *
  * `reserved` check codewords are held back to catch damage that is past repair, so fewer errors and erasures are accepted.
+ *
+ * The time it takes grows with the square of `checks`: next to nothing for QR, and tens of milliseconds for the largest Aztec symbols. If `expired` turns true meanwhile, the block is given up as one that cannot be repaired.
  *
  * Returns how many errors it found beyond the erasures, or -1 when the block cannot be repaired, in which case the block is left as it was. A return of 0 or more means the block is now a valid codeword. It does not mean it is the one that was printed, and {@link certainty} says how far to trust that.
  */
@@ -79,7 +86,8 @@ export const repairBlock = (
   checks: number,
   erasures: readonly number[] = [],
   reserved = 0,
-  field: Field = QR_FIELD
+  field: Field = QR_FIELD,
+  expired: () => boolean = never
 ): number => {
   const syndromes = syndromesOf(block, checks, field);
   if (syndromes === null) return 0;
@@ -89,7 +97,8 @@ export const repairBlock = (
   // Berlekamp-Massey, started from the locator of the erasures. Coefficients are lowest degree first, unlike `Polynomial`.
   let locator = new Uint16Array(checks + 1);
   locator[0] = 1;
-  for (const index of erasures) {
+  for (const [i, index] of erasures.entries()) {
+    if (i % LOOK_EVERY === 0 && expired()) return -1;
     const power = block.length - 1 - index;
     for (let j = checks; j > 0; j--) {
       locator[j] = field.subtract(
@@ -101,6 +110,7 @@ export const repairBlock = (
   const correction = locator.slice();
   let length = erased;
   for (let step = erased; step < checks; step++) {
+    if (step % LOOK_EVERY === 0 && expired()) return -1;
     let discrepancy = 0;
     for (let i = 0; i <= step; i++) {
       discrepancy = field.add(
@@ -156,6 +166,7 @@ export const repairBlock = (
   // Chien search for the positions, and Forney's formula for how much to add to each one to undo its damage.
   const changes: Array<readonly [index: number, amount: number]> = [];
   for (let index = 0; index < block.length; index++) {
+    if (index % LOOK_EVERY === 0 && expired()) return -1;
     const power = block.length - 1 - index;
     const back = (field.order - power) % field.order;
     if (evaluateAt(locator, back, field) !== 0) continue;

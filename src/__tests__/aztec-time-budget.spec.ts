@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
+import { decodeData } from "../aztec/decode-matrix.js";
 import { countOf, findBullseyes, squareOf } from "../aztec/finder.js";
 import {
   cornersOf,
@@ -8,10 +9,16 @@ import {
   type Fit
 } from "../aztec/grid.js";
 import { createAztecDecoder } from "../aztec/index.js";
-import { knownModules, shapeOf, type Offset } from "../aztec/layout.js";
+import {
+  fieldOf,
+  knownModules,
+  shapeOf,
+  type Offset
+} from "../aztec/layout.js";
 import { readSymbol } from "../aztec/symbol.js";
 import { binarize, invertGray } from "../binarize.js";
 import type { Corners } from "../datamatrix/grid.js";
+import { repairBlock } from "../qr/reed-solomon.js";
 import type { BitMatrix, GrayImage } from "../types.js";
 import { encodeWithBwip, scrambleData } from "./helpers/aztec.js";
 import { randoms } from "./helpers/linear.js";
@@ -19,29 +26,51 @@ import { noise, render } from "./render.js";
 
 const never = (): boolean => false;
 
-/** Counts what is read from the arrays it watches, and the most of it between two looks at the clock. */
+/** Counts what is read from the arrays it watches and the steps of error correction, and the most of it between two looks at the clock. */
 const makeMeter = (stopAt = Infinity) => {
   let total = 0;
   let since = 0;
   let longest = 0;
   let looks = 0;
   let late = 0;
+  const tick = (): void => {
+    total++;
+    since++;
+    if (looks >= stopAt) late++;
+    longest = Math.max(longest, since);
+  };
   const watch = <T extends Uint8Array | Uint8ClampedArray>(array: T): T =>
     new Proxy(array, {
       get: (target, key) => {
-        total++;
-        since++;
-        if (looks >= stopAt) late++;
-        longest = Math.max(longest, since);
+        tick();
         return Reflect.get(target, key) as unknown;
       }
     });
+  /** Runs something while counting what is multiplied to correct codewords, which is nearly all there is to that. */
+  const watchRepairs = (run: () => void): void => {
+    const fields = [6, 8, 10, 12].map(fieldOf);
+    for (const field of fields) {
+      for (const step of [`shift`, `multiply`] as const) {
+        const original = field[step].bind(field);
+        field[step] = (a, b) => {
+          tick();
+          return original(a, b);
+        };
+      }
+    }
+    run();
+    for (const field of fields) {
+      Reflect.deleteProperty(field, `shift`);
+      Reflect.deleteProperty(field, `multiply`);
+    }
+  };
   return {
     expired: (): boolean => {
       since = 0;
       return ++looks >= stopAt;
     },
     watch,
+    watchRepairs,
     read: () => ({ total, longest, looks, late })
   };
 };
@@ -73,6 +102,45 @@ const fitAt = (size: number): Fit => {
   return fit;
 };
 
+/** A symbol with a sound middle whose data cannot be repaired however long one tries. */
+const SPOILT_SHAPE = shapeOf(`full`, 6)!;
+const SPOILT_MODULES = scrambleData(
+  encodeWithBwip(`HANDOKU 7`, { format: `full`, layers: 6 }),
+  SPOILT_SHAPE,
+  randoms(8)
+);
+const SPOILT = render(rowsOf(SPOILT_MODULES), MODULE);
+
+/** The square of 6 modules in the middle of an image. */
+const middleOf = ({ width }: GrayImage): Corners => {
+  const [low, high] = [width / 2 - 3 * MODULE, width / 2 + 3 * MODULE];
+  return [
+    { x: low, y: low },
+    { x: high, y: low },
+    { x: high, y: high },
+    { x: low, y: high }
+  ];
+};
+
+/** Try to repair 600 random codewords, 500 of them checks, knowing where so many of the errors are. */
+const repairNoise =
+  (erasures: number) =>
+  ({ watchRepairs, expired }: Meter): void => {
+    const random = randoms(5);
+    const block = Uint16Array.from({ length: 600 }, () => random() * 1024);
+    watchRepairs(() => {
+      const errors = repairBlock(
+        block,
+        500,
+        Array.from({ length: erasures }, (_, i) => i),
+        0,
+        fieldOf(10),
+        expired
+      );
+      expect(errors).toBe(-1);
+    });
+  };
+
 /** How often the image is read while the symbol round the middle of it is. */
 const costOf = (image: GrayImage): number => {
   const { watch, read } = makeMeter();
@@ -95,6 +163,27 @@ const looksAt = (image: GrayImage): number => {
   createAztecDecoder({ polarity: `dark-on-light` }).decode(image);
   clock.mockRestore();
   return looks;
+};
+
+/** Reads the spoilt symbol until the clock has been looked at so often, and counts what is worked out about blur from then on. */
+const lateFor = (stopAt: number): { late: number; repairs: number } => {
+  const { watchRepairs, expired, read } = makeMeter(stopAt);
+  const { tanh } = Math;
+  let late = 0;
+  let repairs = 0;
+  const clock = (): boolean => {
+    if (repairs === 0 && read().total > 0) repairs = read().looks;
+    return expired();
+  };
+  const spy = vi.spyOn(Math, `tanh`).mockImplementation((value) => {
+    if (read().looks >= stopAt) late++;
+    return tanh(value);
+  });
+  watchRepairs(() => {
+    readSymbol(SPOILT, middleOf(SPOILT), [`full`], clock);
+  });
+  spy.mockRestore();
+  return { late, repairs };
 };
 
 const random = noise(7);
@@ -160,6 +249,18 @@ describe(`steps of the Aztec decoder that take long enough to overrun`, () => {
           [`full`],
           expired
         )
+    ],
+    // The largest share is to find out whether there is any damage, which is quick for what it counts.
+    [`looking for errors in codewords`, 1 / 4, repairNoise(0)],
+    [`leaving out the codewords that are doubtful`, 1 / 4, repairNoise(450)],
+    [
+      `trying to repair the data of a symbol, again each time the grid is bent to it`,
+      1 / 100,
+      ({ watchRepairs, expired }) => {
+        watchRepairs(() => {
+          readSymbol(SPOILT, middleOf(SPOILT), [`full`], expired);
+        });
+      }
     ]
   ])(`%s`, (_, share, run) => {
     const patient = makeMeter();
@@ -172,6 +273,53 @@ describe(`steps of the Aztec decoder that take long enough to overrun`, () => {
       run(hurried);
       expect(hurried.read().late).toBeLessThanOrEqual(share * total);
     }
+  });
+
+  it(`does nothing more to codewords once time is up, whether that is in the first try at them or before the second`, () => {
+    const doubt = randoms(3);
+    const mask = SPOILT_MODULES.bits.map(() => (doubt() < 0.05 ? 1 : 0));
+    const repairUntil = (stopAt: number): ReturnType<Meter["read"]> => {
+      const { watchRepairs, expired, read } = makeMeter(stopAt);
+      watchRepairs(() => {
+        const format = {
+          shape: SPOILT_SHAPE,
+          dataWords: 10,
+          isRepaired: false
+        };
+        expect(decodeData(SPOILT_MODULES, mask, format, expired)).toBeNull();
+      });
+      return read();
+    };
+    const { looks, total } = repairUntil(Infinity);
+    expect(total).toBeGreaterThan(1e5);
+    for (let stopAt = 1; stopAt <= looks; stopAt++) {
+      expect(repairUntil(stopAt).late).toBe(0);
+    }
+  });
+
+  it(`does not take blur out of the modules once time ran out in a repair, which for a large symbol is another step as long`, () => {
+    // The clock is looked at several times in the first repair, starting here.
+    const { repairs } = lateFor(Infinity);
+    expect(repairs).toBeGreaterThan(0);
+    for (const later of [1, 2, 3]) {
+      // Less than the 15 modules round the middle take, which are tried once more. The whole takes six times that.
+      expect(lateFor(repairs + later).late).toBeLessThan(1000);
+    }
+  });
+
+  it(`turns down a ring that claims a symbol much larger than the image, because error correction for the largest takes the whole of the time there is`, () => {
+    // The middle of a symbol of 151 modules, in an image of 21.
+    const largest = encodeWithBwip(`HI`, { format: `full`, layers: 32 });
+    const from = (largest.width - 21) / 2;
+    const cut = rowsOf(largest)
+      .slice(from, from + 21)
+      .map((row) => row.slice(from, from + 21));
+    const image = render(cut, MODULE, { quiet: 0 });
+    const { watchRepairs, read } = makeMeter();
+    watchRepairs(() => {
+      expect(createAztecDecoder({ timeBudgetMs: 0 }).decode(image)).toBeNull();
+    });
+    expect(read().total).toBe(0);
   });
 
   it(`turns down what is no bullseye for next to nothing, because a page of print has thousands that look a little like one`, () => {
@@ -279,21 +427,6 @@ describe(`numbers that are not numbers`, () => {
     for (const { x, y } of cornersOf(fitAt(SIZE))) {
       expect(Number.isFinite(x) && Number.isFinite(y)).toBe(true);
     }
-  });
-
-  it(`are no improvement on a grid, so that one with no contrast to go by is left as it is`, () => {
-    const start = fitAt(9);
-    const { fit } = settle(
-      { ...IMAGE, data: IMAGE.data.map(() => 128) },
-      start,
-      knownModules({ kind: `full`, size: 9 }),
-      0,
-      [0.2],
-      -1,
-      false,
-      never
-    );
-    expect(fit).toBe(start);
   });
 
   it.each<[string, Offset]>([

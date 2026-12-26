@@ -164,18 +164,20 @@ const hasMoreChecks = (
   return true;
 };
 
-/** Repair the codewords, or return `null`. */
+/** Repair the codewords, or return `null`, which it also does when time runs out. */
 const repair = (
   words: Uint8Array | Uint16Array,
   checks: number,
   doubtful: readonly number[],
   isRepaired: boolean,
-  field: Field
+  field: Field,
+  expired: () => boolean
 ): Uint8Array | Uint16Array | null => {
   // Without the erasures first. They are guesses, and a block that can do without them has more left to vouch for it.
   for (const erasures of doubtful.length === 0 ? [[]] : [[], doubtful]) {
+    if (expired()) return null;
     const attempt = words.slice();
-    const errors = repairBlock(attempt, checks, erasures, 0, field);
+    const errors = repairBlock(attempt, checks, erasures, 0, field, expired);
     if (errors < 0) continue;
     const bits = certainty(
       words.length,
@@ -212,11 +214,12 @@ const unstuff = (
   return bits.subarray(0, count);
 };
 
-/** Read the data of an upright symbol whose mode message is known. */
+/** Read the data of an upright symbol whose mode message is known. If time runs out, it is given up as unreadable. */
 export const decodeData = (
   { bits: modules }: BitMatrix,
   unreliable: Uint8Array | undefined,
-  { shape, dataWords, isRepaired }: Format
+  { shape, dataWords, isRepaired }: Format,
+  expired: () => boolean
 ): AztecDecodeResult | null => {
   const { kind, layers, size, wordBits, words: count, bits } = shape;
 
@@ -236,7 +239,8 @@ export const decodeData = (
     count - dataWords,
     Array.from(isDoubtful.keys()).filter((i) => isDoubtful[i] === 1),
     isRepaired,
-    fieldOf(wordBits)
+    fieldOf(wordBits),
+    expired
   );
   if (repaired === null) return null;
   const message = unstuff(repaired.subarray(0, dataWords), wordBits);
@@ -322,7 +326,8 @@ export const decodeAztec = (
       const result = decodeData(
         { ...matrix, bits: turnUpright(bits, size, pose) },
         unreliable && turnUpright(unreliable, size, pose),
-        format
+        format,
+        () => false
       );
       if (result !== null) return result;
     }

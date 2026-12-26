@@ -213,6 +213,11 @@ const readFrame = (
 
         let working = 1;
         while (module / (working * 2) >= MIN_MODULE_PIXELS) working *= 2;
+        if (inverted) {
+          // Making the copy to work on is a step of its own, and turning it over is another.
+          imageAt(working, false);
+          if (expired()) return null;
+        }
         const reading = readSymbol(
           imageAt(working, inverted),
           scaleCorners(square, 1 / working),
