@@ -4,7 +4,7 @@
 
 [![CI status][ci_badge]][ci] [![npm][npm_badge]][npm] [![License][license_badge]][license]
 
-A QR code, Data Matrix and product barcode reader with no dependencies: pixels in, string out.
+A QR code, Data Matrix, Aztec and product barcode reader with no dependencies: pixels in, string out.
 
 </div>
 
@@ -17,6 +17,7 @@ A QR code, Data Matrix and product barcode reader with no dependencies: pixels i
 | `@saeris/handoku`            | QR decoding, camera scanners and the image preprocessing |
 | `@saeris/handoku/linear`     | barcodes: EAN/UPC, Code 128, ITF, Code 39 and more       |
 | `@saeris/handoku/datamatrix` | Data Matrix: parts, electronics, medicines and postage   |
+| `@saeris/handoku/aztec`      | Aztec: train, plane and event tickets                    |
 | `@saeris/handoku/worker`     | `serveDecoder`, to run decoding off the main thread      |
 
 ## 📦 Install
@@ -470,6 +471,75 @@ yarn bench:datamatrix --false-reads --sample 1000 # images without one
 
 How it finds a symbol, and what was tried, is in [plan/data-matrix.md](plan/data-matrix.md).
 
+## 🎯 Aztec
+
+`@saeris/handoku/aztec` reads the square codes with a bullseye in the middle, as on train tickets and boarding passes. It has the same shape as the other decoders and is a separate entry point: 33 kB minified, 14 kB gzipped.
+
+```ts
+import { createAztecDecoder } from "@saeris/handoku/aztec";
+import { toGray } from "@saeris/handoku";
+
+const decoder = createAztecDecoder();
+const symbol = decoder.decode(toGray(rgba, width, height));
+
+symbol?.value; // "M1DOE/JANE            E7KLMNO AMSLHRKL 1007 360Y012A0001 100"
+symbol?.kind; // "compact" or "full", and symbol.layers and symbol.size
+symbol?.cornerPoints; // its outer corners, clockwise from its own top left
+```
+
+It is a `SymbolDecoder`, so it runs in the worker scanner alone or beside the others, as [above](#scanning-with-a-camera).
+
+### What it reads
+
+Compact symbols of 1 to 4 layers and full-range ones of 1 to 32, in every mode, with GS1, ECI and Structured Append, which is reported and not reassembled. Turned any way, mirrored, seen at a slant, on a gentle curve, dark on light or light on dark. A symbol that only holds settings for a scanner returns `null`.
+
+```ts
+createAztecDecoder({
+  kinds: ["compact", "full", "rune"], // the first two by default
+  polarity: "dark-on-light", // both by default
+  timeBudgetMs: 1000 // 120 by default, and 0 for no limit
+});
+```
+
+Runes, the smallest Aztec symbols, hold a number up to 255. They have to be asked for because there is so little to them that something else can be taken for one.
+
+`decodeAztec` is exported as well, for modules you have sampled yourself.
+
+### How well it reads
+
+With no time budget and runes asked for. The first group was looked at while the decoder was written, so those figures flatter it. The second was scored when it was finished, and the decoder was not changed afterwards.
+
+| Set                                                                           | Images | Symbols | Read      | Misread |
+| ----------------------------------------------------------------------------- | ------ | ------- | --------- | ------- |
+| _Worked on:_ [ZXing][zxing], test images                                      | 39     | 37      | 37        | 0       |
+| _Worked on:_ [zxing-cpp][zxing-cpp], test images                              | 49     | 47      | 47        | 0       |
+| **Held out:** [Dynamsoft][dynamsoft], made up                                 | 340    | 469     | **459**   | 0       |
+| **Held out:** [CoBRA][cobra], photographs of creased, folded and curved paper | 201    | 201     | **99**    | 0       |
+| **Held out:** [CoBRA][cobra], drawings of symbols on cylinders                | 7,176  | 7,176   | **3,135** | 0       |
+
+Six of the photographs carry the label of the other symbol on the same sheet of paper, and are counted here by what they show. By the labels as published it is 93 read and 6 misread. [The notes](plan/aztec.md#held-out-sets) say how that was settled.
+
+**Nothing was read that was not there** in 1,000 images picked from our other sets, which hold QR codes, barcodes and product photographs. That is a sample, so it says that false reads are rare and not that there are none.
+
+### Limits
+
+- **Symbols that do not lie flat are the weak spot**, as the last two rows show. More than half of them are missed. A gentle bend along the rows or columns of the symbol is followed. A fold, a crease, or a tight curve seen at a slant mostly is not.
+- **The whole bullseye has to be in view.** Error correction covers the data and not the finder.
+- **It returns one symbol per image**, the first that reads.
+- **The default 120ms is enough for most images, but not all.** On one thread of a desktop, it read all the test images worked on and all of the 459 above, and 95 of the 99 photographs.
+- **The budget can be overrun by the length of one step.** Patterns made up to be slow, of up to twelve megapixels, ran over by up to 31ms, and photographs of twelve megapixels by up to 97ms, because thresholding an image that large is a single step.
+- **Without a budget, a pattern of many bullseyes can take minutes.** Of the 1,000 images without a symbol, half took under 0.12s and the worst took 11s. For still images set a second or two, not `0`, unless you know what they hold.
+
+```bash
+yarn corpus:blackbox                        # fetch the sets worked on
+yarn corpus:dynamsoft && yarn corpus:aztec  # and the ones held out
+yarn bench:aztec                            # the sets worked on
+yarn bench:aztec --held-out                 # the ones held out
+yarn bench:aztec --false-reads --sample 1000 # images without one
+```
+
+How it finds a symbol, and what was tried, is in [plan/aztec.md](plan/aztec.md).
+
 ## 🤝 Pairing with hanko
 
 [`@saeris/hanko`][hanko] implements the OAuth 2.0 Device Authorization Grant: a device shows a QR, and someone approves it from their phone. handoku can read that QR. hanko's approval client takes any scanner by injection, so neither package depends on the other, and [hanko's README][hanko] covers the adapter between them.
@@ -502,6 +572,7 @@ A phone needs the second one: a camera only opens over HTTPS or on `localhost`. 
 | Barcodes       | `yarn bench:barcodes`        | The ArTe-Lab corpus; reports misreads separately from recognition. |
 | Every barcode  | `yarn bench:linear`          | Each format over every corpus; reports false positives as well.    |
 | Data Matrix    | `yarn bench:datamatrix`      | Photographs and made-up images; lists every misread.               |
+| Aztec          | `yarn bench:aztec`           | Photographs and made-up images; lists every misread.               |
 | Decode profile | `yarn bench`                 | Still images, for `deoptkit`.                                      |
 | False reads    | `node bench/false-reads.mjs` | QR symbols read from photographs that have none.                   |
 
@@ -512,9 +583,10 @@ yarn corpus           # the BoofCV QR benchmark (~251 MB)
 yarn corpus:barcodes  # the ArTe-Lab barcode corpus (~226 MB, CC BY 3.0)
 yarn corpus:blackbox  # the ZXing and zxing-cpp test images (~121 MB, Apache-2.0)
 yarn corpus:datamatrix # three Data Matrix sets (CC BY 4.0 and CC BY-SA 2.5)
+yarn corpus:aztec     # two Aztec sets (~524 MB, CC BY-SA 2.5)
 ```
 
-The design and coverage notes are in [`plan/`](plan): [the QR decoder's design](plan/qr-decoder.md), [QR coverage](plan/qr-coverage.md), [linear coverage](plan/linear-coverage.md), [Data Matrix](plan/data-matrix.md) and [the method](plan/method.md).
+The design and coverage notes are in [`plan/`](plan): [the QR decoder's design](plan/qr-decoder.md), [QR coverage](plan/qr-coverage.md), [linear coverage](plan/linear-coverage.md), [Data Matrix](plan/data-matrix.md), [Aztec](plan/aztec.md) and [the method](plan/method.md).
 
 ## 🥂 License
 
@@ -525,6 +597,7 @@ The design and coverage notes are in [`plan/`](plan): [the QR decoder's design](
 [zxing-cpp]: https://github.com/zxing-cpp/zxing-cpp
 [karrach]: https://www.mdpi.com/2313-433X/7/9/163
 [se-dmtx]: https://zenodo.org/records/18772915
+[cobra]: https://zenodo.org/records/22656451
 [dynamsoft]: https://github.com/Dynamsoft/datasets-from-dynamsoft
 [artelab]: http://artelab.dista.uninsubria.it/downloads/datasets/barcode/medium_barcode_1d/medium_barcode_1d.html
 [personal-website]: https://saeris.gg
