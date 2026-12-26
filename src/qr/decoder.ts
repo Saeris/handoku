@@ -18,10 +18,10 @@ import {
 } from "../binarize.js";
 import type {
   BitMatrix,
-  DecodedSymbol,
   GrayImage,
   Point,
-  SymbolDecoder
+  QrDecoder,
+  QrSymbol
 } from "../types.js";
 import {
   detectFinders,
@@ -103,7 +103,7 @@ interface Retry {
 
 /** What one attempt at reading a grid came to. */
 interface Reading {
-  readonly symbol: DecodedSymbol | null;
+  readonly symbol: QrSymbol | null;
   /** The best format agreement seen, which says how nearly it read. */
   readonly format: number;
 }
@@ -219,7 +219,7 @@ const readGrid = (
 
   let best = -1;
   let format = -1;
-  const attempt = (soft: Float32Array): DecodedSymbol | null => {
+  const attempt = (soft: Float32Array): QrSymbol | null => {
     const turned = transpose(soft, size);
     const upright = rankFormats(soft, size)[0].score;
     const mirrored = rankFormats(turned, size)[0].score;
@@ -291,7 +291,7 @@ const readSighting = (
   sighting: Sighting,
   retries: Retry[],
   expired: () => boolean
-): DecodedSymbol | null => {
+): QrSymbol | null => {
   const { image, trio, sizes } = sighting;
   for (const guess of sizes) {
     const repaired: RepairedBlocks = new Map();
@@ -335,8 +335,8 @@ const MAX_SHIFTED = 45;
 const retryReading = (
   { sighting, guess, anchors, repaired }: Retry,
   expired: () => boolean
-): DecodedSymbol | null => {
-  const read = (options: MeshOptions): DecodedSymbol | null =>
+): QrSymbol | null => {
+  const read = (options: MeshOptions): QrSymbol | null =>
     expired()
       ? null
       : readGrid(
@@ -428,7 +428,7 @@ const readFrame = (
   polarities: readonly boolean[],
   seen: Sightings,
   expired: () => boolean
-): DecodedSymbol | null => {
+): QrSymbol | null => {
   const shortest = Math.min(original.width, original.height);
   const grays = new Map<number, GrayImage>([[1, original]]);
   const inverses = new Map<number, GrayImage>();
@@ -483,7 +483,7 @@ const readFrame = (
     trio: Trio,
     image: GrayImage,
     scale: number
-  ): DecodedSymbol | null => {
+  ): QrSymbol | null => {
     const sizes = rankSizes(image, trio).slice(0, 2);
     if (sizes.length === 0) return null;
     const evidence =
@@ -497,7 +497,7 @@ const readFrame = (
     { scale, inverted, image }: View,
     candidates: readonly FinderCandidate[],
     tried: CandidateTrio[]
-  ): DecodedSymbol | null => {
+  ): QrSymbol | null => {
     const trios = rankTrios(image, candidates, expired).slice(0, MAX_TRIOS);
     for (const trio of trios) {
       if (expired()) return null;
@@ -518,7 +518,7 @@ const readFrame = (
   };
 
   /** Try the finders that stand out, and then all there are. */
-  const fromFinders = (view: View): DecodedSymbol | null => {
+  const fromFinders = (view: View): QrSymbol | null => {
     const tried: CandidateTrio[] = [];
     return (
       fromTrios(view, view.finders.clearest, tried) ??
@@ -531,7 +531,7 @@ const readFrame = (
     inverted,
     image,
     finders
-  }: View): DecodedSymbol | null => {
+  }: View): QrSymbol | null => {
     const trios = completePairs(image, finders.all(), expired);
     for (const trio of trios.slice(0, MAX_TRIOS)) {
       if (expired()) return null;
@@ -549,7 +549,7 @@ const readFrame = (
     return null;
   };
 
-  const comeBack = (): DecodedSymbol | null => {
+  const comeBack = (): QrSymbol | null => {
     const pending = retries.splice(0);
     pending.sort((a, b) => b.evidence - a.evidence);
     for (const retry of pending.slice(0, MAX_RETRIES)) {
@@ -616,7 +616,7 @@ const POLARITIES: Readonly<
 
 /** What a frame came to, for a caller that decides how much time to give the next. */
 export interface FrameReading {
-  readonly symbol: DecodedSymbol | null;
+  readonly symbol: QrSymbol | null;
   /**
    * Whether a symbol seems to be in view, read or not. Looking takes up to half the budget again, and only when the budget ran out before the finders had been looked for.
    *
@@ -652,11 +652,9 @@ export const createFrameReader =
   };
 
 /** Create a decoder. It keeps nothing between frames, so one can be shared and reused freely. */
-export const createQrDecoder = (
-  options: QrDecoderOptions = {}
-): SymbolDecoder => {
+export const createQrDecoder = (options: QrDecoderOptions = {}): QrDecoder => {
   const read = createFrameReader(options);
   return {
-    decode: (image: GrayImage): DecodedSymbol | null => read(image).symbol
+    decode: (image: GrayImage): QrSymbol | null => read(image).symbol
   };
 };

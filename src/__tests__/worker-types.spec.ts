@@ -111,3 +111,41 @@ describe(`serveDecoder's scope parameter`, () => {
     ).toEqual([]);
   }, 30_000);
 });
+
+describe(`the payload of a decoded symbol`, () => {
+  it(`is known to be QR's when only QR was read, so an app that reads nothing else compiles as it did before there was anything else`, () => {
+    expect(
+      typeErrors(
+        `import { createProgressiveScanner, createQrDecoder } from "../index.js";
+         import type { GrayImage, QrPayload, QrSegment, QrStructuredAppend, SymbolDecoder } from "../index.js";
+         declare const image: GrayImage;
+         export const decoder: SymbolDecoder = createQrDecoder();
+         for (const symbol of [
+           createQrDecoder().decode(image),
+           createProgressiveScanner().scan(image)
+         ]) {
+           const segments: readonly QrSegment[] | undefined = symbol?.segments;
+           const place: QrStructuredAppend | undefined = symbol?.structuredAppend;
+           const payload: Partial<QrPayload> | null = symbol;
+           console.log(segments, place, payload);
+         }`,
+        { lib: [`lib.esnext.d.ts`], types: [`node`] }
+      )
+    ).toEqual([]);
+  }, 30_000);
+
+  it(`can be told by its format where either could have been read, as the changelog says`, () => {
+    expect(
+      typeErrors(
+        `import type { DecodedSymbol, QrSegment, QrSymbol } from "../index.js";
+         import type { DataMatrixSegment, DataMatrixSymbol } from "../datamatrix/index.js";
+         declare const symbol: DecodedSymbol;
+         const isQr = (s: DecodedSymbol): s is QrSymbol => s.format === "qr_code";
+         const isDataMatrix = (s: DecodedSymbol): s is DataMatrixSymbol => s.format === "data_matrix";
+         export const qr: readonly QrSegment[] | undefined = isQr(symbol) ? symbol.segments : undefined;
+         export const dm: readonly DataMatrixSegment[] | undefined = isDataMatrix(symbol) ? symbol.segments : undefined;`,
+        { lib: [`lib.esnext.d.ts`], types: [`node`] }
+      )
+    ).toEqual([]);
+  }, 30_000);
+});

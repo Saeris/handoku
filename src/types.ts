@@ -186,6 +186,14 @@ export interface DecodedSymbol extends Partial<
   readonly cornerPoints: readonly Point[];
 }
 
+/** What a QR decoder yields: a {@link DecodedSymbol} whose payload is known to be QR's. */
+export interface QrSymbol
+  extends
+    Partial<QrPayload>,
+    Pick<DecodedSymbol, "value" | "symbologyIdentifier" | "cornerPoints"> {
+  readonly format: `qr_code`;
+}
+
 /**
  * What the session needs from a decoder.
  *
@@ -199,4 +207,9 @@ export interface DecodedSymbol extends Partial<
  */
 export interface SymbolDecoder {
   decode(image: GrayImage): DecodedSymbol | null;
+}
+
+/** A `SymbolDecoder` whose symbols are known to be QR. */
+export interface QrDecoder {
+  decode(image: GrayImage): QrSymbol | null;
 }

@@ -47,10 +47,12 @@ export type {
   DecodedSymbol,
   GrayImage,
   Point,
+  QrDecoder,
   QrFnc1,
   QrMode,
   QrPayload,
   QrSegment,
   QrStructuredAppend,
+  QrSymbol,
   SymbolDecoder
 } from "./types.js";

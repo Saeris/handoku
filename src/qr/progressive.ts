@@ -10,7 +10,7 @@
  * The decoder itself stays pure and synchronous. This wraps it rather than changing it, so a still image can still have all the time it needs at once.
  */
 
-import type { DecodedSymbol, GrayImage } from "../types.js";
+import type { DecodedSymbol, GrayImage, QrSymbol } from "../types.js";
 import {
   assertGrayImage,
   assertNotRemoved,
@@ -26,7 +26,7 @@ export interface ProgressiveScanner {
    * Returns a symbol as soon as one is read, and `null` otherwise — including
    * while effort is still ramping up.
    */
-  scan(image: GrayImage): DecodedSymbol | null;
+  scan(image: GrayImage): QrSymbol | null;
 
   /**
    * Reset the effort ramp.
@@ -108,7 +108,7 @@ export const createProgressiveScanner = ({
       return budget;
     },
 
-    scan: (image: GrayImage): DecodedSymbol | null => {
+    scan: (image: GrayImage): QrSymbol | null => {
       assertGrayImage(image);
       const { symbol, showsSymbol } = createFrameReader({
         ...decoderOptions,
