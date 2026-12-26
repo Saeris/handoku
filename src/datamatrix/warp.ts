@@ -193,11 +193,13 @@ const placeNodes = (
             const y = bestY + oy;
             if (Math.abs(x) > LIMIT || Math.abs(y) > LIMIT) continue;
             const score = match(x, y);
-            if (score <= best + 1e-4) continue;
-            best = score;
-            bestX = x;
-            bestY = y;
-            hasMoved = true;
+            // Asked this way round, a score that is not a number is no improvement, where the other way it would be one for ever.
+            if (score > best + 1e-4) {
+              best = score;
+              bestX = x;
+              bestY = y;
+              hasMoved = true;
+            }
           }
         }
       }
@@ -265,10 +267,15 @@ const spreadAlong = (
   { top, right }: EdgeBoundaries
 ): Warp => {
   const { nodesAcross, nodesDown } = flatWarp({ rows, columns });
-  const across = (top ?? []).map((point, i) => locate(grid, point).x - (i + 1));
-  const up = (right ?? []).map(
-    (point, i) => locate(grid, point).y - (rows - i - 1)
-  );
+  // A boundary that is nowhere in the symbol says nothing about how far it is from its place.
+  const across = (top ?? []).map((point, i) => {
+    const found = locate(grid, point);
+    return found === null ? 0 : found.x - (i + 1);
+  });
+  const up = (right ?? []).map((point, i) => {
+    const found = locate(grid, point);
+    return found === null ? 0 : found.y - (rows - i - 1);
+  });
   const dx = new Float64Array(nodesAcross * nodesDown);
   const dy = new Float64Array(nodesAcross * nodesDown);
   for (let node = 0; node < dx.length; node++) {

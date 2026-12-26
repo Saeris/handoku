@@ -224,3 +224,48 @@ describe(`steps of the Data Matrix decoder that take long enough to overrun`, ()
     expect(passesOver(200)).toBeLessThan(2 * passesOver(50));
   });
 });
+
+describe(`numbers that are not numbers`, () => {
+  it(`do not send a node back and forth for ever, because nothing looks at the clock there`, () => {
+    let reads = 0;
+    const image: GrayImage = {
+      ...IMAGE,
+      get width() {
+        // A loop with no end cannot be timed out from outside, so it is broken from inside.
+        if (++reads > 1e6) throw new Error(`It would never have ended`);
+        return IMAGE.width;
+      }
+    };
+    const lost = flatWarp(SIZE);
+    lost.dx.fill(Number.NaN);
+    expect(
+      bendToModules(image, SIZE, GRID, lost, SOFT, KNOWN, never)
+    ).not.toBeNull();
+  });
+
+  it(`do not come of a boundary on the horizon of the grid, where no module can be`, () => {
+    // In perspective, the columns close in on x = 10 and never reach it.
+    const grid = {
+      a11: 1,
+      a12: 0,
+      a13: 0.1,
+      a21: 0,
+      a22: 1,
+      a23: 0,
+      a31: 0,
+      a32: 0,
+      a33: 1
+    };
+    const horizon = Array.from({ length: SIDE - 1 }, () => ({ x: 10, y: 5 }));
+    const warp = bendToFinder(
+      IMAGE,
+      SIZE,
+      grid,
+      KNOWN,
+      { top: horizon, right: horizon },
+      never
+    );
+    expect(warp?.dx.every(Number.isFinite)).toBe(true);
+    expect(warp?.dy.every(Number.isFinite)).toBe(true);
+  });
+});
