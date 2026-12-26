@@ -92,8 +92,8 @@ const follow = (
   for (;;) {
     const at = y * width + x;
     seen[at] = 1;
-    path.push(x, y);
-    if (path.length % (2 * PIXELS_PER_LOOK) === 0 && expired()) {
+    path.push(at);
+    if (path.length % PIXELS_PER_LOOK === 0 && expired()) {
       return undefined;
     }
     let next = -1;
@@ -105,7 +105,7 @@ const follow = (
       }
     }
     if (next < 0) break;
-    if (at === start && path.length > 2 && next === first) break;
+    if (at === start && path.length > 1 && next === first) break;
     if (first < 0) first = next;
 
     const nx = x + DX[next];
@@ -127,14 +127,18 @@ const follow = (
   const rows = bottom - top + 1;
   const lefts = Array.from({ length: rows }, () => width);
   const rights = Array.from({ length: rows }, () => -1);
-  for (let i = 0; i < path.length; i += 2) {
-    const row = path[i + 1] - top;
-    lefts[row] = Math.min(lefts[row], path[i]);
-    rights[row] = Math.max(rights[row], path[i]);
+  const outline = new Int32Array(2 * path.length);
+  for (const [i, at] of path.entries()) {
+    const px = at % width;
+    const py = (at - px) / width;
+    lefts[py - top] = Math.min(lefts[py - top], px);
+    rights[py - top] = Math.max(rights[py - top], px);
+    outline[2 * i] = px;
+    outline[2 * i + 1] = py;
   }
   return {
     hull: hullOf({ top, lefts, rights }),
-    outline: Int32Array.from(path)
+    outline
   };
 };
 
