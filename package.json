@@ -99,6 +99,7 @@
     "@saeris/configs": "1.8.1",
     "@types/node": "^25.9.1",
     "@varlock/bumpy": "^1.7.0",
+    "bwip-js": "^4.11.4",
     "etiket": "^0.12.0",
     "sharp": "^0.35.4",
     "typescript": "^6.0.3",

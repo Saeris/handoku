@@ -1360,6 +1360,7 @@ __metadata:
     "@saeris/configs": "npm:1.8.1"
     "@types/node": "npm:^25.9.1"
     "@varlock/bumpy": "npm:^1.7.0"
+    bwip-js: "npm:^4.11.4"
     etiket: "npm:^0.12.0"
     sharp: "npm:^0.35.4"
     typescript: "npm:^6.0.3"
@@ -2171,6 +2172,15 @@ __metadata:
   version: 1.0.0
   resolution: "boolbase@npm:1.0.0"
   checksum: 10/3e25c80ef626c3a3487c73dbfc70ac322ec830666c9ad915d11b701142fab25ec1e63eff2c450c74347acfd2de854ccde865cd79ef4db1683f7c7b046ea43bb0
+  languageName: node
+  linkType: hard
+
+"bwip-js@npm:^4.11.4":
+  version: 4.11.4
+  resolution: "bwip-js@npm:4.11.4"
+  bin:
+    bwip-js: bin/bwip-js.js
+  checksum: 10/8c2ec728dea13112406048e308f240eaf0bb30d330230b840bde1293b697ac293908313c7798d8cba2119e135bb6805c1f55ab5c9ee46570ac8e7ecf5c412bea
   languageName: node
   linkType: hard
 
