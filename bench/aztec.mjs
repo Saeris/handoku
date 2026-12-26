@@ -111,16 +111,9 @@ const dynamsoft = async () => {
 };
 
 /**
- * Photographs whose label belongs to the other symbol on the same sheet of paper, with how often `CoBRA` is really in the one that is shown. Checked by eye after the first scoring: the five of folder 3 are 19 modules wide, and the text on their label needs 23.
+ * The texts on the sheets that were photographed: `CoBRA` once, three, six and nine times over. A sheet has more than one symbol and many photographs show two whole ones, where the label names only one. Reading the other is not a wrong read, so it is counted as neither and the image is decoded again for the one that is labelled.
  */
-const MISLABELLED = new Map([
-  [`2/15.JPG`, 6],
-  [`3/13.JPG`, 3],
-  [`3/15.JPG`, 3],
-  [`3/16.JPG`, 3],
-  [`3/17.JPG`, 3],
-  [`3/18.JPG`, 3]
-]);
+const ON_THE_SHEETS = [1, 3, 6, 9].map((times) => `CoBRA`.repeat(times));
 
 /** Every image of a set by Smart Engines has one symbol, and a file beside it with the text in base 64. */
 const cobra = (folder) => async () => {
@@ -129,17 +122,10 @@ const cobra = (folder) => async () => {
   for (const file of await readdir(root, { recursive: true })) {
     if (!IMAGE.test(file)) continue;
     const label = await readFile(join(root, `${file}.json`), `utf8`);
-    const times =
-      folder === `cobra-photo-az`
-        ? MISLABELLED.get(file.replaceAll(`\\`, `/`))
-        : undefined;
     samples.push({
       path: join(root, file),
-      texts: [
-        times === undefined
-          ? Buffer.from(JSON.parse(label).value, `base64`).toString(`utf8`)
-          : `CoBRA`.repeat(times)
-      ]
+      texts: [Buffer.from(JSON.parse(label).value, `base64`).toString(`utf8`)],
+      others: folder === `cobra-photo-az` ? ON_THE_SHEETS : []
     });
   }
   return samples;
@@ -339,6 +325,11 @@ if (isMainThread) {
   for (const result of results.filter(({ extra }) => extra > 0)) {
     console.log(`  ${result.extra} more of the same in ${nameOf(result)}`);
   }
+  for (const result of results.filter(({ other }) => other > 0)) {
+    console.log(
+      `  ${result.other} not on the label, also in the picture: ${nameOf(result)}`
+    );
+  }
   if (option(`verbose`)) {
     for (const result of results.filter(({ missed }) => missed.length > 0)) {
       console.log(
@@ -354,7 +345,7 @@ if (isMainThread) {
     kinds: own.kinds
   });
   const results = [];
-  for (const { set, path, texts, hex } of jobs) {
+  for (const { set, path, texts, hex, others = [] } of jobs) {
     parentPort.postMessage(`image`);
     const known = texts.map(plain);
     const left = [...known];
@@ -365,6 +356,7 @@ if (isMainThread) {
       expected,
       read: 0,
       extra: 0,
+      other: 0,
       wrong: [],
       missed: [],
       ms: 0
@@ -392,6 +384,8 @@ if (isMainThread) {
         result.read++;
       } else if (known.includes(plain(symbol.value))) {
         result.extra++;
+      } else if (others.includes(plain(symbol.value))) {
+        result.other++;
       } else {
         result.wrong.push({
           value: symbol.value,

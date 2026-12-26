@@ -514,10 +514,10 @@ With no time budget and runes asked for. The first group was looked at while the
 | _Worked on:_ [ZXing][zxing], test images                                      | 39     | 37      | 37        | 0       |
 | _Worked on:_ [zxing-cpp][zxing-cpp], test images                              | 49     | 47      | 47        | 0       |
 | **Held out:** [Dynamsoft][dynamsoft], made up                                 | 340    | 469     | **459**   | 0       |
-| **Held out:** [CoBRA][cobra], photographs of creased, folded and curved paper | 201    | 201     | **99**    | 0       |
+| **Held out:** [CoBRA][cobra], photographs of creased, folded and curved paper | 201    | 201     | **93**    | 0       |
 | **Held out:** [CoBRA][cobra], drawings of symbols on cylinders                | 7,176  | 7,176   | **3,135** | 0       |
 
-Six of the photographs carry the label of the other symbol on the same sheet of paper, and are counted here by what they show. By the labels as published it is 93 read and 6 misread. [The notes](plan/aztec.md#held-out-sets) say how that was settled.
+The sheets that were photographed have more than one symbol on them, and many photographs show two whole ones where the label names one. In six of them the reader returned the other symbol and then did not read the labelled one, so they count as neither read nor misread. [The notes](plan/aztec.md#held-out-sets) say more.
 
 **Nothing was read that was not there** in 1,000 images picked from our other sets, which hold QR codes, barcodes and product photographs. That is a sample, so it says that false reads are rare and not that there are none.
 
@@ -526,7 +526,7 @@ Six of the photographs carry the label of the other symbol on the same sheet of 
 - **Symbols that do not lie flat are the weak spot**, as the last two rows show. More than half of them are missed. A gentle bend along the rows or columns of the symbol is followed. A fold, a crease, or a tight curve seen at a slant mostly is not.
 - **The whole bullseye has to be in view.** Error correction covers the data and not the finder.
 - **It returns one symbol per image**, the first that reads.
-- **The default 120ms is enough for most images, but not all.** On one thread of a desktop, it read all the test images worked on and all of the 459 above, and 95 of the 99 photographs.
+- **The default 120ms is enough for most images, but not all.** On one thread of a desktop, it read all the test images worked on and all of the 459 above, and 90 of the 93 photographs.
 - **The budget can be overrun by the length of one step.** Patterns made up to be slow, of up to twelve megapixels, ran over by up to 31ms, and photographs of twelve megapixels by up to 97ms, because thresholding an image that large is a single step.
 - **Without a budget, a pattern of many bullseyes can take minutes.** Of the 1,000 images without a symbol, half took under 0.12s and the worst took 11s. For still images set a second or two, not `0`, unless you know what they hold.
 

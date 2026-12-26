@@ -74,12 +74,12 @@ After the last one the work on reading stopped, and the held-out sets were score
 | Set                                     | Images | Symbols | Read  | Misread | Median | Worst |
 | --------------------------------------- | ------ | ------- | ----- | ------- | ------ | ----- |
 | Dynamsoft, made up                      | 340    | 469     | 459   | 0       | 40 ms  | 0.3 s |
-| CoBRA, photographs                      | 201    | 201     | 99    | 0       | 305 ms | 1.5 s |
+| CoBRA, photographs                      | 201    | 201     | 93    | 0       | 304 ms | 1.6 s |
 | CoBRA, drawings of symbols on cylinders | 7,176  | 7,176   | 3,135 | 0       | 103 ms | 3.5 s |
 
-Times are with no budget, on sixteen threads at low priority. With the default budget and on one thread, the first two gave 459 and 95. A sample of 1,000 of the third gave 419, which is 42% against 44% for the whole set without a limit.
+Times are with no budget, on sixteen threads at low priority. With the default budget and on one thread, the first two gave 459 and 90. A sample of 1,000 of the third gave 419, which is 42% against 44% for the whole set without a limit.
 
-**Six labels were corrected after the first scoring**, which by the labels as published was 93 read and 6 misread. The photographs in question are of a sheet with two symbols on it, `CoBRA` three times over and six times over, and they were labelled as the other one. Five of them show a symbol 19 modules wide, and the text on the label does not fit in fewer than 23. The sixth is the reverse, a symbol of 23 with the shorter text on its label. `bench/aztec.mjs` lists them.
+**Six photographs gave a symbol that their label does not name.** The sheets that were photographed carry `CoBRA` once, three, six and nine times over, and many photographs show two whole symbols where the label names one. The bench counts a read of another symbol from the sheets as neither read nor misread, paints it over and decodes again for the labelled one, which in these six then did not read. The labelled symbol is in the picture too, so these are misses of it and not faults in the labels. With the default budget it is five photographs.
 
 The drawings by kind, and by how far the cylinder was turned:
 
