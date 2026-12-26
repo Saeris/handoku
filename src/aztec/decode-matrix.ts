@@ -48,22 +48,19 @@ export interface AztecDecodeResult extends AztecPayload {
 /** Colours a module may be asked for by its offset from the middle one: 1 for dark. */
 export type ModuleAt = (offset: Offset) => number;
 
-/** The most orientation marks that may have the wrong colour. Any two ways of lying differ in at least 4 of the 12, and any two that are not mirrored in 8. */
+/** The most orientation marks that may have the wrong colour. Any two ways of lying differ in at least 4 of the 12, so no other can be a better match than one that is within this, and any two that are not mirrored differ in 8. */
 const MAX_WRONG_MARKS = 2;
 
-/** The ways a symbol may be lying, by its orientation marks, the likeliest first. */
+/** The ways a symbol may be lying, by its orientation marks. */
 export const posesOf = (kind: LayeredKind, at: ModuleAt): Pose[] => {
   const marks = marksOf(kind);
-  return POSES.map((pose) => {
+  return POSES.filter((pose) => {
     let wrong = 0;
     for (const [offset, isDark] of marks) {
       if ((at(posed(offset, pose)) === 1) !== isDark) wrong++;
     }
-    return { pose, wrong };
-  })
-    .filter(({ wrong }) => wrong <= MAX_WRONG_MARKS)
-    .toSorted((a, b) => a.wrong - b.wrong)
-    .map(({ pose }) => pose);
+    return wrong <= MAX_WRONG_MARKS;
+  });
 };
 
 /** What the ring round the bullseye says. */

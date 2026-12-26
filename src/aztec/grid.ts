@@ -279,7 +279,6 @@ export const settle = (
   const attempt = (fit: Fit | null, gain = 1e-4): void => {
     if (fit === null) return;
     const score = agreement(image, probe, fit, contrast);
-    // Asked this way round, a score that is not a number is no improvement.
     if (score > most + gain) {
       most = score;
       best = fit;

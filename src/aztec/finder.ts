@@ -207,8 +207,6 @@ export const countOf = (bullseyes: Bullseyes): number =>
 const RAYS = 64;
 /** Changes of colour from the middle to the outside of the light ring that is 7 modules across. */
 const CHANGES = 4;
-/** Rays that may miss it. */
-const MAX_MISSED = 19;
 
 /** Where the line through the points nearest to it runs: a point on it and its direction. `null` for fewer than two points. */
 const lineThrough = (
@@ -279,7 +277,7 @@ export const squareOf = (
       break;
     }
   }
-  if (RAYS - points.length > MAX_MISSED) return null;
+  if (points.length === 0) return null;
 
   // A diagonal first: the point furthest from the middle, and the one furthest from that. The other corners are furthest to either side of it.
   const furthest = (away: (point: Point) => number): Point => {
