@@ -6,6 +6,7 @@
  * Requiring the data to match the dimensions also bounds memory: the pipeline allocates a multiple of `width * height`, and a caller cannot claim more pixels than they actually hold.
  */
 
+import type { DataMatrixDecoderOptions } from "./datamatrix/decoder.js";
 import type { QrDecoderOptions } from "./qr/decoder.js";
 import type { GrayImage } from "./types.js";
 
@@ -93,15 +94,40 @@ export const assertNotRemoved = (
 
 const POLARITIES = [`both`, `dark-on-light`, `light-on-dark`];
 
-/** Throw on QR decoder options that would fail later, or be ignored. */
-export const assertQrOptions = (options: QrDecoderOptions): void => {
-  const { polarity, timeBudgetMs } = options;
-  assertBudget(timeBudgetMs);
+const assertPolarity = (polarity: string | undefined): void => {
   if (polarity !== undefined && !POLARITIES.includes(polarity)) {
     throw new RangeError(
       `handoku: polarity must be ${POLARITIES.join(`, `)}, got ${polarity}`
     );
   }
+};
+
+/** Throw on Data Matrix decoder options that would fail later, or be ignored. */
+export const assertDataMatrixOptions = (
+  { polarity, sizes, timeBudgetMs }: DataMatrixDecoderOptions,
+  known: readonly string[]
+): void => {
+  assertBudget(timeBudgetMs);
+  assertPolarity(polarity);
+  if (sizes === undefined) return;
+  // An empty list would be a decoder that never finds anything, with no sign of why.
+  if (sizes.length === 0) {
+    throw new RangeError(`handoku: sizes must name at least one size`);
+  }
+  for (const size of sizes) {
+    if (!known.includes(size)) {
+      throw new RangeError(
+        `handoku: ${size} is not a size of Data Matrix, which are written rows by columns, as in 8x32`
+      );
+    }
+  }
+};
+
+/** Throw on QR decoder options that would fail later, or be ignored. */
+export const assertQrOptions = (options: QrDecoderOptions): void => {
+  const { polarity, timeBudgetMs } = options;
+  assertBudget(timeBudgetMs);
+  assertPolarity(polarity);
   assertNotRemoved(options, {
     retryBlurred: `Delete it: blurred symbols no longer need a separate pass`
   });
