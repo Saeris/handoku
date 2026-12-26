@@ -152,12 +152,34 @@ describe(`reading a Data Matrix from an image`, () => {
     }
   );
 
+  it(`reads one of modules under two pixels, by enlarging it`, () => {
+    const { image } = place(encode(`20x20`), 1.5);
+    expect(decoder.decode(image)?.value).toBe(TEXT);
+  });
+
+  it(`reads a large one through heavy grain, which a smaller copy averages away`, () => {
+    const random = noise(3);
+    const { image } = place(encode(`16x16`), 20, 11);
+    const data = image.data.map((value) => 64 + value * 0.5 + 75 * random());
+    expect(decoder.decode({ ...image, data })?.value).toBe(TEXT);
+  });
+
   it(`reads through blur and grain together`, () => {
     const random = noise(3);
     const { image } = place(encode(`22x22`), 4, 40);
     const soft = blur(image, 1);
     const data = soft.data.map((value) => 60 + value * 0.45 + 14 * random());
     expect(decoder.decode({ ...soft, data })?.value).toBe(TEXT);
+  });
+
+  it(`reads through more blur than a module is wide, where a module looks like its neighbours until their share is taken out`, () => {
+    for (const degrees of [20, 25, 30]) {
+      const { image } = place(encode(`26x26`), 4.8, degrees);
+      expect({
+        degrees,
+        value: decoder.decode(blur(image, 3))?.value
+      }).toStrictEqual({ degrees, value: TEXT });
+    }
   });
 
   it.each([`20x20`, `32x32`, `16x48`] as const)(
@@ -167,6 +189,11 @@ describe(`reading a Data Matrix from an image`, () => {
     }
   );
 
+  it(`goes on bending the grid while the symbol will not read, because the finder alone does not say how far the middle is out`, () => {
+    const wrapped = wrap(place(encode(`18x18`), 6), 0.8);
+    expect(decoder.decode(wrapped)?.value).toBe(TEXT);
+  });
+
   it(`reads one with a printed line against it, which joins it to the rest of the label`, () => {
     const { image, corners } = place(encode(`18x18`), 6);
     const right = Math.round(corners[1].x);
@@ -174,12 +201,28 @@ describe(`reading a Data Matrix from an image`, () => {
     expect(decoder.decode(ruled)?.value).toBe(TEXT);
   });
 
-  it(`reads one with part of it covered, by treating what is unclear as unknown`, () => {
+  it(`reads one with a line against it and its solid corner worn off, which leaves an edge between the two legs`, () => {
+    const { image, corners } = place(encode(`18x18`), 6);
+    const [, { x: right }, , corner] = corners;
+    const worn = image.data.map((value, i) => {
+      const across = (i % image.width) - corner.x;
+      const up = corner.y - Math.floor(i / image.width);
+      return across >= 0 && up >= 0 && across + up < 9 ? 255 : value;
+    });
+    const ruled = cover(
+      { ...image, data: worn },
+      [Math.round(right), 0, Math.round(right) + 6, image.height],
+      0
+    );
+    expect(decoder.decode(ruled)?.value).toBe(TEXT);
+  });
+
+  it(`reads one with more of it covered than could be put right as errors, by treating what is unclear as unknown`, () => {
     const { image, corners } = place(encode(`26x26`), 6);
     const [{ x, y }] = corners;
     const left = Math.round(x) + 60;
     const top = Math.round(y) + 54;
-    const covered = cover(image, [left, top, left + 34, top + 34], 128);
+    const covered = cover(image, [left, top, left + 59, top + 59], 128);
     expect(decoder.decode(covered)?.value).toBe(TEXT);
   });
 
@@ -244,6 +287,18 @@ describe(`what is not to be read`, () => {
     expect(decoder.decode(place(matrix, 6).image)?.value).toBe(`123456`);
     expect(decoder.decode(place({ ...matrix, bits }, 6).image)).toBeNull();
   });
+
+  it.each([`10x10`, `12x12`, `18x18`] as const)(
+    `refuses an intact %s with a solid line where one alternating edge belongs, though the other gives its size away and the data would decode`,
+    (size) => {
+      const matrix = encode(size, `123456`);
+      const bits = matrix.bits.map((bit, i) =>
+        i % matrix.width === matrix.width - 1 ? 1 : bit
+      );
+      expect(decoder.decode(place(matrix, 6).image)?.value).toBe(`123456`);
+      expect(decoder.decode(place({ ...matrix, bits }, 6).image)).toBeNull();
+    }
+  );
 
   it(`finds nothing in noise`, () => {
     const random = noise(5);
