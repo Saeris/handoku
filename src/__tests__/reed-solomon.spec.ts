@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vite-plus/test";
+import { BinaryField } from "../qr/galois.js";
+import { Polynomial } from "../qr/polynomial.js";
 import {
   decode,
   encode,
   generatorPolynomial,
-  ReedSolomonError
+  ReedSolomonError,
+  repairBlock
 } from "../qr/reed-solomon.js";
+import { randoms } from "./helpers/linear.js";
 
 /** Deterministic pseudo-random data, so a failure is reproducible. */
 const dataOf = (length: number, seed: number): number[] => {
@@ -216,5 +220,88 @@ describe(`reed-Solomon`, () => {
 
       expect(decode(block, 10, [0, 1, 2, 3])).toEqual(data);
     });
+  });
+});
+
+/**
+ * The same guarantees in every field, because two of them are easy to break without QR noticing: QR's roots start at the zeroth power, which makes a wrong first root invisible, and its codewords are bytes, which hides an array too narrow for the others.
+ */
+describe.each([
+  // The longest block and check count each symbology uses, or the longest the field allows.
+  [`QR`, new BinaryField(0x11d, 0), 153, 30],
+  [`Data Matrix`, new BinaryField(0x12d, 1), 218, 62],
+  [`Aztec mode message`, new BinaryField(0x13, 1), 10, 6],
+  [`Aztec, up to 2 layers`, new BinaryField(0x43, 1), 48, 15],
+  [`Aztec, up to 22 layers`, new BinaryField(0x409, 1), 1023, 60],
+  [`Aztec, up to 32 layers`, new BinaryField(0x1069, 1), 1664, 40]
+])(`reed-Solomon in the field of %s`, (_, field, length, checks) => {
+  const random = randoms(length);
+  const below = (limit: number): number => Math.floor(random() * limit);
+  const newBlock = (): { data: number[]; block: number[] } => {
+    const data = Array.from({ length: length - checks }, () =>
+      below(field.size)
+    );
+    return { data, block: encode(data, checks, field) };
+  };
+  /** Damage distinct positions, every one of them by some non-zero amount. */
+  const damage = (
+    block: readonly number[],
+    count: number
+  ): { damaged: number[]; positions: number[] } => {
+    const damaged = [...block];
+    const positions = new Set<number>();
+    while (positions.size < count) positions.add(below(block.length));
+    for (const at of positions) damaged[at] ^= 1 + below(field.size - 1);
+    return { damaged, positions: [...positions] };
+  };
+
+  it(`encodes blocks that are zero at every root, starting from the field's first`, () => {
+    // WHY: this is the definition of the code, checked without the decoder. An encoder and decoder that agree on the wrong first root repair each other's blocks and no one else's.
+    const { block } = newBlock();
+    const polynomial = new Polynomial(block, field);
+    for (let i = 0; i < checks; i++) {
+      expect(polynomial.evaluateAt(field.exp(field.firstRoot + i))).toBe(0);
+    }
+  });
+
+  it(`repairs any mix of errors and erasures up to the limit of the code`, () => {
+    for (let trial = 0; trial < 20; trial++) {
+      const { data, block } = newBlock();
+      const errors = below(Math.floor(checks / 2) + 1);
+      const erasures = checks - 2 * errors;
+      const { damaged, positions } = damage(block, errors + erasures);
+
+      expect(
+        decode(damaged, checks, positions.slice(0, erasures), 0, field)
+      ).toStrictEqual(data);
+    }
+  });
+
+  it(`refuses one erasure more than the code can carry`, () => {
+    const { block } = newBlock();
+    const { damaged, positions } = damage(block, checks + 1);
+    expect(() => decode(damaged, checks, positions, 0, field)).toThrow(
+      ReedSolomonError
+    );
+  });
+
+  it(`leaves a block it cannot repair as it was, and calls no other one repaired`, () => {
+    // WHY: past the limit the repair may land on another valid block, and that cannot be told from a success. What must not happen is reporting success for a block that is still damaged.
+    for (let trial = 0; trial < 20; trial++) {
+      const { block } = newBlock();
+      const { damaged } = damage(block, Math.floor(checks / 2) + 1);
+      const attempt =
+        field.size > 256 ? Uint16Array.from(damaged) : Uint8Array.from(damaged);
+      const errors = repairBlock(attempt, checks, [], 0, field);
+
+      if (errors < 0) {
+        expect([...attempt]).toStrictEqual(damaged);
+      } else {
+        const polynomial = new Polynomial([...attempt], field);
+        for (let i = 0; i < checks; i++) {
+          expect(polynomial.evaluateAt(field.exp(field.firstRoot + i))).toBe(0);
+        }
+      }
+    }
   });
 });
