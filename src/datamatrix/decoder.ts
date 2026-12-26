@@ -40,7 +40,7 @@ export interface DataMatrixDecoderOptions {
   /**
    * Milliseconds to spend before giving up, or `0` for no limit.
    *
-   * Defaults to 120ms. The decoder checks the time between steps, so it can overrun by the length of one step: a few tens of milliseconds on a desktop for a frame of two megapixels. Set `0` when decoding a still image, where there is no next frame.
+   * Defaults to 120ms. The decoder checks the time between steps, so it can overrun by the length of one step. On a desktop that is mostly under 2ms and at worst a few tens for a frame of two megapixels, and up to about 95ms for a photograph of twelve. For a still image, where there is no next frame, set a second or two. Set `0` only if you know there is a symbol, because an image without one can then take many seconds.
    */
   timeBudgetMs?: number;
 }

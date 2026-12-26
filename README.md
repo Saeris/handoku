@@ -408,7 +408,7 @@ Every ECC 200 size, square and rectangular, and the longer rectangles of DMRE (I
 createDataMatrixDecoder({
   sizes: ["16x16", "18x18"], // rows by columns, all of them by default
   polarity: "dark-on-light", // both by default
-  timeBudgetMs: 0 // 120 by default, and 0 for no limit
+  timeBudgetMs: 1000 // 120 by default, and 0 for no limit
 });
 ```
 
@@ -441,7 +441,7 @@ On the Karrach set the authors report 96 of 111 for libdmtx, and 110 for the bes
 - **The clear space around it matters on the two solid sides.** A line printed against either of them usually hides the symbol. Against the two open sides it does no harm.
 - Glare across a mark on metal, a symbol right at the edge of the image, and modules printed out of line are the misses that remain in the sets above. The very long rectangles are the weakest when seen at a slant.
 - **With the default 120ms, large symbols and small or damaged ones can run out of time.** Of 214 still images 205 read without a limit and 191 within it, on a desktop. The median read took 20ms.
-- **Without a budget, an image that holds no symbol is slow:** 0.8s at the median, 6s for photographs over four megapixels, and 42s for the worst of the 2,000. Everything square in it is looked at. Keep the budget on, which stops on time: of 45 such images nine in ten stopped within 2ms of the limit and the worst 81ms after it. For still images set a second or two, not `0`, unless you know there is a symbol.
+- **Without a budget, an image that holds no symbol is slow:** 0.8s at the median, 6s for photographs over four megapixels, and 42s for the worst of the 2,000. Everything square in it is looked at. Keep the budget on. Of 400 such images 359 used up the default 120ms on a desktop, and nine in ten of those stopped within 2ms of it. The worst ran over by 9ms up to four megapixels and by 95ms at twelve, because preparing an image that large is a single step. Patterns made up to be slow, of up to six megapixels, ran over by up to 35ms. For still images set a second or two, not `0`, unless you know there is a symbol.
 
 ```bash
 yarn corpus:datamatrix                          # fetch the labelled sets
