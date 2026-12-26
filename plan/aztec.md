@@ -93,13 +93,17 @@ After the last one the work on reading stopped, and the held-out sets were score
 
 ## Held-out sets
 
-| Set                                     | Images | Symbols | Read  | Misread | Median | Worst |
-| --------------------------------------- | ------ | ------- | ----- | ------- | ------ | ----- |
-| Dynamsoft, made up                      | 340    | 469     | 459   | 0       | 40 ms  | 0.3 s |
-| CoBRA, photographs                      | 201    | 201     | 93    | 0       | 304 ms | 1.6 s |
-| CoBRA, drawings of symbols on cylinders | 7,176  | 7,176   | 3,135 | 0       | 103 ms | 3.5 s |
+They were scored twice: when the decoder was finished, and again after a review of it led to fixes, which are the rule for [mode messages that are repaired](#mode-messages-that-are-repaired-into-another), the limits on [time](#time), the character set of bytes, and runes. None of the fixes was made for these sets or tried on them, and decoding was not changed after the second scoring.
 
-Times are with no budget, on sixteen threads at low priority. With the default budget and on one thread, the first two gave 459 and 90. A sample of 1,000 of the third gave 419, which is 42% against 44% for the whole set without a limit.
+| Set                                     | Images | Symbols | Read at first | Read after the fixes | Misread, both times | Median, after | Worst, after |
+| --------------------------------------- | ------ | ------- | ------------- | -------------------- | ------------------- | ------------- | ------------ |
+| Dynamsoft, made up                      | 340    | 469     | 459           | 459                  | 0                   | 41 ms         | 0.4 s        |
+| CoBRA, photographs                      | 201    | 201     | 93            | 93                   | 0                   | 302 ms        | 1.5 s        |
+| CoBRA, drawings of symbols on cylinders | 7,176  | 7,176   | 3,135         | 3,128                | 0                   | 109 ms        | 3.2 s        |
+
+Which of the drawings were lost was not looked into. A few were to be expected, because a symbol whose mode message had to be repaired is now refused by chance now and then.
+
+Times are with no budget, on sixteen threads at low priority. The rest of this section is from the first scoring and was not measured again. With the default budget and on one thread, the first two gave 459 and 90. A sample of 1,000 of the third gave 419, which is 42% against 44% for the whole set without a limit.
 
 **Six photographs gave a symbol that their label does not name.** The sheets that were photographed carry `CoBRA` once, three, six and nine times over, and many photographs show two whole symbols where the label names one. The bench counts a read of another symbol from the sheets as neither read nor misread, paints it over and decodes again for the labelled one, which in these six then did not read. The labelled symbol is in the picture too, so these are misses of it and not faults in the labels. With the default budget it is five photographs.
 
@@ -117,7 +121,7 @@ On 540 images of our own drawing, sixty to a kind, it read 512 and misread none:
 
 ## False reads
 
-1,000 images without an Aztec symbol, the first in the order of the MD5 of their path, gave no reading at all, with and without the budget and with runes looked for. Without it half took under 0.12 s and the worst 11 s.
+1,000 images without an Aztec symbol, the first in the order of the MD5 of their path, gave no reading at all, with and without the budget and with runes looked for. Without it half took under 0.12 s and the worst 11 s. That was before the fixes that followed the review. After them the first 300 of the same images gave none either, without a budget and with runes looked for.
 
 ## Time
 

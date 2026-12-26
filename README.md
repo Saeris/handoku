@@ -507,7 +507,7 @@ Runes, the smallest Aztec symbols, hold a number up to 255. They have to be aske
 
 ### How well it reads
 
-With no time budget and runes asked for. The first group was looked at while the decoder was written, so those figures flatter it. The second was scored when it was finished, and the decoder was not changed afterwards.
+With no time budget and runes asked for. The first group was looked at while the decoder was written, so those figures flatter it. The second was scored when it was finished, and once more after a review led to fixes, which is what is shown. [The notes](plan/aztec.md#held-out-sets) have both.
 
 | Set                                                                           | Images | Symbols | Read      | Misread |
 | ----------------------------------------------------------------------------- | ------ | ------- | --------- | ------- |
@@ -515,7 +515,7 @@ With no time budget and runes asked for. The first group was looked at while the
 | _Worked on:_ [zxing-cpp][zxing-cpp], test images                              | 49     | 47      | 47        | 0       |
 | **Held out:** [Dynamsoft][dynamsoft], made up                                 | 340    | 469     | **459**   | 0       |
 | **Held out:** [CoBRA][cobra], photographs of creased, folded and curved paper | 201    | 201     | **93**    | 0       |
-| **Held out:** [CoBRA][cobra], drawings of symbols on cylinders                | 7,176  | 7,176   | **3,135** | 0       |
+| **Held out:** [CoBRA][cobra], drawings of symbols on cylinders                | 7,176  | 7,176   | **3,128** | 0       |
 
 The sheets that were photographed have more than one symbol on them, and many photographs show two whole ones where the label names one. In six of them the reader returned the other symbol and then did not read the labelled one, so they count as neither read nor misread. [The notes](plan/aztec.md#held-out-sets) say more.
 
