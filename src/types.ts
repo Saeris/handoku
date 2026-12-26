@@ -58,6 +58,7 @@ export interface Point {
 export type BarcodeFormat =
   | `qr_code`
   | `data_matrix`
+  | `aztec`
   | `ean_13`
   | `ean_8`
   | `upc_a`
@@ -153,12 +154,66 @@ export interface DataMatrixPayload {
   readonly structuredAppend?: DataMatrixStructuredAppend;
 }
 
+/** The kinds of Aztec symbol: compact ones, full-range ones, and runes, which are the middle of a compact one and hold a number up to 255. */
+export type AztecKind = `compact` | `full` | `rune`;
+
+/** How a run of an Aztec payload was packed: from one of five sets of characters, or as bytes. */
+export type AztecMode =
+  | `upper`
+  | `lower`
+  | `mixed`
+  | `punct`
+  | `digit`
+  | `binary`;
+
+/** One run of an Aztec payload, as the symbol encoded it. */
+export interface AztecSegment {
+  readonly mode: AztecMode;
+  /** This segment's share of {@link AztecPayload.bytes}. */
+  readonly bytes: Uint8Array;
+  /** The ECI assignment number in force, when the symbol declared one. */
+  readonly eci?: number;
+  /** The `TextDecoder` label the segment was read as: declared when `eci` is set, otherwise a guess. Absent when `eci` names no known character set. */
+  readonly charset?: string;
+}
+
+/** A symbol's place in a message split across up to 26 symbols. */
+export interface AztecStructuredAppend {
+  /** Zero-based position of this symbol. */
+  readonly index: number;
+  /** Number of symbols in the message. */
+  readonly total: number;
+  /** A name shared by the symbols of one message, if they were given one. */
+  readonly id?: string;
+  /** QR's, which an Aztec symbol has none of. */
+  readonly parity?: undefined;
+  /** Data Matrix's, likewise. */
+  readonly fileId?: undefined;
+}
+
+/** What an Aztec symbol says. The counterpart of `QrPayload`. */
+export interface AztecPayload {
+  readonly value: string;
+  /** The payload bytes, one for each character except where the character set needs more. */
+  readonly bytes: Uint8Array;
+  readonly segments: readonly AztecSegment[];
+  /** `false` when this runtime could not decode part of the payload in its character set. The text then holds U+FFFD there, and `bytes` still holds everything. */
+  readonly textComplete: boolean;
+  readonly fnc1?: QrFnc1;
+  readonly structuredAppend?: AztecStructuredAppend;
+}
+
 /** What a successful decode yields. */
 export interface DecodedSymbol extends Partial<
   Omit<QrPayload, "segments" | "structuredAppend">
 > {
-  readonly segments?: ReadonlyArray<QrSegment | DataMatrixSegment>;
-  readonly structuredAppend?: QrStructuredAppend | DataMatrixStructuredAppend;
+  readonly segments?: ReadonlyArray<
+    QrSegment | DataMatrixSegment | AztecSegment
+  >;
+  readonly structuredAppend?:
+    | QrStructuredAppend
+    | DataMatrixStructuredAppend
+    | AztecStructuredAppend;
   /** The decoded payload. */
   readonly value: string;
   /**
@@ -179,7 +234,7 @@ export interface DecodedSymbol extends Partial<
   /**
    * Where the symbol is, in pixels of the image passed in.
    *
-   * For a QR symbol, the four outer corners of its outline, without the quiet zone. They run clockwise as seen in the image and start at the symbol's own top-left, the corner between its other two finders, so a symbol that is upside down starts at the bottom right of the image. A Data Matrix is the same, with the top-left the end of its solid left edge that is not the corner of the two.
+   * For a QR symbol, the four outer corners of its outline, without the quiet zone. They run clockwise as seen in the image and start at the symbol's own top-left, the corner between its other two finders, so a symbol that is upside down starts at the bottom right of the image. A Data Matrix is the same, with the top-left the end of its solid left edge that is not the corner of the two. So is an Aztec symbol, with the top-left the corner nearest the one of its orientation marks that is dark all through.
    *
    * A linear symbol's run clockwise too, but start from the corner nearest the image's top left, whichever way up the symbol is.
    */
