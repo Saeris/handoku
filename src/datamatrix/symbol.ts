@@ -15,12 +15,12 @@ import {
   brightness,
   knownModules,
   refineGrid,
-  sampleModules,
   type Corners,
   type Fit
 } from "./grid.js";
 import { sharpen } from "./sharpen.js";
 import type { SymbolSize } from "./sizes.js";
+import { bendToFinder, bendToModules, flatWarp, sampleWarped } from "./warp.js";
 import { followTiming, type TimingEdge } from "./timing.js";
 
 /** A symbol that was read, and where it is. */
@@ -163,12 +163,17 @@ interface Candidate {
   readonly distance: number;
 }
 
+/** The most one edge can count against a size, so that a right count of the other outweighs a wrong one of this. */
+const MAX_OFF = 3;
+
 /** How far a count along an edge is from what a size would have there. */
 const off = (modules: number, edge: TimingEdge | null): number => {
   if (edge === null) return 2;
   const short = modules - edge.modules;
   // An edge that was lost part of the way along says only that there are at least so many.
-  return edge.isWhole || short < 0 ? Math.abs(short) : Math.min(3, short * 0.4);
+  return edge.isWhole || short < 0
+    ? Math.min(MAX_OFF, Math.abs(short))
+    : Math.min(MAX_OFF, short * 0.4);
 };
 
 /** The sizes that go with what was counted, the nearest first. */
@@ -246,6 +251,21 @@ const decodeSoft = (
     Uint8Array.from(soft, (value) => (Math.abs(value) < DOUBTFUL ? 1 : 0))
   );
 
+/** A size with the grid that suits it, and the edges that led to it. */
+interface Fitted extends Candidate {
+  readonly fit: Fit;
+  readonly edges: Edges;
+}
+
+/** The boundaries along an edge, if all of them were seen. */
+const allOf = (
+  edge: TimingEdge | null,
+  modules: number
+): readonly Point[] | null =>
+  edge?.isWhole === true && edge.boundaries.length === modules - 1
+    ? edge.boundaries
+    : null;
+
 /** Fit a grid for each likely size and keep the one that shows best. */
 const fitGrid = (
   image: GrayImage,
@@ -253,13 +273,13 @@ const fitGrid = (
   sizes: readonly SymbolSize[],
   contrast: number,
   expired: () => boolean
-): (Candidate & { readonly fit: Fit }) | null => {
+): Fitted | null => {
   const edges = followEdges(image, legs, contrast);
   if (edges.fromFirst === null && edges.fromSecond === null) return null;
   const { corner, first, second } = legs;
   const far = farCorner(legs, edges);
 
-  let best: (Candidate & { readonly fit: Fit }) | null = null;
+  let best: Fitted | null = null;
   const candidates = likelySizes(sizes, edges, legs);
   for (const candidate of candidates.slice(0, MAX_FITS)) {
     if (expired()) return null;
@@ -270,11 +290,21 @@ const fitGrid = (
     if (fit === null || (best !== null && fit.score <= best.fit.score)) {
       continue;
     }
-    best = { ...candidate, fit };
+    best = { ...candidate, fit, edges };
     if (fit.score > CLEAR_FIT) break;
   }
   return best === null || best.fit.score < MIN_FIT ? null : best;
 };
+
+/** How dark each module seems, and the share of the finder that seems wrong. */
+interface Attempt {
+  readonly soft: Float32Array;
+  readonly wrong: number;
+}
+
+/** Rounds of bending the grid to a symbol that would not read flat, and the share of the finder that may be wrong for it to be worth that. */
+const MAX_BENDS = 4;
+const MAX_BENT = 0.3;
 
 /** Read the symbol that has these legs, or return `null` if they are not a symbol's or it is past reading. */
 export const readSymbol = (
@@ -291,31 +321,76 @@ export const readSymbol = (
   const { size, isMirrored, fit } = fitted;
   const [topLeft, topRight, bottomRight, bottomLeft] = fit.corners;
   const known = knownModules(size);
-  const plain = judgeModules(sampleModules(image, size, fit.grid), size);
-  let likeliest: { soft: Float32Array; wrong: number } | null = null;
-  for (const sharpened of [false, true]) {
-    if (expired()) return null;
-    const soft = sharpened ? sharpen(plain, known, size.columns) : plain;
-    const wrong = shareWrong(soft, known);
-    if (wrong > MAX_WRONG) continue;
-    const payload = decodeSoft(soft, size);
-    if (payload !== null) {
-      return {
-        payload,
-        corners: isMirrored
-          ? [topLeft, bottomLeft, bottomRight, topRight]
-          : [topLeft, topRight, bottomRight, bottomLeft]
-      };
+
+  /** Read the modules as they look and again with blur taken out, keeping the better of the two for later. */
+  let likeliest: Attempt | null = null;
+  const attempt = (grays: Float32Array): DataMatrixDecodeResult | null => {
+    const plain = judgeModules(grays, size);
+    for (const sharpened of [false, true]) {
+      if (expired()) return null;
+      const soft = sharpened ? sharpen(plain, known, size.columns) : plain;
+      const wrong = shareWrong(soft, known);
+      if (likeliest === null || wrong < likeliest.wrong) {
+        likeliest = { soft, wrong };
+      }
+      if (wrong > MAX_WRONG) continue;
+      const payload = decodeSoft(soft, size);
+      if (payload !== null) return payload;
     }
-    if (likeliest === null || wrong < likeliest.wrong) {
-      likeliest = { soft, wrong };
-    }
+    return null;
+  };
+
+  let warp = flatWarp(size);
+  let payload = attempt(sampleWarped(image, size, fit.grid, warp));
+  for (let round = 0; round < MAX_BENDS; round++) {
+    const best = likeliest as Attempt | null;
+    if (payload !== null || best === null || best.wrong > MAX_BENT) break;
+    const bent =
+      round === 0
+        ? bendToFinder(
+            image,
+            size,
+            fit.grid,
+            known,
+            {
+              top: allOf(
+                fitted.isMirrored
+                  ? fitted.edges.fromSecond
+                  : fitted.edges.fromFirst,
+                size.columns
+              ),
+              right: allOf(
+                fitted.isMirrored
+                  ? fitted.edges.fromFirst
+                  : fitted.edges.fromSecond,
+                size.rows
+              )
+            },
+            expired
+          )
+        : bendToModules(image, size, fit.grid, warp, best.soft, known, expired);
+    if (bent === null) return null;
+    warp = bent;
+    payload = attempt(sampleWarped(image, size, fit.grid, warp));
+  }
+  if (payload !== null) {
+    return {
+      payload,
+      corners: isMirrored
+        ? [topLeft, bottomLeft, bottomRight, topRight]
+        : [topLeft, topRight, bottomRight, bottomLeft]
+    };
   }
 
   // A mirrored rectangle shows itself by lying the wrong way round, but a mirrored square has the finder it always had. It gets one try, since each is another chance of reading something that is not there.
-  if (likeliest === null || size.rows !== size.columns) return null;
-  const payload = decodeSoft(flip(likeliest.soft, size.rows), size);
-  return payload === null
+  const best = likeliest as Attempt | null;
+  if (best === null || best.wrong > MAX_WRONG) return null;
+  if (size.rows !== size.columns) return null;
+  const mirrored = decodeSoft(flip(best.soft, size.rows), size);
+  return mirrored === null
     ? null
-    : { payload, corners: [bottomRight, bottomLeft, topLeft, topRight] };
+    : {
+        payload: mirrored,
+        corners: [bottomRight, bottomLeft, topLeft, topRight]
+      };
 };

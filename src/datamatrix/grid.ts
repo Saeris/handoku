@@ -51,6 +51,25 @@ export const project = (t: Transform, x: number, y: number): Point => {
   };
 };
 
+/** Where a point of the image falls in the symbol: the inverse of {@link project}. */
+export const locate = (
+  { a11, a12, a13, a21, a22, a23, a31, a32, a33 }: Transform,
+  { x, y }: Point
+): Point => {
+  // The point gives two equations that are linear in the answer.
+  const ax = a11 - a13 * x;
+  const ay = a21 - a23 * x;
+  const bx = a12 - a13 * y;
+  const by = a22 - a23 * y;
+  const cx = a33 * x - a31;
+  const cy = a33 * y - a32;
+  const determinant = ax * by - ay * bx;
+  return {
+    x: (cx * by - ay * cy) / determinant,
+    y: (ax * cy - cx * bx) / determinant
+  };
+};
+
 /** Modules whose colour is known from the size alone: 1 for dark, 0 for light, and 2 for the rest. */
 export const knownModules = ({
   rows,
@@ -72,30 +91,6 @@ export const knownModules = ({
     }
   }
   return known;
-};
-
-/** Average brightness of every module, over the middle of it. */
-export const sampleModules = (
-  image: GrayImage,
-  { rows, columns }: Pick<SymbolSize, "rows" | "columns">,
-  grid: Transform
-): Float32Array => {
-  const grays = new Float32Array(rows * columns);
-  for (let y = 0; y < rows; y++) {
-    for (let x = 0; x < columns; x++) {
-      let sum = 0;
-      for (let i = 0; i < 9; i++) {
-        const point = project(
-          grid,
-          x + 0.25 + 0.25 * (i % 3),
-          y + 0.25 + 0.25 * Math.floor(i / 3)
-        );
-        sum += brightness(image, point.x, point.y);
-      }
-      grays[y * columns + x] = sum / 9;
-    }
-  }
-  return grays;
 };
 
 /** What a pose is judged by: places in the symbol, in modules, each with the place it is compared with. */
@@ -194,6 +189,18 @@ const DIRECTIONS = [
   [-0.7, -0.7]
 ] as const;
 
+/** Corners to move together: each side as a whole, and then each corner. A long symbol whose corners only moved one by one would be left in whatever perspective first looked better. */
+const GROUPS: ReadonlyArray<readonly number[]> = [
+  [0, 1],
+  [1, 2],
+  [2, 3],
+  [3, 0],
+  [0],
+  [1],
+  [2],
+  [3]
+];
+
 export interface Fit {
   readonly corners: Corners;
   readonly grid: Transform;
@@ -202,7 +209,7 @@ export interface Fit {
 
 const span = (a: Point, b: Point): number => Math.hypot(b.x - a.x, b.y - a.y);
 
-/** Move the corners about, one at a time, for as long as the pattern shows through better. */
+/** Move the corners about for as long as the pattern shows through better. */
 export const refineGrid = (
   image: GrayImage,
   size: SymbolSize,
@@ -228,11 +235,11 @@ export const refineGrid = (
   for (const nudge of NUDGES) {
     for (let round = 0; round < 4; round++) {
       const before = best.score;
-      for (let corner = 0; corner < 4; corner++) {
+      for (const group of GROUPS) {
         if (expired()) return best;
         for (const [dx, dy] of DIRECTIONS) {
           const moved = best.corners.map((point, i) =>
-            i === corner
+            group.includes(i)
               ? {
                   x: point.x + dx * nudge * module,
                   y: point.y + dy * nudge * module

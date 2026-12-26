@@ -1,7 +1,7 @@
 /**
  * Recognition and wrong text on photographs of Data Matrix symbols, and with `--false-reads` on everything that holds none.
  *
- * A symbol counts as read when its text is one the image is labelled with and has not been read already. To count more than one to an image, each symbol found is painted over and the image decoded again, until nothing more is found. Text that is not on the label counts as wrong, and is always listed.
+ * A symbol counts as read when its text is one the image is labelled with and has not been read already. To count more than one to an image, each symbol found is painted over and the image decoded again, until nothing more is found. Text that is not on the label counts as wrong, and is always listed. A further copy of a text that is on it, which some labels leave out, counts as neither and is listed too.
  *
  * Two kinds of set. The development sets were looked at while the decoder was written, so their scores flatter it. The held-out ones were not, and are only scored when asked for, so that they stay that way.
  *
@@ -149,10 +149,11 @@ const HELD_OUT = [
 const HOLDS_DATA_MATRIX =
   /^(?:karrach|se-dmtx-syn-1000|dynamsoft-skewed|(?:zxing|zxing-cpp)[\\/]datamatrix-\d|zxing-cpp[\\/]multi-1[\\/]dm-|dynamsoft[\\/]images[\\/](?:DATA_MATRIX|MIXED))/;
 
-/** One spelling for both sides. Separators and control characters, and quotes and the letters FNC1 that a label adds, are not worth failing a symbol for. */
+/** One spelling for both sides. Separators and control characters, and quotes and the letters FNC1 that a label adds, are not worth failing a symbol for, nor is a line break that a label has as a space. */
 const plain = (text) =>
   text
     .replace(/^FNC1/, ``)
+    .replaceAll(/[\r\n]+/g, ` `)
     .replaceAll(/[\p{Cc}"]/gu, ``)
     .trim();
 
@@ -289,6 +290,9 @@ if (isMainThread) {
       );
     }
   }
+  for (const result of results.filter(({ extra }) => extra > 0)) {
+    console.log(`  ${result.extra} more of the same in ${nameOf(result)}`);
+  }
   if (option(`verbose`)) {
     for (const result of results.filter(({ missed }) => missed.length > 0)) {
       console.log(
@@ -305,13 +309,15 @@ if (isMainThread) {
   });
   const results = [];
   for (const { set, path, texts, hex, isSingle } of jobs) {
-    const left = texts.map(plain);
+    const known = texts.map(plain);
+    const left = [...known];
     const expected = isSingle ? 1 : texts.length + (hex === undefined ? 0 : 1);
     const result = {
       set,
       path,
       expected,
       read: 0,
+      extra: 0,
       wrong: [],
       missed: [],
       ms: 0
@@ -337,6 +343,8 @@ if (isMainThread) {
       if (isRight) {
         if (at >= 0) left.splice(at, 1);
         result.read++;
+      } else if (known.includes(plain(symbol.value))) {
+        result.extra++;
       } else {
         result.wrong.push({
           value: symbol.value,

@@ -5,6 +5,7 @@
  */
 
 import type { BitMatrix, Point } from "../types.js";
+import type { Shape } from "./contours.js";
 
 /** Two legs that may be the solid edges of a symbol, as their outer edges. */
 export interface Legs {
@@ -127,29 +128,70 @@ const thickness = (
   return depths[Math.floor(depths.length * 0.2)];
 };
 
-/** The pairs of legs on one hull, the longest first. */
+/** Cut a closed outline into straight edges, dropping whatever stays within `tolerance` of them. */
+const straighten = (outline: readonly Point[], tolerance: number): Point[] => {
+  const count = outline.length;
+  const at = (i: number): Point => outline[i % count];
+  let furthest = 0;
+  for (let i = 1; i < count; i++) {
+    if (distance(at(0), at(i)) > distance(at(0), at(furthest))) furthest = i;
+  }
+  const kept = new Set([0, furthest]);
+  const pending: Array<[number, number]> = [
+    [0, furthest],
+    [furthest, count]
+  ];
+  for (let span = pending.pop(); span !== undefined; span = pending.pop()) {
+    const [start, end] = span;
+    const from = at(start);
+    const to = at(end);
+    const length = distance(from, to);
+    let most = tolerance;
+    let split = -1;
+    for (let i = start + 1; i < end; i++) {
+      const { x, y } = at(i);
+      const off =
+        length === 0
+          ? distance(from, at(i))
+          : Math.abs(
+              (to.x - from.x) * (y - from.y) - (to.y - from.y) * (x - from.x)
+            ) / length;
+      if (off > most) {
+        most = off;
+        split = i;
+      }
+    }
+    if (split < 0) continue;
+    kept.add(split);
+    pending.push([start, split], [split, end]);
+  }
+  return [...kept].toSorted((a, b) => a - b).map(at);
+};
+
+const edgesOf = (points: readonly Point[]): Edge[] =>
+  points.map((from, i) => {
+    const to = points[(i + 1) % points.length];
+    return { from, to, length: distance(from, to) };
+  });
+
+/** How far an edge may stray from straight, as a share of the size of the shape. */
+const STRAY = 0.018;
+
+/**
+ * The pairs of legs on one shape.
+ *
+ * Looked for on the hull first, where neither the data nor a ragged edge gets in the way, and then along the outline itself, for a symbol that touches something else, such as the frame printed around it.
+ */
 export const findLegs = (
   matrix: BitMatrix,
-  hull: readonly Point[],
+  { hull, outline }: Shape,
   least: number
 ): Legs[] => {
-  let reach = 0;
-  for (const point of hull) reach = Math.max(reach, distance(hull[0], point));
-  const points = simplify(hull, Math.max(1, reach * 0.018));
-  const edges = points
-    .map((from, i): Edge => {
-      const to = points[(i + 1) % points.length];
-      return { from, to, length: distance(from, to) };
-    })
-    .toSorted((a, b) => b.length - a.length)
-    .slice(0, MAX_EDGES)
-    .filter(({ length }) => length >= least);
-
   const solid = new Map<Edge, number>();
   const thicknessOf = (edge: Edge): number => {
     const known = solid.get(edge);
     if (known !== undefined) return known;
-    // The hull runs clockwise, so its inside is on the right.
+    // Both run clockwise, so the inside is on the right.
     const inward = {
       x: -(edge.to.y - edge.from.y) / edge.length,
       y: (edge.to.x - edge.from.x) / edge.length
@@ -159,42 +201,59 @@ export const findLegs = (
     return found;
   };
 
-  const legs: Array<Legs & { readonly length: number }> = [];
-  for (const [i, a] of edges.entries()) {
-    for (const b of edges.slice(i + 1)) {
+  const legs: Legs[] = [];
+  /** Take the edge that arrives at a corner and the one that leaves it for the legs of a symbol, if they can be. */
+  const consider = (arriving: Edge, leaving: Edge): void => {
+    const corner = crossing(arriving, leaving);
+    if (corner === null) return;
+    const shortest = Math.min(arriving.length, leaving.length);
+    const longest = Math.max(arriving.length, leaving.length);
+    const slack = 0.15 * shortest + 1;
+    if (
+      distance(corner, arriving.to) > slack ||
+      distance(corner, leaving.from) > slack
+    ) {
+      return;
+    }
+    const along = thicknessOf(arriving);
+    const across = thicknessOf(leaving);
+    if (along === 0 || across === 0) return;
+    const module = (along + across) / 2;
+    if (shortest < MIN_MODULES * module) return;
+    if (longest > MAX_MODULES * module) return;
+    // Clockwise, it arrives along the bottom, running left, and leaves up the left edge.
+    legs.push({ corner, first: leaving.to, second: arriving.from, module });
+  };
+
+  let reach = 0;
+  for (const point of hull) reach = Math.max(reach, distance(hull[0], point));
+  const tolerance = Math.max(1, reach * STRAY);
+  const outer = edgesOf(simplify(hull, tolerance))
+    .toSorted((a, b) => b.length - a.length)
+    .slice(0, MAX_EDGES)
+    .filter(({ length }) => length >= least);
+  for (const [i, a] of outer.entries()) {
+    for (const b of outer.slice(i + 1)) {
       if (b.length < a.length * MIN_RATIO) break;
-      // Along the hull, the leg that arrives at the corner and then the one that leaves it.
-      for (const [arriving, leaving] of [
-        [a, b],
-        [b, a]
-      ]) {
-        const corner = crossing(arriving, leaving);
-        if (corner === null) continue;
-        const slack = 0.15 * Math.min(arriving.length, leaving.length) + 1;
-        if (
-          distance(corner, arriving.to) > slack ||
-          distance(corner, leaving.from) > slack
-        ) {
-          continue;
-        }
-        const along = thicknessOf(arriving);
-        const across = thicknessOf(leaving);
-        if (along === 0 || across === 0) continue;
-        const module = Math.min(along, across);
-        const shortest = Math.min(arriving.length, leaving.length);
-        const longest = Math.max(arriving.length, leaving.length);
-        if (shortest < MIN_MODULES * module) continue;
-        if (longest > MAX_MODULES * module) continue;
-        // The hull goes clockwise and so arrives along the bottom, running left, and leaves up the left edge.
-        legs.push({
-          corner,
-          first: leaving.to,
-          second: arriving.from,
-          module,
-          length: shortest + longest
-        });
-      }
+      consider(a, b);
+      consider(b, a);
     }
   }
-  return legs.toSorted((a, b) => b.length - a.length);
+
+  const along = edgesOf(straighten(outline, tolerance));
+  for (const [i, arriving] of along.entries()) {
+    if (arriving.length < least) continue;
+    // A worn corner leaves a short edge of its own between the two.
+    for (const skip of [1, 2]) {
+      const leaving = along[(i + skip) % along.length];
+      if (leaving === arriving || leaving.length < least) continue;
+      const ax = arriving.to.x - arriving.from.x;
+      const ay = arriving.to.y - arriving.from.y;
+      const bx = leaving.to.x - leaving.from.x;
+      const by = leaving.to.y - leaving.from.y;
+      // The inside of the symbol is in the crook of the two, so the outline turns right.
+      if (ax * by - ay * bx > 0) consider(arriving, leaving);
+    }
+  }
+  return legs;
 };

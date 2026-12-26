@@ -18,6 +18,14 @@ interface Extent {
   readonly rights: readonly number[];
 }
 
+/** A dark shape, by its outside. */
+export interface Shape {
+  /** Clockwise as seen in the image, through the corners of its pixels. */
+  readonly hull: readonly Point[];
+  /** Every pixel along the outside in order, clockwise, by its middle. */
+  readonly outline: readonly Point[];
+}
+
 /** Turn direction from `a` over `b` to `c`: positive is clockwise as seen in the image. */
 const turn = (a: Point, b: Point, c: Point): number =>
   (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
@@ -59,7 +67,7 @@ const follow = (
   seen: Uint8Array,
   start: number,
   least: number
-): Extent | null => {
+): Shape | null => {
   const x0 = start % width;
   const y0 = (start - x0) / width;
   const isDark = (x: number, y: number): boolean =>
@@ -118,30 +126,36 @@ const follow = (
     lefts[row] = Math.min(lefts[row], px);
     rights[row] = Math.max(rights[row], px);
   }
-  return { top, lefts, rights };
+  return {
+    hull: hullOf({ top, lefts, rights }),
+    outline: path.map((at) => ({
+      x: (at % width) + 0.5,
+      y: Math.trunc(at / width) + 0.5
+    }))
+  };
 };
 
-/** The convex hull of every dark shape at least `least` pixels long, clockwise as seen in the image. */
-export const findHulls = (
+/** Every dark shape at least `least` pixels long. */
+export const findShapes = (
   matrix: BitMatrix,
   least: number,
   expired: () => boolean
-): Point[][] => {
+): Shape[] => {
   const { bits, width, height } = matrix;
   const seen = new Uint8Array(bits.length);
-  const hulls: Point[][] = [];
+  const shapes: Shape[] = [];
   for (let y = 0; y < height; y++) {
-    if ((y & 31) === 0 && expired()) return hulls;
+    if ((y & 31) === 0 && expired()) return shapes;
     const row = y * width;
     let before = 0;
     for (let at = row; at < row + width; at++) {
       const bit = bits[at];
       if (bit === 1 && before === 0 && seen[at] === 0) {
-        const extent = follow(matrix, seen, at, least);
-        if (extent !== null) hulls.push(hullOf(extent));
+        const shape = follow(matrix, seen, at, least);
+        if (shape !== null) shapes.push(shape);
       }
       before = bit;
     }
   }
-  return hulls;
+  return shapes;
 };

@@ -15,7 +15,7 @@ import {
   invertMatrix
 } from "../binarize.js";
 import type { BitMatrix, DecodedSymbol, GrayImage, Point } from "../types.js";
-import { findHulls } from "./contours.js";
+import { findShapes } from "./contours.js";
 import type { DataMatrixDecodeResult } from "./decode-matrix.js";
 import { findLegs, type Legs } from "./finder.js";
 import { SYMBOL_SIZES, type DataMatrixSize } from "./sizes.js";
@@ -138,9 +138,9 @@ const readFrame = (
       if (expired()) return null;
       const matrix = inverted ? invertMatrix(upright) : upright;
       const found: Legs[] = [];
-      for (const hull of findHulls(matrix, MIN_LEG, expired)) {
+      for (const shape of findShapes(matrix, MIN_LEG, expired)) {
         if (expired()) return null;
-        found.push(...findLegs(matrix, hull, MIN_LEG));
+        found.push(...findLegs(matrix, shape, MIN_LEG));
       }
       // The clearest first, which are the ones with the largest modules.
       found.sort((a, b) => b.module - a.module);
