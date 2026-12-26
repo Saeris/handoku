@@ -1,12 +1,14 @@
 {
   "name": "@saeris/handoku",
   "version": "0.2.0",
-  "description": "Zero-dependency QR code and linear barcode (UPC/EAN, Code 128, ITF, Code 39 and more) reader for the browser, workers, and Node.js",
+  "description": "Zero-dependency QR code, Data Matrix and linear barcode (UPC/EAN, Code 128, ITF, Code 39 and more) reader for the browser, workers, and Node.js",
   "keywords": [
     "qr-code",
     "qrcode",
     "qr-reader",
     "qr-scanner",
+    "data-matrix",
+    "datamatrix",
     "barcode",
     "barcode-reader",
     "barcode-scanner",
