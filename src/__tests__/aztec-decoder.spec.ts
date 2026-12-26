@@ -68,10 +68,11 @@ const place = (
   };
 };
 
-/** Wrap an image round an upright cylinder seen from the front, whose middle is the middle of the image. `turn` is the angle on it at the sides of the symbol. */
+/** Wrap an image round an upright cylinder, whose middle is the middle of the image. `turn` is the angle on it at the sides of the symbol, and `lean` how far down what is further away appears, for a camera that looks at it from below. */
 const wrap = (
   { image, corners }: { image: GrayImage; corners: Quad },
-  turn: number
+  turn: number,
+  lean = 0
 ): { image: GrayImage; corners: Quad } => {
   const { data, width, height } = image;
   const middle = width / 2;
@@ -80,12 +81,18 @@ const wrap = (
     const x = i % width;
     const share = (x + 0.5 - middle) / radius;
     if (Math.abs(share) >= 1) return 255;
-    return data[i - x + Math.floor(middle + radius * Math.asin(share))];
+    const drop = lean * radius * (1 - Math.sqrt(1 - share * share));
+    const y = Math.floor(Math.trunc(i / width) + 0.5 - drop);
+    const from = Math.floor(middle + radius * Math.asin(share));
+    return data[y * width + from] ?? 255;
   });
-  const at = ({ x, y }: Point): Point => ({
-    x: middle + radius * Math.sin((x - middle) / radius),
-    y
-  });
+  const at = ({ x, y }: Point): Point => {
+    const angle = (x - middle) / radius;
+    return {
+      x: middle + radius * Math.sin(angle),
+      y: y + lean * radius * (1 - Math.cos(angle))
+    };
+  };
   const [a, b, c, d] = corners;
   return {
     image: { data: wrapped, width, height },
@@ -152,6 +159,12 @@ describe(`reading an Aztec symbol from an image`, () => {
       expect(decoder.decode(image)?.value).toBe(TEXT);
     }
   );
+
+  it(`reads one of little more than a pixel a module that is turned, by looking less closely at what might be its bullseye once enlarged`, () => {
+    // WHY: at this size, the diagonals of a bullseye that is really there do not always cross its rings.
+    const { image } = place(encode(`compact 1`), 1.2, 27);
+    expect(decoder.decode(image)?.value).toBe(TEXT);
+  });
 
   it(`says the same as the matrix decoder, so that a caller loses nothing by starting from pixels`, () => {
     const matrix = encodeWithBwip(`^FNC10109501101530003`, {
@@ -245,6 +258,19 @@ describe(`reading an Aztec symbol from an image`, () => {
     }
   );
 
+  it.each([
+    [`full 10`, 0.75],
+    [`full 10`, 0.9]
+  ] as const)(
+    `reads a %s-layer one round a bottle seen from below, turned by %f at its sides, where the rows of modules curve as well as the columns crowd`,
+    (name, turn) => {
+      const { image, corners } = wrap(place(encode(name), 6), turn, 0.35);
+      const symbol = decoder.decode(image);
+      expect(symbol?.value).toBe(TEXT);
+      expect(cornerError(symbol?.cornerPoints, corners)).toBeLessThan(9);
+    }
+  );
+
   it(`reads one wrapped nearly out of sight at the sides, by bending the grid to what it has made out and treating the rest as unknown`, () => {
     const { image } = wrap(place(encode(`compact 4`), 6), 1.1);
     expect(decoder.decode(image)?.value).toBe(TEXT);
@@ -264,6 +290,17 @@ describe(`reading an Aztec symbol from an image`, () => {
       expect(decoder.decode(covered)?.value).toBe(TEXT);
     }
   );
+
+  it(`reads a large one with two of its sides cut off by the frame, when it has so little to say that over half would be enough`, () => {
+    // WHY: a mode message that asks for more than there is in the image is refused, and it must not be refused for this.
+    const { data, width } = render(rowsOf(encode(`full 10`)), 4);
+    const side = Math.round((4 + 57 * 0.8) * 4);
+    const cut = new Uint8ClampedArray(side * side).map(
+      (_, i) => data[Math.trunc(i / side) * width + (i % side)]
+    );
+    const symbol = decoder.decode({ data: cut, width: side, height: side });
+    expect(symbol?.value).toBe(TEXT);
+  });
 
   it(`reads one printed so thick or thin that every edge is off by a fifth of a module`, () => {
     // WHY: tickets come off thermal printers. The outline the grid starts from is midway between two edges, and those move in opposite directions.
@@ -498,6 +535,25 @@ describe(`the edges of the interface`, () => {
       // A few more looks are callers noticing. Any beyond that is work done after time was up.
       expect(count(stopAt) - stopAt).toBeLessThanOrEqual(6);
     }
+  });
+
+  it(`gives up in good time for a caller who set no budget, who may be waiting between frames of a camera`, () => {
+    const matrix = scrambleData(
+      encode(`full 5`),
+      shapeOf(`full`, 5)!,
+      randoms(9)
+    );
+    const { image } = place(matrix, 3, 12);
+    const elapsed = (options: AztecDecoderOptions): number => {
+      // A clock that a look at it moves on by a millisecond.
+      let now = 0;
+      vi.spyOn(performance, `now`).mockImplementation(() => ++now);
+      expect(createAztecDecoder(options).decode(image)).toBeNull();
+      vi.restoreAllMocks();
+      return now;
+    };
+    expect(elapsed({})).toBeLessThan(200);
+    expect(elapsed({ timeBudgetMs: 0 })).toBeGreaterThan(1000);
   });
 
   it(`runs in a worker, beside another decoder or instead of one`, () => {

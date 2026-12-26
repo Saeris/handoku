@@ -226,6 +226,10 @@ describe(`decodeAztec`, () => {
           `HI`
         );
       }
+      // What is left over has to vouch for the rest, and less than 18 bits of it would pass a random block too often.
+      const most = checks - Math.ceil(18 / wordBits);
+      const unvouched = damage(short, shape, most + 1, random);
+      expect(decodeAztec(unvouched.damaged, unvouched.mask)).toBeNull();
     });
   });
 
@@ -546,11 +550,13 @@ describe(`decodeAztec`, () => {
       const { kind, layers, size } = shape;
       const random = randoms(size);
       const symbol = encodeWithBwip(`HI`, { format: kind, layers });
+      const checks = shape.words - dataWordsOf(symbol, shape);
       let reads = 0;
       for (let trial = 0; trial < 2000; trial++) {
         const matrix = scrambleData(symbol, shape, random);
-        const share = random() / 6;
-        const mask = matrix.bits.map(() => (random() < share ? 1 : 0));
+        // Up to all that could be repaired if none were kept to vouch for it, where the least is left to stop it.
+        const marked = checks - below(random, 4);
+        const { mask } = damage(matrix, shape, marked, random);
         if (decodeAztec(matrix) !== null) reads++;
         if (decodeAztec(matrix, mask) !== null) reads++;
       }
