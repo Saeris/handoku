@@ -346,6 +346,22 @@ describe(`the edges of the interface`, () => {
     expect(() => createDataMatrixDecoder(options)).toThrow(RangeError);
   });
 
+  it.each([
+    [`null`, null],
+    [`a Set`, new Set([`10x10`])],
+    [`one size on its own`, `10x10`]
+  ])(
+    `says that sizes must be an array when given %s, where the runtime's own complaint would name nothing of the caller's`,
+    (_, sizes) => {
+      const options = { sizes } as unknown as Parameters<
+        typeof createDataMatrixDecoder
+      >[0];
+      expect(() => createDataMatrixDecoder(options)).toThrow(
+        /^handoku: sizes must be an array/u
+      );
+    }
+  );
+
   it(`stops as soon as its time is up, because a viewfinder waits for it`, () => {
     // Every module at random inside a sound finder: legs to follow, a grid to fit, and nothing to read.
     const random = noise(9);

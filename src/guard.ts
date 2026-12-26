@@ -110,6 +110,12 @@ export const assertDataMatrixOptions = (
   assertBudget(timeBudgetMs);
   assertPolarity(polarity);
   if (sizes === undefined) return;
+  // A `Set` has no `length`, so the next check would not notice an empty one.
+  if (!Array.isArray(sizes)) {
+    throw new TypeError(
+      `handoku: sizes must be an array of sizes, as in ["10x10", "8x32"]`
+    );
+  }
   // An empty list would be a decoder that never finds anything, with no sign of why.
   if (sizes.length === 0) {
     throw new RangeError(`handoku: sizes must name at least one size`);
