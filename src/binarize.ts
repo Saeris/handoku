@@ -114,11 +114,16 @@ export const averageColumns = (image: GrayImage, radius = 3): GrayImage => {
 };
 
 /** Turn a greyscale image into its negative, so that a light-on-dark symbol can be read as any other. */
-export const invertGray = ({ data, width, height }: GrayImage): GrayImage => ({
-  data: data.map((value) => 255 - value),
+export const invertGray = ({
+  data: source,
   width,
   height
-});
+}: GrayImage): GrayImage => {
+  const data = new Uint8ClampedArray(source.length);
+  // A loop, because `map` takes several times as long, and on a large photograph this is one step that nothing interrupts.
+  for (let i = 0; i < data.length; i++) data[i] = 255 - source[i];
+  return { data, width, height };
+};
 
 /**
  * Enlarge by an integer factor, interpolating between pixels.
