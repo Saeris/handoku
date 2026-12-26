@@ -116,10 +116,15 @@ export const bitsOfMode = ({ words }: Mode): number[] =>
 export interface Format {
   readonly shape: AztecShape;
   readonly dataWords: number;
+  /** Whether the message had to be repaired to say so, in which case it may have been repaired into another. */
+  readonly isRepaired: boolean;
 }
 
 /** What a mode message says, or `null` if no symbol of text is like that. One that programs a reader is not: it says so by claiming more data than it has room for. */
-export const formatOf = (kind: LayeredKind, { words }: Mode): Format | null => {
+export const formatOf = (
+  kind: LayeredKind,
+  { words, errors }: Mode
+): Format | null => {
   let message = 0;
   for (let i = 0; i < MODE_DATA_WORDS[kind]; i++) {
     message = message * 16 + words[i];
@@ -129,20 +134,25 @@ export const formatOf = (kind: LayeredKind, { words }: Mode): Format | null => {
   const dataWords = (message & (2 ** countBits - 1)) + 1;
   return shape === null || dataWords >= shape.words
     ? null
-    : { shape, dataWords };
+    : { shape, dataWords, isRepaired: errors > 0 };
 };
 
 /**
  * Whether a repaired block fits a longer run of roots than it was made with.
  *
- * It does when the mode message was misread as giving more data than there is, and when there is nothing printed where the data should be. What satisfies all the check words satisfies the first few of them as well, so the block looks sound, and the rest of its check words would come out as text. This is the only thing that shows it.
+ * It does when the mode message was misread as giving more data than there is. What satisfies all the check words satisfies the first few of them as well, so the block looks sound, and the rest of its check words would come out as text. This is the only thing that shows it.
+ *
+ * A message that claims one word too many leaves only the next root to show it, so after one that had to be repaired that root alone is enough to refuse. It is zero by chance as well, which costs one good symbol with a damaged ring in 64 if it has 1 or 2 layers, and in 256 or more if it is larger. A message that needed no repair is hardly ever wrong: it takes six damaged words out of seven, or seven out of ten, that happen to spell another. So there it takes as many roots to refuse as to accept.
  */
 const hasMoreChecks = (
   block: Uint8Array | Uint16Array,
   checks: number,
+  isRepaired: boolean,
   field: Field
 ): boolean => {
-  const extra = Math.ceil(MIN_CERTAINTY / Math.log2(field.size));
+  const extra = isRepaired
+    ? 1
+    : Math.ceil(MIN_CERTAINTY / Math.log2(field.size));
   for (let i = 0; i < extra; i++) {
     const root = field.firstRoot + checks + i;
     let value = 0;
@@ -159,6 +169,7 @@ const repair = (
   words: Uint8Array | Uint16Array,
   checks: number,
   doubtful: readonly number[],
+  isRepaired: boolean,
   field: Field
 ): Uint8Array | Uint16Array | null => {
   // Without the erasures first. They are guesses, and a block that can do without them has more left to vouch for it.
@@ -174,7 +185,7 @@ const repair = (
       field
     );
     if (bits < MIN_CERTAINTY) continue;
-    return hasMoreChecks(attempt, checks, field) ? null : attempt;
+    return hasMoreChecks(attempt, checks, isRepaired, field) ? null : attempt;
   }
   return null;
 };
@@ -182,16 +193,17 @@ const repair = (
 /**
  * Undo the stuffing that keeps a codeword from being all dark or all light, and return the bits of the message.
  *
- * Where all bits but the last are alike, the last one is their opposite and means nothing.
+ * Where all bits but the last are alike, the last one is their opposite and means nothing. So no codeword of data has all its bits alike, and one that does shows that this is not data, for which this returns `null`.
  */
 const unstuff = (
   words: Uint8Array | Uint16Array,
   wordBits: number
-): Uint8Array => {
+): Uint8Array | null => {
   const ones = 2 ** wordBits - 1;
   const bits = new Uint8Array(words.length * wordBits);
   let count = 0;
   for (const word of words) {
+    if (word === 0 || word === ones) return null;
     const used = word === 1 || word === ones - 1 ? wordBits - 1 : wordBits;
     for (let i = 1; i <= used; i++) {
       bits[count++] = (word >> (wordBits - i)) & 1;
@@ -204,7 +216,7 @@ const unstuff = (
 export const decodeData = (
   { bits: modules }: BitMatrix,
   unreliable: Uint8Array | undefined,
-  { shape, dataWords }: Format
+  { shape, dataWords, isRepaired }: Format
 ): AztecDecodeResult | null => {
   const { kind, layers, size, wordBits, words: count, bits } = shape;
 
@@ -223,12 +235,12 @@ export const decodeData = (
     words,
     count - dataWords,
     Array.from(isDoubtful.keys()).filter((i) => isDoubtful[i] === 1),
+    isRepaired,
     fieldOf(wordBits)
   );
   if (repaired === null) return null;
-  const payload = readMessage(
-    unstuff(repaired.subarray(0, dataWords), wordBits)
-  );
+  const message = unstuff(repaired.subarray(0, dataWords), wordBits);
+  const payload = message && readMessage(message);
   if (payload === null) return null;
 
   const variant =

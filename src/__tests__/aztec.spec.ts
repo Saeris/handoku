@@ -1,14 +1,16 @@
-import { describe, expect, it } from "vite-plus/test";
-import { decodeAztec } from "../aztec/decode-matrix.js";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { decodeAztec, formatOf } from "../aztec/decode-matrix.js";
 import {
   POSES,
   dataModules,
+  fieldOf,
   marksOf,
   modeModules,
   posed,
   shapeOf,
   type AztecShape
 } from "../aztec/layout.js";
+import { encode as encodeBlock } from "../qr/reed-solomon.js";
 import type { AztecMode, BitMatrix } from "../types.js";
 import {
   EVERY_SHAPE,
@@ -98,6 +100,64 @@ const dataWordsOf = ({ bits, width }: BitMatrix, { kind }: AztecShape) => {
         0
       ) + 1
   );
+};
+
+/** The words of the mode message that says this: how many layers there are and how many codewords are data. */
+const modeWords = (
+  { kind, layers }: AztecShape,
+  dataWords: number
+): number[] => {
+  const [digits, countBits, checks] =
+    kind === `compact` ? [2, 6, 5] : [4, 11, 6];
+  const message = (layers - 1) * 2 ** countBits + dataWords - 1;
+  return encodeBlock(
+    Array.from(message.toString(16).padStart(digits, `0`), (digit) =>
+      Number.parseInt(digit, 16)
+    ),
+    checks,
+    fieldOf(4)
+  );
+};
+
+/** The same symbol with a mode message that claims so many codewords of data. */
+const claim = (
+  matrix: BitMatrix,
+  shape: AztecShape,
+  dataWords: number
+): BitMatrix => {
+  const { bits, width } = matrix;
+  const middle = (width - 1) / 2;
+  const words = modeWords(shape, dataWords);
+  return flip(
+    matrix,
+    modeModules(shape.kind).filter(
+      ([x, y], i) =>
+        bits[(middle + y) * width + middle + x] !==
+        ((words[i >> 2] >> (3 - (i % 4))) & 1)
+    )
+  );
+};
+
+/** A compact symbol of one layer that holds these letters without the stuffing that keeps a codeword from being all dark or all light. */
+const withoutStuffing = (letters: string): BitMatrix => {
+  const shape = shapeOf(`compact`, 1)!;
+  const bits = Array.from(letters, (letter) =>
+    (ALPHABETS[0][1].indexOf(letter) + 2 || 1).toString(2).padStart(5, `0`)
+  ).join(``);
+  const data = (bits.match(/.{1,6}/g) ?? []).map((word) =>
+    Number.parseInt(word.padEnd(6, `1`), 2)
+  );
+  const words = encodeBlock(data, shape.words - data.length, fieldOf(6));
+  const symbol = claim(
+    encodeWithBwip(`HI`, { format: `compact`, layers: 1 }),
+    shape,
+    data.length
+  );
+  const spare = shape.bits - 6 * shape.words;
+  for (const [i, module] of dataModules(shape).slice(spare).entries()) {
+    symbol.bits[module] = (words[Math.trunc(i / 6)] >> (5 - (i % 6))) & 1;
+  }
+  return symbol;
 };
 
 describe(`decodeAztec`, () => {
@@ -353,13 +413,86 @@ describe(`decodeAztec`, () => {
     }
   });
 
+  it.each([
+    [`compact`, 1, 6],
+    [`compact`, 3, 8],
+    [`full`, 9, 10],
+    [`full`, 23, 12]
+  ] as const)(
+    `refuses a %s %i-layer symbol, of %i-bit codewords, whose mode message was repaired into one that claims a word or two too many`,
+    (format, layers, wordBits) => {
+      // WHY: damage to the ring past what it can repair is sometimes "repaired" into another message. The data is sound all the same, and its first check codewords would come out as a letter or two after the text.
+      const shape = shapeOf(format, layers)!;
+      expect(shape.wordBits).toBe(wordBits);
+      const random = randoms(layers);
+      const modules = modeModules(format);
+      let reads = 0;
+      for (let trial = 0; trial < 40; trial++) {
+        const text = textFrom(ALPHABETS[0][1], 3 + below(random, 4), random);
+        const symbol = encodeWithBwip(text, { format, layers });
+        const damaged = [modules[below(random, modules.length)]];
+        const claiming = (more: number): BitMatrix =>
+          flip(
+            claim(symbol, shape, dataWordsOf(symbol, shape) + more),
+            damaged
+          );
+        expect(decodeAztec(claiming(1))).toBeNull();
+        expect(decodeAztec(claiming(2))).toBeNull();
+        if (decodeAztec(claiming(0))?.value === text) reads++;
+      }
+      // One in 64 at the most is refused without cause.
+      expect(reads).toBeGreaterThan(35);
+    }
+  );
+
+  it.each([
+    [`light`, `AO A`],
+    [`dark`, `ANZA`]
+  ])(
+    `refuses a codeword that is all %s, which no encoder writes, so that it is not data whatever it seems to say`,
+    (_, letters) => {
+      expect(decodeAztec(withoutStuffing(`ABCA`))?.value).toBe(`ABCA`);
+      expect(decodeAztec(withoutStuffing(letters))).toBeNull();
+    }
+  );
+
+  it(`turns down a mode message that leaves no check codewords, before any work goes into its data`, () => {
+    for (const [kind, layers] of [
+      [`compact`, 1],
+      [`full`, 4],
+      [`full`, 32]
+    ] as const) {
+      const shape = shapeOf(kind, layers)!;
+      const formatFor = (dataWords: number) =>
+        formatOf(shape.kind, {
+          words: Uint8Array.from(modeWords(shape, dataWords)),
+          errors: 0
+        });
+      expect(formatFor(shape.words - 1)).toMatchObject({ shape });
+      expect(formatFor(shape.words)).toBeNull();
+    }
+  });
+
+  it(`does not go into the data of a symbol whose mode message is for another size, because a small one could ask for the work of the largest`, () => {
+    const small = encodeWithBwip(`HI`, { format: `full`, layers: 1 });
+    const claiming = claim(small, shapeOf(`full`, 32)!, 1000);
+    let steps = 0;
+    const correct = vi.spyOn(fieldOf(12), `shift`).mockImplementation(() => {
+      steps++;
+      return 0;
+    });
+    expect(decodeAztec(claiming)).toBeNull();
+    correct.mockRestore();
+    expect(steps).toBe(0);
+  });
+
   it.each(EVERY_SHAPE)(
     `returns null for a %s symbol with nothing round its mode message`,
     (_, shape) => {
-      // WHY: codewords that are all 0 satisfy the error correction, so what is worn off or covered is a sound block. Only that it satisfies more of it than there is stops it.
+      // WHY: codewords that are all 0 satisfy the error correction, so what is worn off or covered is a sound block. Two things stop it: it satisfies more of it than there is, and no codeword of data is all 0.
       const { kind, layers } = shape;
       const symbol = encodeWithBwip(`HI`, { format: kind, layers });
-      expect(decodeAztec(scrambleData(symbol, shape, () => 1))).toBeNull();
+      expect(decodeAztec(scrambleData(symbol, shape, () => 0))).toBeNull();
     }
   );
 
