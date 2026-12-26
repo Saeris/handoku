@@ -491,7 +491,7 @@ It is a `SymbolDecoder`, so it runs in the worker scanner alone or beside the ot
 
 ### What it reads
 
-Compact symbols of 1 to 4 layers and full-range ones of 1 to 32, in every mode, with GS1, ECI and Structured Append, which is reported and not reassembled. Turned any way, mirrored, seen at a slant, on a gentle curve, dark on light or light on dark. A symbol that only holds settings for a scanner returns `null`.
+Compact symbols of 1 to 4 layers and full-range ones of 1 to 32, in every mode, with GS1, ECI and Structured Append, which is reported and not reassembled. Bytes that declare no character set are taken for UTF-8 if that is what they can be, and for Latin-1 otherwise. Turned any way, mirrored, seen at a slant, on a gentle curve, dark on light or light on dark. A symbol that only holds settings for a scanner returns `null`.
 
 ```ts
 createAztecDecoder({
@@ -503,7 +503,7 @@ createAztecDecoder({
 
 Runes, the smallest Aztec symbols, hold a number up to 255. They have to be asked for because there is so little to them that something else can be taken for one.
 
-`decodeAztec` is exported as well, for modules you have sampled yourself.
+`decodeAztec` is exported as well, for modules you have sampled yourself. It wants runes asked for too, in its third argument: `decodeAztec(matrix, undefined, ["rune"])`.
 
 ### How well it reads
 
@@ -527,8 +527,8 @@ The sheets that were photographed have more than one symbol on them, and many ph
 - **The whole bullseye has to be in view.** Error correction covers the data and not the finder.
 - **It returns one symbol per image**, the first that reads.
 - **The default 120ms is enough for most images, but not all.** On one thread of a desktop, it read all the test images worked on and all of the 459 above, and 90 of the 93 photographs.
-- **The budget can be overrun by the length of one step.** Patterns made up to be slow, of up to twelve megapixels, ran over by up to 31ms, and photographs of twelve megapixels by up to 97ms, because thresholding an image that large is a single step.
-- **Without a budget, a pattern of many bullseyes can take minutes.** Of the 1,000 images without a symbol, half took under 0.12s and the worst took 11s. For still images set a second or two, not `0`, unless you know what they hold.
+- **The budget can be overrun by the length of one step.** Patterns made up to be slow, of up to twelve megapixels, ran over by up to 42ms, and photographs of twelve megapixels by up to 80ms, because thresholding an image that large is a single step.
+- **Without a budget, an image made to waste time can take hours.** What costs the most is the middle of a large symbol with nothing readable round it, at up to 12s each, and a page has room for hundreds. Sixteen of them in an image of 136 by 136 pixels took over a minute. Honest images are quicker: of the 1,000 without a symbol, half took under 0.12s and the worst took 11s. For still images set a second or two, not `0`, unless you know what they hold.
 
 ```bash
 yarn corpus:blackbox                        # fetch the sets worked on

@@ -9,10 +9,10 @@ Nothing here has been checked against ISO/IEC 24778, which is sold and which we 
 - **Compact symbols of 1 to 4 layers and full-range ones of 1 to 32**, with the reference grid. A layout is worked out from its kind and its layers, so there is no table of sizes.
 - **The mode message**, repaired in GF(16). It says how many layers there are and how many codewords are data, so nothing about the data is guessed.
 - **Codewords of 6, 8, 10 and 12 bits**, each in its own field, with the stuffing taken out that keeps a codeword from being all dark or all light.
-- **All five character sets, with every latch and shift, and bytes** in short and long runs. FNC1 and ECI are read, and Structured Append is reported and not reassembled. Text without an ECI has its character set guessed as for QR.
-- **Runes**, off by default. A symbol that programs a reader returns `null`, because it holds settings and not text.
+- **All five character sets, with every latch and shift, and bytes** in short and long runs. FNC1 and ECI are read, and Structured Append is reported and not reassembled. Bytes without an ECI are read as UTF-8 if they are valid and some are above ASCII, and as Latin-1 otherwise. Shift JIS, which is guessed for QR, is not considered: it made half-width katakana of `ÀÁÂÃÄ`, which etiket writes in Latin-1.
+- **Runes**, off by default for images and for modules alike. A symbol that programs a reader returns `null`, because it holds settings and not text.
 
-No block is accepted with less than 18 bits to vouch for it. That costs the last three check codewords of a small symbol and the last two of a large one. A block is also refused if it has more check codewords than its mode message says, because then the message was misread and the rest of them would come out as text.
+No block is accepted with less than 18 bits to vouch for it. That costs the last three check codewords of a small symbol and the last two of a large one. A block is also refused if it has more check codewords than its mode message says, because then the message was misread and the rest of them would come out as text. How many more it takes depends on whether the message had to be repaired, for the reasons [below](#mode-messages-that-are-repaired-into-another). And it is refused if a codeword of its data is all dark or all light, which the stuffing rules out.
 
 Grouping the bytes of a message by character set takes about forty lines that `src/datamatrix/codewords.ts` has too. They differ in what a segment holds, and sharing them was left for later so as not to change the Data Matrix decoder.
 
@@ -20,12 +20,12 @@ Grouping the bytes of a message by character set takes about forty lines that `s
 
 Where the two encoders disagree, bwip-js is right:
 
-| Subject                 | etiket 0.12.0                                              | bwip-js 4.11.4                                         | The decoder follows                                      |
-| ----------------------- | ---------------------------------------------------------- | ------------------------------------------------------ | -------------------------------------------------------- |
-| The character NUL       | code 0 of the Mixed set, which is the shift to Punctuation | a byte                                                 | bwip-js; etiket's text comes out different or not at all |
-| Bytes after digits      | the first of the two codes needed, without the second      | goes to another set first                              | bwip-js; the same                                        |
-| Bytes after punctuation | a code that is not defined there                           | goes to another set first                              | bwip-js; the same                                        |
-| Characters above ASCII  | UTF-8, declared by an ECI                                  | UTF-8, undeclared, or bytes when told the text is that | either; what is undeclared is guessed                    |
+| Subject                 | etiket 0.12.0                                                            | bwip-js 4.11.4                                         | The decoder follows                                      |
+| ----------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------ | -------------------------------------------------------- |
+| The character NUL       | code 0 of the Mixed set, which is the shift to Punctuation               | a byte                                                 | bwip-js; etiket's text comes out different or not at all |
+| Bytes after digits      | the first of the two codes needed, without the second                    | goes to another set first                              | bwip-js; the same                                        |
+| Bytes after punctuation | a code that is not defined there                                         | goes to another set first                              | bwip-js; the same                                        |
+| Characters above ASCII  | Latin-1, undeclared, or if any is above U+00FF UTF-8, declared by an ECI | UTF-8, undeclared, or bytes when told the text is that | either; what is undeclared is guessed                    |
 
 The first three are in what etiket writes and not in how it is read. In the first two, nothing in the symbol shows that the text is not what was meant.
 
@@ -43,6 +43,28 @@ Random modules, to see how often something reads that says nothing. "Ring kept" 
 | 11x11, a rune                 | 2,462,000 | 2                 |
 
 At 18 bits, one random block in 262,144 is to be expected at the most, so the rows with the ring kept agree with that and are too short to say more. A rune has only its orientation marks and 20 check bits, which is why it has to be asked for, may have no damage, and has to stand alone.
+
+### Mode messages that are repaired into another
+
+The mode message has five or six check words and no way to show that a repair went wrong. Damage past what it can repair is now and then "repaired" into another message that fits the size of the symbol. If that claims too much data, the data is sound and the first check codewords come out as a letter or two after it. A review found this in the first version, which took enough further roots to add up to 18 bits before it refused: a claim of one or two words too many leaves only one or two.
+
+After a message that was repaired, one further root is now enough to refuse. Of symbols with random text whose mode message was replaced by one of these claims and then damaged by a module, so that it has to be repaired:
+
+| Claim                     | Symbols | Wrong text before | Wrong text now | Not read, and was before |
+| ------------------------- | ------- | ----------------- | -------------- | ------------------------ |
+| One word too many         | 13,300  | 2,804             | 0              |                          |
+| Two words too many        | 13,300  | 2,316             | 0              |                          |
+| One word too few          | 13,300  | 36                | 36             |                          |
+| Two words too few         | 13,300  | 0                 | 0              |                          |
+| Right, codewords of 6 bit | 7,500   | 0                 | 0              | 100, or 1 in 75          |
+| Right, codewords of 8 bit | 5,000   | 0                 | 0              | 19, or 1 in 263          |
+| Right, longer codewords   | 800     | 0                 | 0              | 3                        |
+
+- **What it costs** is the last three rows: the root after the last one is zero by chance in 1 of 64 symbols with codewords of 6 bits. Only symbols whose mode message was damaged pay it.
+- **A claim of one word too few is still possible.** The same chance makes the last word of the data pass for a check word, and then the text comes out short. Nothing in the symbol shows that. It takes a wrong repair to just that claim and then 1 in 64, or less with longer codewords, and a cut that falls where the text can end.
+- **A message that needed no repair can be wrong as well**, if six of its seven words or seven of its ten were damaged into another valid message. Then only claims of three words too many or more are caught, or two with codewords of 10 or 12 bits. Refusing on one root there would lose 1 in 64 of all small symbols to guard against that.
+
+Turning over each module of the mode message of sound 15x15 and 19x19 compact symbols at random, at rates of 5 to 30 in 100, gave 27 wrong texts in 1.88 million before and 1 in 1.85 million after, which is the short one.
 
 ## Pixels to modules: how it works
 
@@ -99,24 +121,31 @@ On 540 images of our own drawing, sixty to a kind, it read 512 and misread none:
 
 ## Time
 
-The deadline is looked at in every loop whose length depends on what is in the image. What is not interrupted is making one copy of the image or thresholding it once, and at twelve megapixels the latter takes about 70 ms.
+The deadline is looked at in every loop whose length depends on what is in the image, and within the error correction, which for the largest symbols takes up to 50 ms a try. What is not interrupted, longest first: thresholding the image once, 61 to 104 ms at twelve megapixels; laying a large symbol flat to bend a grid to it, or taking blur out of it, 20 to 40 ms; and making one copy of the image or its negative, about 17 ms at twelve megapixels.
 
-Patterns made up to be slow, seven runs of each on one thread:
+A symbol that could not have a quarter of itself in the image is turned down as soon as its mode message is read. Before that, one 15x15 middle that claimed 151 modules, in an image of 63 by 63 pixels, took 11 s without a budget, and now takes 0.06 s. With 120 ms, one in 84 by 84 pixels took 256 ms, and now 9 ms. Symbols cut off by the frame do read, down to about half their area if they have little to say, so the limit is well below that.
+
+Patterns made up to be slow, seven runs of each on one thread. They were drawn again for these figures and are not the same to the pixel as those that were measured first. "Over" means that the run was stopped there:
 
 | Pattern                                        | Budget 120 ms, median and worst | No budget |
 | ---------------------------------------------- | ------------------------------- | --------- |
-| Lines of 1 px, 2000x2000                       | 120, 124 ms                     | 0.1 s     |
-| Lines of 3 px, 2000x2000                       | 125, 135 ms                     | 0.4 s     |
-| Checks of 3 px, 2000x2000                      | 142, 146 ms                     | 8.9 s     |
-| One set of square rings, 2000x2000             | 120, 120 ms                     | 0.3 s     |
-| One set of round rings, 2000x2000              | 120, 120 ms                     | 2.8 s     |
-| Bullseyes of 2 px modules, 2000x2000           | 121, 121 ms                     | 38 s      |
-| Bullseyes of 4 px modules, 2000x2000           | 120, 120 ms                     | 4.6 s     |
-| Compact symbols with spoilt data, 2000x2000    | 120, 120 ms                     | over 60 s |
-| Full-range symbols with spoilt data, 2000x2000 | 148, 151 ms                     | over 60 s |
-| Noise, 2000x2000                               | 120, 123 ms                     | 1.9 s     |
+| Lines of 1 px, 2000x2000                       | 120, 123 ms                     | 0.1 s     |
+| Lines of 3 px, 2000x2000                       | 120, 123 ms                     | 0.4 s     |
+| Checks of 3 px, 2000x2000                      | 144, 145 ms                     | 8.8 s     |
+| One set of square rings, 2000x2000             | 120, 120 ms                     | 0.2 s     |
+| One set of round rings, 2000x2000              | 120, 120 ms                     | 2.6 s     |
+| Bullseyes of 2 px modules, 2000x2000           | 120, 120 ms                     | over 60 s |
+| Bullseyes of 4 px modules, 2000x2000           | 120, 121 ms                     | 8.3 s     |
+| Compact symbols with spoilt data, 2000x2000    | 120, 121 ms                     | over 30 s |
+| Full-range symbols with spoilt data, 2000x2000 | 120, 120 ms                     | over 30 s |
+| The largest symbols, spoilt, 2000x2000         | 153, 162 ms                     | over 30 s |
+| Middles that claim the largest size, 2000x2000 | 123, 135 ms                     | over 30 s |
+| Noise, 2000x2000                               | 120, 120 ms                     | 1.8 s     |
+| Noise, 4000x3000                               | 120, 120 ms                     | 5.5 s     |
 | Blank, 4000x3000                               | 120, 120 ms                     | 0.2 s     |
-| Bullseyes of 4 px modules, 4000x3000           | 120, 120 ms                     | 14 s      |
-| Bullseyes of 16 px modules, 4000x3000          | 120, 120 ms                     | 1.1 s     |
+| Bullseyes of 4 px modules, 4000x3000           | 122, 122 ms                     | 27.6 s    |
+| Bullseyes of 16 px modules, 4000x3000          | 120, 120 ms                     | 2.0 s     |
 
-Where the deadline falls matters more than the pattern. On photographs of twelve megapixels it came in the middle of that threshold for some, and those took up to 217 ms: 1 in 100 of 201 timings over 200 ms, and the median 120 ms.
+**With no budget there is no useful limit.** The worst that was found is a sheet of the middles of large symbols with noise between them, each claiming as much as the image has room for. One of them took 0.3 s, four 2.7 s, nine 16.7 s and sixteen, in 136 by 136 pixels, 69 s. One that claims the largest size takes 12 s, and 2000 by 2000 pixels have room for more than a thousand, so by that rate it would be hours. That was worked out and not run.
+
+Where the deadline falls matters more than the pattern. On sixteen photographs of twelve megapixels and more it came in the middle of a threshold for most, and the worst of seven runs of each took from 120 to 200 ms. The longest single step in them was that threshold, at up to 103 ms.
