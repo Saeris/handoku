@@ -110,6 +110,18 @@ const dynamsoft = async () => {
     .filter(({ texts }) => texts.length > 0);
 };
 
+/**
+ * Photographs whose label belongs to the other symbol on the same sheet of paper, with how often `CoBRA` is really in the one that is shown. Checked by eye after the first scoring: the five of folder 3 are 19 modules wide, and the text on their label needs 23.
+ */
+const MISLABELLED = new Map([
+  [`2/15.JPG`, 6],
+  [`3/13.JPG`, 3],
+  [`3/15.JPG`, 3],
+  [`3/16.JPG`, 3],
+  [`3/17.JPG`, 3],
+  [`3/18.JPG`, 3]
+]);
+
 /** Every image of a set by Smart Engines has one symbol, and a file beside it with the text in base 64. */
 const cobra = (folder) => async () => {
   const root = join(CORPUS, folder);
@@ -117,9 +129,17 @@ const cobra = (folder) => async () => {
   for (const file of await readdir(root, { recursive: true })) {
     if (!IMAGE.test(file)) continue;
     const label = await readFile(join(root, `${file}.json`), `utf8`);
+    const times =
+      folder === `cobra-photo-az`
+        ? MISLABELLED.get(file.replaceAll(`\\`, `/`))
+        : undefined;
     samples.push({
       path: join(root, file),
-      texts: [Buffer.from(JSON.parse(label).value, `base64`).toString(`utf8`)]
+      texts: [
+        times === undefined
+          ? Buffer.from(JSON.parse(label).value, `base64`).toString(`utf8`)
+          : `CoBRA`.repeat(times)
+      ]
     });
   }
   return samples;
