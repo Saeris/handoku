@@ -298,11 +298,14 @@ const turnUpright = (
  *
  * `unreliable` marks modules the imaging layer could not read confidently, as a mask the same shape as `matrix` where 1 marks "do not trust this". Knowing where the damage is lets a symbol repair up to twice as much of it, short of the two or three check codewords that are kept to vouch for the result.
  *
+ * `kinds` are the ones to accept, as for `createAztecDecoder`. Runes have to be asked for here too, because a square of 11 modules that came from somewhere else can be taken for one.
+ *
  * Returns `null` for anything unreadable, and for symbols that hold settings for a scanner instead of text.
  */
 export const decodeAztec = (
   matrix: BitMatrix,
-  unreliable?: Uint8Array
+  unreliable?: Uint8Array,
+  kinds: readonly AztecKind[] = [`compact`, `full`]
 ): AztecDecodeResult | null => {
   const { bits, width: size, height } = matrix;
   if (size !== height) return null;
@@ -310,6 +313,7 @@ export const decodeAztec = (
   const at: ModuleAt = ([x, y]) => bits[(middle + y) * size + middle + x];
 
   if (size === 11) {
+    if (!kinds.includes(`rune`)) return null;
     for (const pose of posesOf(`compact`, at)) {
       const mode = readMode(`rune`, at, pose);
       // It has nothing else to vouch for it, so none of it may be damaged.
@@ -319,6 +323,7 @@ export const decodeAztec = (
   }
 
   for (const { kind, layers } of shapesOfSize(size)) {
+    if (!kinds.includes(kind)) continue;
     for (const pose of posesOf(kind, at)) {
       const mode = readMode(kind, at, pose);
       const format = mode === null ? null : formatOf(kind, mode);

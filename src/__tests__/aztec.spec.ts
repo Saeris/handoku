@@ -378,7 +378,7 @@ describe(`decodeAztec`, () => {
     // WHY: 28 modules say all there is, so a repaired rune is as likely to be another one.
     for (let value = 0; value < 256; value++) {
       const rune = encodeWithBwip(String(value), { format: `rune` });
-      expect(decodeAztec(rune)).toMatchObject({
+      expect(decodeAztec(rune, undefined, [`rune`])).toMatchObject({
         value: String(value).padStart(3, `0`),
         kind: `rune`,
         layers: 0,
@@ -386,8 +386,20 @@ describe(`decodeAztec`, () => {
         symbologyIdentifier: `]zC`
       });
       const [module] = modeModules(`compact`).slice(value % 28);
-      expect(decodeAztec(flip(rune, [module]))).toBeNull();
+      expect(decodeAztec(flip(rune, [module]), undefined, [`rune`])).toBeNull();
     }
+  });
+
+  it(`reads only the kinds asked for, and no rune unless it is, because any square of 11 modules may look like one`, () => {
+    const rune = encodeWithBwip(`42`, { format: `rune` });
+    const compact = encodeWithBwip(`A`, { format: `compact`, layers: 2 });
+    const full = encodeWithBwip(`A`, { format: `full`, layers: 1 });
+    expect(compact.width).toBe(full.width);
+
+    expect(decodeAztec(rune)).toBeNull();
+    expect(decodeAztec(compact, undefined, [`full`])).toBeNull();
+    expect(decodeAztec(full, undefined, [`compact`])).toBeNull();
+    expect(decodeAztec(full, undefined, [`full`])?.value).toBe(`A`);
   });
 
   it.each([
