@@ -9,16 +9,20 @@
  *   node bench/datamatrix.mjs                 the development sets
  *   node bench/datamatrix.mjs --held-out      the held-out sets
  *   node bench/datamatrix.mjs --false-reads   every image in the corpus without a Data Matrix
+ *   node bench/datamatrix.mjs --sample 500    only so many images, the same ones every time
  *   node bench/datamatrix.mjs --budget 120    with a time budget, which is otherwise off
  *   node bench/datamatrix.mjs --no-10x10      without the smallest size
  *   node bench/datamatrix.mjs --verbose       list what was missed as well
  *
+ * Everything in the corpus takes hours, so sample it. Each wrong read is printed as it is found, and a run that is stopped has still said something.
+ *
  * `yarn corpus:datamatrix` and `yarn corpus:blackbox` fetch the development sets, `yarn corpus:dynamsoft` one of the held-out ones.
  */
 
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readFile, readdir } from "node:fs/promises";
-import { availableParallelism } from "node:os";
+import { availableParallelism, constants, setPriority } from "node:os";
 import { basename, extname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -33,6 +37,9 @@ import {
   createDataMatrixDecoder
 } from "../dist/datamatrix/index.mjs";
 import { toGray } from "../dist/index.mjs";
+
+// The images are shared out over workers already, so each needs one thread to open its own.
+sharp.concurrency(1);
 
 const CORPUS = fileURLToPath(new URL(`../.corpus`, import.meta.url));
 const IMAGE = /\.(?:png|jpe?g|webp|gif)$/i;
@@ -201,9 +208,12 @@ const paintOver = ({ data, width, height }, corners) => {
 };
 
 const option = (name) => process.argv.includes(`--${name}`);
-const budgetAt = process.argv.indexOf(`--budget`);
+const numberFor = (name, otherwise) => {
+  const at = process.argv.indexOf(`--${name}`);
+  return at < 0 ? otherwise : Number(process.argv[at + 1]);
+};
 const settings = {
-  budget: budgetAt < 0 ? 0 : Number(process.argv[budgetAt + 1]),
+  budget: numberFor(`budget`, 0),
   isFalseReads: option(`false-reads`),
   sizes: option(`no-10x10`)
     ? DATA_MATRIX_SIZES.filter((size) => size !== `10x10`)
@@ -211,7 +221,10 @@ const settings = {
 };
 
 if (isMainThread) {
-  const jobs = [];
+  // A run takes minutes on every core it is given, and whoever is at the machine comes first.
+  setPriority(constants.priority.PRIORITY_LOW);
+
+  let jobs = [];
   if (settings.isFalseReads) {
     for (const file of await readdir(CORPUS, { recursive: true })) {
       if (!IMAGE.test(file) || HOLDS_DATA_MATRIX.test(file)) continue;
@@ -235,7 +248,22 @@ if (isMainThread) {
     }
   }
 
+  const most = numberFor(`sample`, Infinity);
+  if (jobs.length > most) {
+    // In an order that has nothing to do with what the images are, and never changes.
+    const order = ({ path }) =>
+      createHash(`md5`)
+        .update(relative(CORPUS, path).replaceAll(`\\`, `/`))
+        .digest(`hex`);
+    jobs = jobs
+      .map((job) => ({ job, at: order(job) }))
+      .toSorted((a, b) => (a.at < b.at ? -1 : 1))
+      .slice(0, most)
+      .map(({ job }) => job);
+  }
+
   const count = Math.min(availableParallelism(), 16, jobs.length);
+  let done = 0;
   const results = (
     await Promise.all(
       Array.from(
@@ -248,7 +276,13 @@ if (isMainThread) {
                 jobs: jobs.filter((_job, i) => i % count === shard)
               }
             });
-            worker.on(`message`, resolve);
+            worker.on(`message`, (message) => {
+              if (Array.isArray(message)) resolve(message);
+              else if (message !== `image`) console.error(message);
+              else if (++done % 100 === 0) {
+                console.error(`${done} of ${jobs.length}`);
+              }
+            });
             worker.on(`error`, reject);
           })
       )
@@ -309,6 +343,7 @@ if (isMainThread) {
   });
   const results = [];
   for (const { set, path, texts, hex, isSingle } of jobs) {
+    parentPort.postMessage(`image`);
     const known = texts.map(plain);
     const left = [...known];
     const expected = isSingle ? 1 : texts.length + (hex === undefined ? 0 : 1);
@@ -353,6 +388,11 @@ if (isMainThread) {
             .map(({ x, y }) => `${x.toFixed(0)},${y.toFixed(0)}`)
             .join(` `)
         });
+      }
+      if (!isRight) {
+        parentPort.postMessage(
+          `${path}: ${symbol.rows}x${symbol.columns} ${JSON.stringify(symbol.value)}`
+        );
       }
       if (isSingle) break;
       image = paintOver(image, symbol.cornerPoints);

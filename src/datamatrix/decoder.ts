@@ -56,19 +56,25 @@ export interface DataMatrixDecoder {
   decode(image: GrayImage): DataMatrixSymbol | null;
 }
 
-/** Scales to search at, and how to threshold each. The first find nearly everything; the last two kinds are for modules under two pixels, and for regions too faint for a threshold that ignores low contrast. */
-const VIEWS: ReadonlyArray<readonly [number, (image: GrayImage) => BitMatrix]> =
-  [
-    [1, binarize],
-    [2, binarize],
-    [4, binarize],
-    [8, binarize],
-    [0.5, binarize],
-    [1, binarizeLocalMean],
-    [2, binarizeLocalMean],
-    [4, binarizeLocalMean],
-    [8, binarizeLocalMean]
-  ];
+/** A scale to search at, and how to threshold it. */
+type View = readonly [
+  scale: number,
+  threshold: (image: GrayImage) => BitMatrix
+];
+
+/** The views that find nearly everything, the most detailed first. */
+const VIEWS: readonly View[] = [1, 2, 4, 8].map((scale) => [scale, binarize]);
+/** For modules under two pixels. */
+const ENLARGED: View = [0.5, binarize];
+/** For regions too faint for a threshold that ignores low contrast. */
+const FAINT: readonly View[] = [1, 2, 4, 8].map((scale) => [
+  scale,
+  binarizeLocalMean
+]);
+/** Pixels in the first view of a large image. A symbol that fills a good part of twelve megapixels is found in one of them, in a fraction of the time. */
+const FIRST_VIEW = 1_500_000;
+/** The largest image to enlarge, in pixels. Four times a large one is a lot of memory to spend on symbols too small to have been meant. */
+const MAX_ENLARGED = 4_000_000;
 /** Shortest side worth searching at a reduced scale. */
 const MIN_SIDE = 60;
 /** Shortest leg to look at, in pixels of the view. The smallest symbol is 8 modules along its shorter side. */
@@ -100,6 +106,18 @@ const areSame = (a: Legs, b: Legs): boolean =>
     [a.second, b.second]
   ].every(([p, q]) => Math.hypot(p.x - q.x, p.y - q.y) < SAME * a.module);
 
+/** The views in the order to try them. */
+const viewsFor = ({ width, height }: GrayImage): readonly View[] => {
+  const pixels = width * height;
+  const isQuick = ([scale]: View): boolean => pixels / scale ** 2 <= FIRST_VIEW;
+  return [
+    ...VIEWS.filter(isQuick),
+    ...VIEWS.filter((view) => !isQuick(view)).toReversed(),
+    ...(pixels <= MAX_ENLARGED ? [ENLARGED] : []),
+    ...FAINT
+  ];
+};
+
 /** Work on one frame, sharing the images derived from it. Nothing outlives the frame, so a caller can reuse its buffer. */
 const readFrame = (
   original: GrayImage,
@@ -127,7 +145,7 @@ const readFrame = (
   /** Legs already looked at, in pixels of the original. The same ones turn up at several scales. */
   const tried = new Map(polarities.map((inverted) => [inverted, [] as Legs[]]));
 
-  for (const [scale, threshold] of VIEWS) {
+  for (const [scale, threshold] of viewsFor(original)) {
     if (scale > 1 && shortest / scale < MIN_SIDE) continue;
     if (expired()) return null;
     const gray = imageAt(scale, false);

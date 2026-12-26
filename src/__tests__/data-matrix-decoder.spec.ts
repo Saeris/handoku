@@ -64,6 +64,24 @@ const place = (
   };
 };
 
+/** Squeeze an upright symbol towards its right side, as one round a bottle is where the glass turns away, by an angle in radians. The corners stay where they are. */
+const wrap = (
+  { image, corners }: { image: GrayImage; corners: Quad },
+  angle: number
+): GrayImage => {
+  const { data, width, height } = image;
+  const left = corners[0].x;
+  const span = corners[1].x - left;
+  const wrapped = data.map((value, i) => {
+    const x = i % width;
+    const share = (x + 0.5 - left) / span;
+    if (share <= 0 || share >= 1) return value;
+    const flat = Math.asin(share * Math.sin(angle)) / angle;
+    return data[i - x + Math.floor(left + flat * span)];
+  });
+  return { data: wrapped, width, height };
+};
+
 /** The furthest any corner is from where it should be, in pixels. */
 const cornerError = (
   found: readonly Point[] | undefined,
@@ -140,6 +158,20 @@ describe(`reading a Data Matrix from an image`, () => {
     const soft = blur(image, 1);
     const data = soft.data.map((value) => 60 + value * 0.45 + 14 * random());
     expect(decoder.decode({ ...soft, data })?.value).toBe(TEXT);
+  });
+
+  it.each([`20x20`, `32x32`, `16x48`] as const)(
+    `reads a %s round the side of a bottle, where evenly spaced modules would miss`,
+    (size) => {
+      expect(decoder.decode(wrap(place(encode(size), 7), 1))?.value).toBe(TEXT);
+    }
+  );
+
+  it(`reads one with a printed line against it, which joins it to the rest of the label`, () => {
+    const { image, corners } = place(encode(`18x18`), 6);
+    const right = Math.round(corners[1].x);
+    const ruled = cover(image, [right, 0, right + 6, image.height], 0);
+    expect(decoder.decode(ruled)?.value).toBe(TEXT);
   });
 
   it(`reads one with part of it covered, by treating what is unclear as unknown`, () => {

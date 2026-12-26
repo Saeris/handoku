@@ -37,9 +37,9 @@ const MIN_CONTRAST = 6;
 const MAX_FITS = 4;
 /** Agreement with the fixed pattern at which no other size needs trying, and below which there is no symbol. */
 const CLEAR_FIT = 0.85;
-const MIN_FIT = 0.35;
+const MIN_FIT = 0.38;
 /** The most that agreement is expected to gain from settling a grid that is roughly in place. A size that would need more to win is left there. */
-const MOST_GAIN = 0.2;
+const MOST_GAIN = 0.15;
 /** The share of the finder's modules, solid and alternating, that may read as the wrong colour: 4 of the 36 in a 10x10, 11 of the 92 in a 24x24. */
 const MAX_WRONG = 0.12;
 /** How sure a module has to be of its colour, where 1 is as dark or as light as its neighbourhood gets, not to be passed on as doubtful. */
@@ -278,7 +278,10 @@ const fitGrid = (
   expired: () => boolean
 ): Fitted | null => {
   const edges = followEdges(image, legs, contrast);
-  if (edges.fromFirst === null && edges.fromSecond === null) return null;
+  // Of the symbols read while this was written, every one had an edge that could be followed to its end, and half of what was not a symbol had none.
+  if (edges.fromFirst?.isWhole !== true && edges.fromSecond?.isWhole !== true) {
+    return null;
+  }
   const { corner, first, second } = legs;
   const far = farCorner(legs, edges);
 
