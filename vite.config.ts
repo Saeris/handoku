@@ -39,6 +39,7 @@ export default defineConfig({
     // resolve to files that are not in the tarball.
     entry: [
       manifest.exports["."].import["@saeris/handoku-source"],
+      manifest.exports["./aztec"].import["@saeris/handoku-source"],
       manifest.exports["./datamatrix"].import["@saeris/handoku-source"],
       manifest.exports["./linear"].import["@saeris/handoku-source"],
       manifest.exports["./worker"].import["@saeris/handoku-source"]

@@ -5,7 +5,7 @@
  * inverses, which is what let the whole matrix layer be proven by round trip
  * before a single pixel was involved.
  *
- * Scope is deliberately narrow: QR only here, versions 1-40, every ISO/IEC 18004 data mode. No Micro QR or rMQR. There are no character-set tables, which are what make general-purpose decoders large: the platform's `TextDecoder` supplies them. Data Matrix and linear barcodes have entry points of their own, `@saeris/handoku/datamatrix` and `@saeris/handoku/linear`, to stay out of the way of those who only want QR.
+ * Scope is deliberately narrow: QR only here, versions 1-40, every ISO/IEC 18004 data mode. No Micro QR or rMQR. There are no character-set tables, which are what make general-purpose decoders large: the platform's `TextDecoder` supplies them. Data Matrix, Aztec and linear barcodes have entry points of their own, `@saeris/handoku/datamatrix`, `@saeris/handoku/aztec` and `@saeris/handoku/linear`, to stay out of the way of those who only want QR.
  */
 
 export { createQrDecoder } from "./qr-decoder.js";
@@ -39,6 +39,9 @@ export { canTransitionScan, isScanSettled, scanTransition } from "./machine.js";
 export type { ScanEvent, ScanFailure, ScanState } from "./machine.js";
 
 export type {
+  AztecMode,
+  AztecSegment,
+  AztecStructuredAppend,
   BarcodeFormat,
   BitMatrix,
   DataMatrixMode,
