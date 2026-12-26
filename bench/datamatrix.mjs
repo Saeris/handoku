@@ -9,6 +9,7 @@
  *   node bench/datamatrix.mjs                 the development sets
  *   node bench/datamatrix.mjs --held-out      the held-out sets
  *   node bench/datamatrix.mjs --false-reads   every image in the corpus without a Data Matrix
+ *   node bench/datamatrix.mjs --set karrach   one set of those
  *   node bench/datamatrix.mjs --sample 500    only so many images, the same ones every time
  *   node bench/datamatrix.mjs --budget 120    with a time budget, which is otherwise off
  *   node bench/datamatrix.mjs --no-10x10      without the smallest size
@@ -238,6 +239,7 @@ if (isMainThread) {
     for (const { name, load: list, isSingle } of option(`held-out`)
       ? HELD_OUT
       : DEVELOPMENT) {
+      if (option(`set`) && !process.argv.includes(name)) continue;
       if (!existsSync(join(CORPUS, name))) {
         console.log(`${name}: not fetched`);
         continue;
