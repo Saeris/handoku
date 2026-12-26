@@ -295,7 +295,7 @@ describe(`decodeAztec`, () => {
   );
 
   it(`reads text in any script, as each encoder writes it`, () => {
-    // WHY: etiket declares UTF-8 and bwip-js writes it undeclared, and both are common.
+    // WHY: etiket declares UTF-8 for what Latin-1 does not have and bwip-js writes it undeclared, and both are common.
     const text = `Ten € 日本語 🍺`;
     const declared = decodeAztec(encodeWithEtiket(text));
     const undeclared = decodeAztec(encodeWithBwip(text));
@@ -304,6 +304,14 @@ describe(`decodeAztec`, () => {
     expect(declared?.segments[0]).toMatchObject({ eci: 26, charset: `utf-8` });
     expect(undeclared?.value).toBe(text);
     expect(undeclared?.segments[0].eci).toBeUndefined();
+  });
+
+  it(`reads accented letters an encoder wrote in Latin-1 without saying so, instead of making another script of them`, () => {
+    // WHY: it is what etiket does with letters that Latin-1 has. In Shift JIS the same bytes are half-width katakana.
+    const result = decodeAztec(encodeWithEtiket(`ÀÁÂÃÄ`));
+    expect(result?.value).toBe(`ÀÁÂÃÄ`);
+    expect(result?.segments[0]).toMatchObject({ charset: `iso-8859-1` });
+    expect(result?.segments[0].eci).toBeUndefined();
   });
 
   it(`names the symbology as ISO/IEC 15424 does, and gives GS1 element strings their separators`, () => {

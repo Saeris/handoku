@@ -3,12 +3,12 @@
  *
  * Characters come from five sets, of 5 bits each except the one for digits, which takes 4. Some codes change the set, for good or for one character, and one says that so many bytes follow as they are. So nothing here is aligned to anything, and a single wrong turn makes nonsense of all that follows.
  *
- * What the bytes mean is up to the character set, which is the platform's to decode, as for QR (see `charset.ts`).
+ * What the bytes mean is up to the character set, which is the platform's to decode, as for QR (see `charset.ts`). Only the guess at one that was not declared is Aztec's own.
  *
  * Anything that is not defined returns `null`. These bits have been through error correction, so a stream that does not parse is one that was never an Aztec symbol, and the part that did parse is no more to be trusted than the rest.
  */
 
-import { decodeText, eciCharset, guessCharset, latin1 } from "../qr/charset.js";
+import { decodeText, eciCharset, latin1 } from "../qr/charset.js";
 import type {
   AztecMode,
   AztecPayload,
@@ -294,6 +294,17 @@ const groupRuns = (segments: readonly RawSegment[]): RawSegment[][] => {
 };
 
 /**
+ * The character set of bytes that declared none: UTF-8 if every run is valid and some byte is above ASCII, because encoders in the wild write it undeclared, and otherwise ISO-8859-1, which is what the standard says.
+ *
+ * Shift JIS, which is guessed for QR, is not considered here, because accented capitals pass for half-width katakana.
+ */
+const undeclaredCharset = (runs: readonly Uint8Array[]): string =>
+  runs.some((run) => run.some((byte) => byte > 0x7f)) &&
+  runs.every((run) => decodeText(run, `utf-8`) !== null)
+    ? `utf-8`
+    : `iso-8859-1`;
+
+/**
  * Decode the data bits of a symbol into text and bytes.
  *
  * Returns `null` for anything it cannot read, including a symbol that holds nothing. A character set the runtime cannot decode is different: the symbol was read correctly and its bytes are good, so it is returned with `textComplete: false`.
@@ -310,7 +321,7 @@ export const readMessage = (bits: Uint8Array): AztecPayload | null => {
   }));
   if (runs.length === 0) return null;
 
-  const guessed = guessCharset(
+  const guessed = undeclaredCharset(
     runs.filter((run) => run.eci === undefined).map((run) => run.bytes)
   );
   const bytes = Uint8Array.from(

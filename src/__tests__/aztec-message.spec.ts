@@ -142,7 +142,9 @@ describe(`readMessage`, () => {
   );
 
   it(`returns null for a flag nothing is defined for, and for an ECI with a letter in it`, () => {
-    expect(read(flag(7), letters(`A`))).toBeNull();
+    // With as many digits after it as it would ask for if it were an ECI.
+    expect(read(flag(7), digits(`0000026`), letters(`A`))).toBeNull();
+    expect(read(flag(6), digits(`000026`), letters(`A`))?.value).toBe(`A`);
     for (const code of [0, 1, 12, 13, 14, 15]) {
       expect(read(flag(1), four(code), letters(`A`))).toBeNull();
     }
@@ -168,6 +170,47 @@ describe(`readMessage`, () => {
     );
     expect(result?.value).toBe(`ééA`);
     expect(result?.segments.map(({ eci }) => eci)).toStrictEqual([3, 26, 26]);
+  });
+
+  it(`puts a character together again whose second byte is a letter, which an encoder writes in the mode for letters`, () => {
+    // WHY: half of the second bytes of Shift JIS are ASCII, so this is what its text looks like once it is packed.
+    const result = read(
+      flag(2),
+      digits(`20`),
+      bytes(0x83),
+      letters(`A`),
+      bytes(0x83),
+      letters(`CC`)
+    );
+    expect(result).toMatchObject({ value: `アイC`, textComplete: true });
+    expect(result?.segments.map(({ mode }) => mode)).toStrictEqual([
+      `binary`,
+      `upper`,
+      `binary`,
+      `upper`
+    ]);
+  });
+
+  it.each([
+    [`UTF-8`, `é`, `utf-8`, [0xc3, 0xa9]],
+    [`Latin-1`, `ÀÁÂÃÄ`, `iso-8859-1`, [0xc0, 0xc1, 0xc2, 0xc3, 0xc4]],
+    [`Latin-1`, `é\u0083A`, `iso-8859-1`, [0xe9, 0x83, 0x41]],
+    [`Latin-1`, `Ã©é`, `iso-8859-1`, [0xc3, 0xa9, 0xe9]],
+    [`Latin-1`, `plain`, `iso-8859-1`, [0x70, 0x6c, 0x61, 0x69, 0x6e]]
+  ])(
+    `takes undeclared bytes for %s where that is what they can be, and never for a third character set: %s`,
+    (_, value, charset, values) => {
+      // WHY: encoders write UTF-8 without saying so, and the standard says Latin-1. A guess at anything else turns good text into other good text, with nothing to show for it.
+      const result = read(bytes(...values));
+      expect(result?.value).toBe(value);
+      expect(result?.segments).toMatchObject([{ charset }]);
+      expect(result?.segments[0].eci).toBeUndefined();
+    }
+  );
+
+  it(`does not let bytes whose character set is declared change the guess at those before them`, () => {
+    const result = read(bytes(0xc3, 0xa9), flag(1), digits(`3`), bytes(0xe9));
+    expect(result?.value).toBe(`éé`);
   });
 
   it(`gives the bytes of text in a character set it does not know, and says the text is not all there`, () => {
