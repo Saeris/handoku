@@ -128,38 +128,98 @@ const thickness = (
   return depths[Math.floor(depths.length * 0.2)];
 };
 
-/** Cut a closed outline into straight edges, dropping whatever stays within `tolerance` of them. */
-const straighten = (outline: readonly Point[], tolerance: number): Point[] => {
-  const count = outline.length;
-  const at = (i: number): Point => outline[i % count];
+/** Pixels of an outline that go in one box. */
+const PIXELS_PER_BOX = 128;
+/** Boxes to go through between looks at the clock. */
+const BOXES_PER_LOOK = 1024;
+
+/** The smallest upright box round each run of pixels along an outline, as its left, top, right and bottom. */
+const boxesOf = (outline: Int32Array): Int32Array => {
+  const boxes = new Int32Array(
+    4 * Math.ceil(outline.length / 2 / PIXELS_PER_BOX)
+  );
+  for (let i = 0; i < outline.length; i += 2) {
+    const x = outline[i];
+    const y = outline[i + 1];
+    const box = 4 * Math.trunc(i / 2 / PIXELS_PER_BOX);
+    const isFirst = (i / 2) % PIXELS_PER_BOX === 0;
+    boxes[box] = isFirst ? x : Math.min(boxes[box], x);
+    boxes[box + 1] = isFirst ? y : Math.min(boxes[box + 1], y);
+    boxes[box + 2] = isFirst ? x : Math.max(boxes[box + 2], x);
+    boxes[box + 3] = isFirst ? y : Math.max(boxes[box + 3], y);
+  }
+  return boxes;
+};
+
+/**
+ * Cut a closed outline into straight edges, dropping whatever stays within `tolerance` of them. Returns `null` if time runs out.
+ *
+ * Each cut is at the pixel furthest from the line between two others. In a comb the tips of the teeth are all as far, so each cut takes off one tooth and leaves the rest to be gone through again. What keeps that affordable is passing over a whole box of pixels when no corner of it is further off than a pixel already found, because then nothing inside it is either.
+ */
+const straighten = (
+  outline: Int32Array,
+  tolerance: number,
+  expired: () => boolean
+): Point[] | null => {
+  const count = outline.length / 2;
+  const boxes = boxesOf(outline);
+  const at = (i: number): Point => ({
+    x: outline[2 * (i % count)] + 0.5,
+    y: outline[2 * (i % count) + 1] + 0.5
+  });
+  const origin = at(0);
   let furthest = 0;
+  let reach = 0;
   for (let i = 1; i < count; i++) {
-    if (distance(at(0), at(i)) > distance(at(0), at(furthest))) furthest = i;
+    const away = distance(origin, at(i));
+    if (away <= reach) continue;
+    reach = away;
+    furthest = i;
   }
   const kept = new Set([0, furthest]);
   const pending: Array<[number, number]> = [
     [0, furthest],
     [furthest, count]
   ];
+  let looked = 0;
   for (let span = pending.pop(); span !== undefined; span = pending.pop()) {
     const [start, end] = span;
     const from = at(start);
     const to = at(end);
     const length = distance(from, to);
+    /** How far the middle of a pixel is from the line. */
+    const off = (column: number, row: number): number => {
+      const x = column + 0.5 - from.x;
+      const y = row + 0.5 - from.y;
+      return length === 0
+        ? Math.hypot(x, y)
+        : Math.abs((to.x - from.x) * y - (to.y - from.y) * x) / length;
+    };
     let most = tolerance;
     let split = -1;
-    for (let i = start + 1; i < end; i++) {
-      const { x, y } = at(i);
-      const off =
-        length === 0
-          ? distance(from, at(i))
-          : Math.abs(
-              (to.x - from.x) * (y - from.y) - (to.y - from.y) * (x - from.x)
-            ) / length;
-      if (off > most) {
-        most = off;
-        split = i;
+    for (let next = start + 1; next < end;) {
+      if (++looked % BOXES_PER_LOOK === 0 && expired()) return null;
+      const box = Math.trunc(next / PIXELS_PER_BOX);
+      const stop = Math.min(end, (box + 1) * PIXELS_PER_BOX);
+      const left = boxes[4 * box];
+      const top = boxes[4 * box + 1];
+      const right = boxes[4 * box + 2];
+      const bottom = boxes[4 * box + 3];
+      if (
+        off(left, top) > most ||
+        off(right, top) > most ||
+        off(left, bottom) > most ||
+        off(right, bottom) > most
+      ) {
+        for (let i = next; i < stop; i++) {
+          const away = off(outline[2 * i], outline[2 * i + 1]);
+          if (away > most) {
+            most = away;
+            split = i;
+          }
+        }
       }
+      next = stop;
     }
     if (split < 0) continue;
     kept.add(split);
@@ -180,12 +240,13 @@ const STRAY = 0.018;
 /**
  * The pairs of legs on one shape.
  *
- * Looked for on the hull first, where neither the data nor a ragged edge gets in the way, and then along the outline itself, for a symbol that touches something else, such as the frame printed around it.
+ * Looked for on the hull first, where neither the data nor a ragged edge gets in the way, and then along the outline itself, for a symbol that touches something else, such as the frame printed around it. If time runs out, what was found by then is returned.
  */
 export const findLegs = (
   matrix: BitMatrix,
   { hull, outline }: Shape,
-  least: number
+  least: number,
+  expired: () => boolean
 ): Legs[] => {
   const solid = new Map<Edge, number>();
   const thicknessOf = (edge: Edge): number => {
@@ -240,7 +301,9 @@ export const findLegs = (
     }
   }
 
-  const along = edgesOf(straighten(outline, tolerance));
+  const corners = straighten(outline, tolerance, expired);
+  if (corners === null) return legs;
+  const along = edgesOf(corners);
   for (const [i, arriving] of along.entries()) {
     if (arriving.length < least) continue;
     // A worn corner leaves a short edge of its own between the two.

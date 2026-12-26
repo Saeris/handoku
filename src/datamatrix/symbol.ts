@@ -93,12 +93,13 @@ const better = (
 const followEdges = (
   image: GrayImage,
   { corner, first, second, module }: Legs,
-  contrast: number
+  contrast: number,
+  expired: () => boolean
 ): Edges => {
   const followFirst = (size: number): TimingEdge | null =>
-    followTiming(image, corner, first, second, size, contrast);
+    followTiming(image, corner, first, second, size, contrast, expired);
   const followSecond = (size: number): TimingEdge | null =>
-    followTiming(image, corner, second, first, size, contrast);
+    followTiming(image, corner, second, first, size, contrast, expired);
 
   const fromFirst = followFirst(module);
   const fromSecond = followSecond(module);
@@ -277,7 +278,7 @@ const fitGrid = (
   contrast: number,
   expired: () => boolean
 ): Fitted | null => {
-  const edges = followEdges(image, legs, contrast);
+  const edges = followEdges(image, legs, contrast, expired);
   // Of the symbols read while this was written, every one had an edge that could be followed to its end, and half of what was not a symbol had none.
   if (edges.fromFirst?.isWhole !== true && edges.fromSecond?.isWhole !== true) {
     return null;

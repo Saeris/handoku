@@ -85,7 +85,7 @@ const follow = (
 /**
  * Follow the alternating edge that starts at the end of a leg.
  *
- * It is roughly parallel to the other leg, and exactly so only without perspective, so it is looked for by sweeping a ray about the leg's end and taking the direction in which the alternation goes on longest.
+ * It is roughly parallel to the other leg, and exactly so only without perspective, so it is looked for by sweeping a ray about the leg's end and taking the direction in which the alternation goes on longest. Returns `null` if there is none, and if time runs out.
  */
 export const followTiming = (
   image: GrayImage,
@@ -95,7 +95,8 @@ export const followTiming = (
   /** The end of the leg the edge faces. */
   facing: Point,
   module: number,
-  contrast: number
+  contrast: number,
+  expired: () => boolean
 ): TimingEdge | null => {
   const legLength = Math.hypot(start.x - corner.x, start.y - corner.y);
   const length = Math.hypot(facing.x - corner.x, facing.y - corner.y);
@@ -121,6 +122,7 @@ export const followTiming = (
       y: start.y + ((corner.y - start.y) * depth * module) / legLength
     };
     for (let k = -turns; k <= turns; k++) {
+      if (expired()) return null;
       const angle = base + k * turn;
       const dx = Math.cos(angle) * step;
       const dy = Math.sin(angle) * step;

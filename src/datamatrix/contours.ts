@@ -22,8 +22,8 @@ interface Extent {
 export interface Shape {
   /** Clockwise as seen in the image, through the corners of its pixels. */
   readonly hull: readonly Point[];
-  /** Every pixel along the outside in order, clockwise, by its middle. */
-  readonly outline: readonly Point[];
+  /** The column and row of every pixel along the outside in order, clockwise: `x, y, x, y`. Numbers and not points, because a large image can have millions. */
+  readonly outline: Int32Array;
 }
 
 /** Turn direction from `a` over `b` to `c`: positive is clockwise as seen in the image. */
@@ -57,8 +57,11 @@ const hullOf = ({ top, lefts, rights }: Extent): Point[] => {
   return [...chain(right), ...chain(left.toReversed())];
 };
 
+/** Pixels of an outline to follow between looks at the clock. A comb of fine lines has one outline as long as all of its teeth. */
+const PIXELS_PER_LOOK = 4096;
+
 /**
- * Follow the outline that `start` is on. Returns `null` for the outline of a hole, and for a shape smaller than `least` pixels both ways.
+ * Follow the outline that `start` is on. Returns `null` for the outline of a hole, and for a shape smaller than `least` pixels both ways, and `undefined` if time runs out.
  *
  * `start` is a dark pixel with a light one to its left.
  */
@@ -66,8 +69,9 @@ const follow = (
   { bits, width, height }: BitMatrix,
   seen: Uint8Array,
   start: number,
-  least: number
-): Shape | null => {
+  least: number,
+  expired: () => boolean
+): Shape | null | undefined => {
   const x0 = start % width;
   const y0 = (start - x0) / width;
   const isDark = (x: number, y: number): boolean =>
@@ -88,7 +92,10 @@ const follow = (
   for (;;) {
     const at = y * width + x;
     seen[at] = 1;
-    path.push(at);
+    path.push(x, y);
+    if (path.length % (2 * PIXELS_PER_LOOK) === 0 && expired()) {
+      return undefined;
+    }
     let next = -1;
     for (let i = 1; i <= 8; i++) {
       const direction = (from + i) & 7;
@@ -98,7 +105,7 @@ const follow = (
       }
     }
     if (next < 0) break;
-    if (at === start && path.length > 1 && next === first) break;
+    if (at === start && path.length > 2 && next === first) break;
     if (first < 0) first = next;
 
     const nx = x + DX[next];
@@ -120,18 +127,14 @@ const follow = (
   const rows = bottom - top + 1;
   const lefts = Array.from({ length: rows }, () => width);
   const rights = Array.from({ length: rows }, () => -1);
-  for (const at of path) {
-    const px = at % width;
-    const row = (at - px) / width - top;
-    lefts[row] = Math.min(lefts[row], px);
-    rights[row] = Math.max(rights[row], px);
+  for (let i = 0; i < path.length; i += 2) {
+    const row = path[i + 1] - top;
+    lefts[row] = Math.min(lefts[row], path[i]);
+    rights[row] = Math.max(rights[row], path[i]);
   }
   return {
     hull: hullOf({ top, lefts, rights }),
-    outline: path.map((at) => ({
-      x: (at % width) + 0.5,
-      y: Math.trunc(at / width) + 0.5
-    }))
+    outline: Int32Array.from(path)
   };
 };
 
@@ -151,7 +154,8 @@ export const findShapes = (
     for (let at = row; at < row + width; at++) {
       const bit = bits[at];
       if (bit === 1 && before === 0 && seen[at] === 0) {
-        const shape = follow(matrix, seen, at, least);
+        const shape = follow(matrix, seen, at, least, expired);
+        if (shape === undefined) return shapes;
         if (shape !== null) shapes.push(shape);
       }
       before = bit;

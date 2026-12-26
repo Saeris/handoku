@@ -158,7 +158,7 @@ const readFrame = (
       const found: Legs[] = [];
       for (const shape of findShapes(matrix, MIN_LEG, expired)) {
         if (expired()) return null;
-        found.push(...findLegs(matrix, shape, MIN_LEG));
+        found.push(...findLegs(matrix, shape, MIN_LEG, expired));
       }
       // The clearest first, which are the ones with the largest modules.
       found.sort((a, b) => b.module - a.module);
