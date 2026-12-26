@@ -103,6 +103,7 @@
     "check": "vp check",
     "ci": "vp pack && vp check && vp test && yarn check:package && yarn check:example",
     "corpus": "node scripts/fetch-corpus.mjs",
+    "corpus:aztec": "node scripts/fetch-aztec.mjs",
     "corpus:barcodes": "node scripts/fetch-barcodes.mjs",
     "corpus:blackbox": "node scripts/fetch-blackbox.mjs",
     "corpus:independent-qr": "node scripts/fetch-independent-qr.mjs",
