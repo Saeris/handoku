@@ -6,7 +6,7 @@ Built, in `src/datamatrix`, and exported as `@saeris/handoku/datamatrix`. The fi
 
 - **Reed-Solomon in any field** (`src/qr/galois.ts`, `polynomial.ts`, `reed-solomon.ts`). A field is a value holding its size, its first root and its operations. Data Matrix's is the size of QR's with another polynomial, and its roots start one power later. The fields Aztec needs are tested as well. The repair uses only those operations and never XOR, so PDF417's prime field needs an implementation of `Field` and nothing else: a throwaway GF(929) repaired 500 of 500 blocks at the limit of the code. The files stayed in `src/qr` because moving them would have touched more than changing them did.
 - **Every ECC 200 size**, 24 squares and 6 rectangles, and the 18 rectangles of DMRE (ISO/IEC 21471), which are table rows and nothing more.
-- **All six modes**, GS1 and AIM marks, macros 05 and 06, ECI, and Structured Append, which is reported and not reassembled. Text without an ECI has its character set guessed as for QR. A reader programming symbol returns `null`, because it holds settings for a scanner and not text.
+- **All six modes**, GS1 and AIM marks, macros 05 and 06, ECI, and Structured Append, which is reported and not reassembled. Bytes without an ECI are read as UTF-8 if they are valid and some are above ASCII, and as Latin-1 otherwise. Shift JIS, which is guessed for QR, is not considered: it made half-width katakana of `ÀÁÂÃÄ` written in Latin-1. A reader programming symbol returns `null`, because it holds settings for a scanner and not text.
 
 ## Modules to text: what was measured
 

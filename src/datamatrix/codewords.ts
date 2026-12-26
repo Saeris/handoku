@@ -3,12 +3,12 @@
  *
  * Where QR has segments that state their length, Data Matrix has modes that are latched into and out of. ASCII is the one it starts in and always returns to, and the other five are left by a codeword or value that says so, or silently when too little of the symbol is left for them to use. That last rule is the one to get right: miss it, and the last character or two come out as something else.
  *
- * The modes only decide how bytes are packed. What the bytes mean is up to the character set, which is the platform's to decode, as for QR (see `charset.ts`).
+ * The modes only decide how bytes are packed. What the bytes mean is up to the character set, which is the platform's to decode, as for QR (see `charset.ts`). One that was not declared is UTF-8 or ISO-8859-1 and never Shift JIS, which is guessed for QR only.
  *
  * Anything the standard does not define returns `null`. These codewords have been through error correction, so a stream that does not parse is one that was never a Data Matrix, and the part that did parse is no more to be trusted than the rest.
  */
 
-import { decodeText, eciCharset, guessCharset } from "../qr/charset.js";
+import { decodeText, eciCharset, utf8OrLatin1 } from "../qr/charset.js";
 import type {
   DataMatrixMode,
   DataMatrixPayload,
@@ -382,7 +382,7 @@ export const readCodewords = (
   }));
   if (runs.length === 0) return null;
 
-  const guessed = guessCharset(
+  const guessed = utf8OrLatin1(
     runs.filter((run) => run.eci === undefined).map((run) => run.bytes)
   );
   const bytes = Uint8Array.from([

@@ -402,7 +402,7 @@ It is a `SymbolDecoder`, so it runs in the worker scanner alone or beside the ot
 
 ### What it reads
 
-Every ECC 200 size, square and rectangular, and the longer rectangles of DMRE (ISO/IEC 21471), in all six encodings, with GS1, ECI, macros and Structured Append. Turned any way, mirrored, seen at a slant, wrapped round a bottle, dark on light or light on dark. The older ECC 000 to 140 symbols are not read, and a symbol that only holds settings for a scanner returns `null`.
+Every ECC 200 size, square and rectangular, and the longer rectangles of DMRE (ISO/IEC 21471), in all six encodings, with GS1, ECI, macros and Structured Append. Bytes that declare no character set are taken for UTF-8 if that is what they can be, and for Latin-1 otherwise. Turned any way, mirrored, seen at a slant, wrapped round a bottle, dark on light or light on dark. The older ECC 000 to 140 symbols are not read, and a symbol that only holds settings for a scanner returns `null`.
 
 ```ts
 createDataMatrixDecoder({

@@ -207,3 +207,14 @@ export const guessCharset = (runs: readonly Uint8Array[]): string => {
 
   return japanese ? `shift_jis` : `iso-8859-1`;
 };
+
+/**
+ * Choose a character set for byte data that declared none, where the symbology has no mode for Japanese and its standard names ISO-8859-1: UTF-8 if every run is valid UTF-8 and some byte is above ASCII, because encoders write it without saying so, and ISO-8859-1 otherwise.
+ *
+ * Shift JIS is left out. Five accented capitals in a row are the same bytes as half-width katakana, and a guess at a third character set turns good text into other good text with nothing to show for it.
+ */
+export const utf8OrLatin1 = (runs: readonly Uint8Array[]): string =>
+  runs.some((run) => run.some((byte) => byte > 0x7f)) &&
+  runs.every((run) => decodeText(run, `utf-8`) !== null)
+    ? `utf-8`
+    : `iso-8859-1`;

@@ -329,6 +329,29 @@ describe(`readCodewords`, () => {
       ]);
     });
 
+    it.each([
+      [`UTF-8`, `é`, `utf-8`, [0xc3, 0xa9]],
+      [`Latin-1`, `é`, `iso-8859-1`, [0xe9]],
+      [`Latin-1`, `ÀÁÂÃÄ`, `iso-8859-1`, [0xc0, 0xc1, 0xc2, 0xc3, 0xc4]],
+      [`Latin-1`, `Ã©é`, `iso-8859-1`, [0xc3, 0xa9, 0xe9]],
+      [`Latin-1`, `plain`, `iso-8859-1`, [0x70, 0x6c, 0x61, 0x69, 0x6e]]
+    ])(
+      `takes undeclared bytes for %s where that is what they can be, and never for a third character set: %s`,
+      (_, value, charset, values) => {
+        // WHY: encoders write UTF-8 without saying so, and the standard says Latin-1. A guess at anything else turns good text into other good text, with nothing to show for it: five accented capitals are the same bytes as half-width katakana.
+        const result = read(
+          ...values.map((byte) =>
+            byte < 128 ? byte + 1 : [UPPER_SHIFT, byte - 127]
+          )
+        );
+        expect(result?.value).toBe(value);
+        expect(
+          result?.segments.map((segment) => segment.charset)
+        ).toStrictEqual(result?.segments.map(() => charset));
+        expect(result?.segments[0].eci).toBeUndefined();
+      }
+    );
+
     it(`keeps a character whole when a mode ends in the middle of it`, () => {
       // WHY: encoders change mode by the byte. Decoding each segment alone would break the character in two and lose it.
       const lead = [BASE_256, ...scrambled(4, 1, 0xc3)];
