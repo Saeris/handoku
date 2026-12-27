@@ -380,7 +380,10 @@ describe(`steps of the Aztec decoder that take long enough to overrun`, () => {
   it(`tries a small copy of a large photograph first, because a symbol that fills it is found there in a fraction of the time`, () => {
     const large = render(rowsOf(symbol), 36);
     expect(large.width * large.height).toBeGreaterThan(2e6);
-    expect(createAztecDecoder().decode(large)?.value).toBe(`HANDOKU 7`);
+    // With no budget, so that it is the count below that says how soon it is read, and not how fast this machine is.
+    expect(createAztecDecoder({ timeBudgetMs: 0 }).decode(large)?.value).toBe(
+      `HANDOKU 7`
+    );
     // It looks once a row, and has read the symbol before it could have gone over the whole.
     expect(looksAt(large)).toBeLessThan(large.height);
   });
