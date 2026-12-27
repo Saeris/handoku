@@ -4,7 +4,7 @@
 
 [![CI status][ci_badge]][ci] [![npm][npm_badge]][npm] [![License][license_badge]][license]
 
-A QR code and product barcode reader with no dependencies: pixels in, string out.
+A QR code, Data Matrix and product barcode reader with no dependencies: pixels in, string out.
 
 </div>
 
@@ -12,11 +12,12 @@ A QR code and product barcode reader with no dependencies: pixels in, string out
 
 **判読** (_handoku_) is the Japanese word for deciphering: making out something hard to read (判読不能 means "illegible"). It shares the character 判 with 判子 (_hanko_), the name of its [sibling library][hanko].
 
-| Entry                    | Gives you                                                |
-| ------------------------ | -------------------------------------------------------- |
-| `@saeris/handoku`        | QR decoding, camera scanners and the image preprocessing |
-| `@saeris/handoku/linear` | barcodes: EAN/UPC, Code 128, ITF, Code 39 and more       |
-| `@saeris/handoku/worker` | `serveDecoder`, to run decoding off the main thread      |
+| Entry                        | Gives you                                                |
+| ---------------------------- | -------------------------------------------------------- |
+| `@saeris/handoku`            | QR decoding, camera scanners and the image preprocessing |
+| `@saeris/handoku/linear`     | barcodes: EAN/UPC, Code 128, ITF, Code 39 and more       |
+| `@saeris/handoku/datamatrix` | Data Matrix: parts, electronics, medicines and postage   |
+| `@saeris/handoku/worker`     | `serveDecoder`, to run decoding off the main thread      |
 
 ## 📦 Install
 
@@ -399,6 +400,76 @@ yarn bench:deal        # score them
 
 The measurements per format, and what was tried and rejected, are in [plan/linear-coverage.md](plan/linear-coverage.md).
 
+## 🔳 Data Matrix
+
+`@saeris/handoku/datamatrix` reads the square codes marked on parts, circuit boards, medicine packs and postage. It has the same shape as the other decoders and is a separate entry point: 37 kB minified, 16 kB gzipped.
+
+```ts
+import { createDataMatrixDecoder } from "@saeris/handoku/datamatrix";
+import { toGray } from "@saeris/handoku";
+
+const decoder = createDataMatrixDecoder();
+const symbol = decoder.decode(toGray(rgba, width, height));
+
+symbol?.value; // "010950110153000310AB-1\u001d17260101"
+symbol?.symbologyIdentifier; // "]d2" for GS1 DataMatrix, "]d1" for any other text
+symbol?.cornerPoints; // its outer corners, clockwise from its own top left
+```
+
+It is a `SymbolDecoder`, so it runs in the worker scanner alone or beside the others, as [above](#scanning-with-a-camera).
+
+### What it reads
+
+Every ECC 200 size, square and rectangular, and the longer rectangles of DMRE (ISO/IEC 21471), in all six encodings, with GS1, ECI, macros and Structured Append. Bytes that declare no character set are taken for UTF-8 if that is what they can be, and for Latin-1 otherwise. Turned any way, mirrored, seen at a slant, wrapped round a bottle, dark on light or light on dark. The older ECC 000 to 140 symbols are not read, and a symbol that only holds settings for a scanner returns `null`.
+
+```ts
+createDataMatrixDecoder({
+  sizes: ["16x16", "18x18"], // rows by columns, all of them by default
+  polarity: "dark-on-light", // both by default
+  timeBudgetMs: 1000 // 120 by default, and 0 for no limit
+});
+```
+
+If you know which sizes are printed, name them. Fewer sizes are fewer ways for something else to be taken for a symbol, and less time spent.
+
+`decodeDataMatrix` is exported as well, for modules you have sampled yourself.
+
+### How well it reads
+
+With no time budget. The first group was looked at while the decoder was written, so those figures flatter it. The second was scored once, when it was finished, and nothing was changed afterwards.
+
+| Set                                                                     | Images | Symbols  | Read    | Misread |
+| ----------------------------------------------------------------------- | ------ | -------- | ------- | ------- |
+| _Worked on:_ [ZXing][zxing], test images                                | 59     | 59       | 58      | 0       |
+| _Worked on:_ [zxing-cpp][zxing-cpp], test images                        | 97     | 96       | 90      | 0       |
+| _Worked on:_ [Karrach and Pivarčiová][karrach], a third laser-marked    | 57     | 111      | 106     | 0       |
+| **Held out:** [SE-DMTX-SYN-1000][se-dmtx], made up over photographs     | 1,000  | 1,000    | **967** | 0       |
+| **Held out:** [Dynamsoft][dynamsoft], made up                           | 342    | 468      | **460** | 0       |
+| **Held out:** [Dynamsoft][dynamsoft], phone photographs of whole sheets | 42     | one each | **42**  | 0       |
+
+The last row asks for one symbol from each photograph and not for all of them: `decode` returns one, the first that reads. In the other rows, each symbol found was painted over and the image decoded again.
+
+On the Karrach set the authors report 96 of 111 for libdmtx, and 110 for the best of the methods they compare, or 111 with it run again at other scales. This reads 106, so it is not the best there is on marked metal.
+
+**Nothing was read that was not there** in 2,000 images picked from the 15,698 in our other sets, which hold QR codes, barcodes and product photographs. Three of them did give a result, and each was a real Data Matrix on the packaging. That is a sample, so it says that false reads are rare and not that there are none.
+
+### Limits
+
+- **Modules need about two pixels.** At one and a half, nine in ten still read on a clean image. Blur does more harm: at a spread of half a module most still read, and at six tenths hardly any do.
+- **The clear space around it matters on the two solid sides.** A line printed against either of them usually hides the symbol. Against the two open sides it does no harm.
+- Glare across a mark on metal, a symbol right at the edge of the image, and modules printed out of line are the misses that remain in the sets above. The very long rectangles are the weakest when seen at a slant.
+- **With the default 120ms, large symbols and small or damaged ones can run out of time.** Of 214 still images 205 read without a limit and 191 within it, on a desktop. The median read took 20ms.
+- **Without a budget, an image that holds no symbol is slow:** 0.8s at the median, 6s for photographs over four megapixels, and 42s for the worst of the 2,000. Everything square in it is looked at. Keep the budget on. Of 400 such images 359 used up the default 120ms on a desktop, and nine in ten of those stopped within 2ms of it. The worst ran over by 9ms up to four megapixels and by 95ms at twelve, because preparing an image that large is a single step. Patterns made up to be slow, of up to six megapixels, ran over by up to 35ms. For still images set a second or two, not `0`, unless you know there is a symbol.
+
+```bash
+yarn corpus:datamatrix                          # fetch the labelled sets
+yarn bench:datamatrix                           # the sets worked on
+yarn bench:datamatrix --held-out                # the ones held out
+yarn bench:datamatrix --false-reads --sample 1000 # images without one
+```
+
+How it finds a symbol, and what was tried, is in [plan/data-matrix.md](plan/data-matrix.md).
+
 ## 🤝 Pairing with hanko
 
 [`@saeris/hanko`][hanko] implements the OAuth 2.0 Device Authorization Grant: a device shows a QR, and someone approves it from their phone. handoku can read that QR. hanko's approval client takes any scanner by injection, so neither package depends on the other, and [hanko's README][hanko] covers the adapter between them.
@@ -430,6 +501,7 @@ A phone needs the second one: a camera only opens over HTTPS or on `localhost`. 
 | Recognition    | `yarn bench:corpus`          | The 718-image corpus, sharded across workers.                      |
 | Barcodes       | `yarn bench:barcodes`        | The ArTe-Lab corpus; reports misreads separately from recognition. |
 | Every barcode  | `yarn bench:linear`          | Each format over every corpus; reports false positives as well.    |
+| Data Matrix    | `yarn bench:datamatrix`      | Photographs and made-up images; lists every misread.               |
 | Decode profile | `yarn bench`                 | Still images, for `deoptkit`.                                      |
 | False reads    | `node bench/false-reads.mjs` | QR symbols read from photographs that have none.                   |
 
@@ -439,9 +511,10 @@ The benchmarks run the built output rather than the source, so run `vp pack` fir
 yarn corpus           # the BoofCV QR benchmark (~251 MB)
 yarn corpus:barcodes  # the ArTe-Lab barcode corpus (~226 MB, CC BY 3.0)
 yarn corpus:blackbox  # the ZXing and zxing-cpp test images (~121 MB, Apache-2.0)
+yarn corpus:datamatrix # three Data Matrix sets (CC BY 4.0 and CC BY-SA 2.5)
 ```
 
-The design and coverage notes are in [`plan/`](plan): [the QR decoder's design](plan/qr-decoder.md), [QR coverage](plan/qr-coverage.md), [linear coverage](plan/linear-coverage.md) and [the method](plan/method.md).
+The design and coverage notes are in [`plan/`](plan): [the QR decoder's design](plan/qr-decoder.md), [QR coverage](plan/qr-coverage.md), [linear coverage](plan/linear-coverage.md), [Data Matrix](plan/data-matrix.md) and [the method](plan/method.md).
 
 ## 🥂 License
 
@@ -450,6 +523,9 @@ The design and coverage notes are in [`plan/`](plan): [the QR decoder's design](
 [boofcv]: https://boofcv.org/index.php?title=Performance:QrCode
 [zxing]: https://github.com/zxing/zxing
 [zxing-cpp]: https://github.com/zxing-cpp/zxing-cpp
+[karrach]: https://www.mdpi.com/2313-433X/7/9/163
+[se-dmtx]: https://zenodo.org/records/18772915
+[dynamsoft]: https://github.com/Dynamsoft/datasets-from-dynamsoft
 [artelab]: http://artelab.dista.uninsubria.it/downloads/datasets/barcode/medium_barcode_1d/medium_barcode_1d.html
 [personal-website]: https://saeris.gg
 [hanko]: https://github.com/Saeris/hanko

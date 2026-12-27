@@ -1,12 +1,14 @@
 {
   "name": "@saeris/handoku",
   "version": "0.2.0",
-  "description": "Zero-dependency QR code and linear barcode (UPC/EAN, Code 128, ITF, Code 39 and more) reader for the browser, workers, and Node.js",
+  "description": "Zero-dependency QR code, Data Matrix and linear barcode (UPC/EAN, Code 128, ITF, Code 39 and more) reader for the browser, workers, and Node.js",
   "keywords": [
     "qr-code",
     "qrcode",
     "qr-reader",
     "qr-scanner",
+    "data-matrix",
+    "datamatrix",
     "barcode",
     "barcode-reader",
     "barcode-scanner",
@@ -48,6 +50,13 @@
         "default": "./dist/index.mjs"
       }
     },
+    "./datamatrix": {
+      "import": {
+        "@saeris/handoku-source": "./src/datamatrix/index.ts",
+        "types": "./dist/datamatrix/index.d.mts",
+        "default": "./dist/datamatrix/index.mjs"
+      }
+    },
     "./linear": {
       "import": {
         "@saeris/handoku-source": "./src/linear/index.ts",
@@ -74,6 +83,7 @@
     "bench:barcodes": "node bench/barcodes.mjs",
     "bench:blurred": "node bench/blurred.mjs",
     "bench:cropped": "node bench/cropped.mjs",
+    "bench:datamatrix": "node bench/datamatrix.mjs",
     "bench:deal": "node bench/deal.mjs",
     "bench:linear": "node bench/symbologies.mjs",
     "bench:linear-cost": "node bench/linear-cost.mjs",
@@ -88,6 +98,7 @@
     "corpus:independent-qr": "node scripts/fetch-independent-qr.mjs",
     "corpus:dynamsoft": "node scripts/fetch-dynamsoft.mjs",
     "corpus:qr-deb-trl": "node scripts/fetch-qr-deb-trl.mjs",
+    "corpus:datamatrix": "node scripts/fetch-data-matrix.mjs",
     "corpus:deal": "node scripts/fetch-deal.mjs",
     "demo": "vp pack && yarn workspace @saeris/handoku-example-astro run dev",
     "demo:share": "vp pack && yarn workspace @saeris/handoku-example-astro run share",
@@ -100,6 +111,7 @@
     "@saeris/configs": "1.8.1",
     "@types/node": "^25.9.1",
     "@varlock/bumpy": "^1.7.0",
+    "bwip-js": "^4.11.4",
     "etiket": "^0.12.0",
     "sharp": "^0.35.4",
     "typescript": "^6.0.3",

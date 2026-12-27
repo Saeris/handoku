@@ -57,6 +57,7 @@ export interface Point {
  */
 export type BarcodeFormat =
   | `qr_code`
+  | `data_matrix`
   | `ean_13`
   | `ean_8`
   | `upc_a`
@@ -108,8 +109,56 @@ export interface QrPayload {
   readonly structuredAppend?: QrStructuredAppend;
 }
 
+/** How a run of a Data Matrix payload was packed. */
+export type DataMatrixMode =
+  | `ascii`
+  | `c40`
+  | `text`
+  | `x12`
+  | `edifact`
+  | `base256`;
+
+/** One run of a Data Matrix payload, as the symbol encoded it. */
+export interface DataMatrixSegment {
+  readonly mode: DataMatrixMode;
+  /** This segment's share of {@link DataMatrixPayload.bytes}. */
+  readonly bytes: Uint8Array;
+  /** The ECI assignment number in force, when the symbol declared one. */
+  readonly eci?: number;
+  /** The `TextDecoder` label the segment was read as: declared when `eci` is set, otherwise a guess. Absent when `eci` names no known character set. */
+  readonly charset?: string;
+}
+
+/** A symbol's place in a message split across up to 16 symbols. */
+export interface DataMatrixStructuredAppend {
+  /** Zero-based position of this symbol. */
+  readonly index: number;
+  /** Number of symbols in the message. */
+  readonly total: number;
+  /** A number shared by the symbols of one message, and with luck by no others. Unlike QR's parity it cannot be checked against the message. */
+  readonly fileId: number;
+  /** QR's, which a Data Matrix has none of. */
+  readonly parity?: undefined;
+}
+
+/** What a Data Matrix symbol says. The counterpart of `QrPayload`. */
+export interface DataMatrixPayload {
+  readonly value: string;
+  /** The payload bytes, one for each character except where the character set needs more. */
+  readonly bytes: Uint8Array;
+  readonly segments: readonly DataMatrixSegment[];
+  /** `false` when this runtime could not decode part of the payload in its character set. The text then holds U+FFFD there, and `bytes` still holds everything. */
+  readonly textComplete: boolean;
+  readonly fnc1?: QrFnc1;
+  readonly structuredAppend?: DataMatrixStructuredAppend;
+}
+
 /** What a successful decode yields. */
-export interface DecodedSymbol extends Partial<QrPayload> {
+export interface DecodedSymbol extends Partial<
+  Omit<QrPayload, "segments" | "structuredAppend">
+> {
+  readonly segments?: ReadonlyArray<QrSegment | DataMatrixSegment>;
+  readonly structuredAppend?: QrStructuredAppend | DataMatrixStructuredAppend;
   /** The decoded payload. */
   readonly value: string;
   /**
@@ -122,7 +171,7 @@ export interface DecodedSymbol extends Partial<QrPayload> {
    */
   readonly format: BarcodeFormat;
   /**
-   * The ISO/IEC 15424 symbology identifier, for the linear formats where it says something the format name does not.
+   * The ISO/IEC 15424 symbology identifier, for the formats where it says something the format name does not.
    *
    * `]C1` is the one that matters: a Code 128 that opens with FNC1, which makes it a GS1-128 whose value is application identifiers rather than free text.
    */
@@ -130,11 +179,19 @@ export interface DecodedSymbol extends Partial<QrPayload> {
   /**
    * Where the symbol is, in pixels of the image passed in.
    *
-   * For a QR symbol, the four outer corners of its outline, without the quiet zone. They run clockwise as seen in the image and start at the symbol's own top-left, the corner between its other two finders, so a symbol that is upside down starts at the bottom right of the image.
+   * For a QR symbol, the four outer corners of its outline, without the quiet zone. They run clockwise as seen in the image and start at the symbol's own top-left, the corner between its other two finders, so a symbol that is upside down starts at the bottom right of the image. A Data Matrix is the same, with the top-left the end of its solid left edge that is not the corner of the two.
    *
    * A linear symbol's run clockwise too, but start from the corner nearest the image's top left, whichever way up the symbol is.
    */
   readonly cornerPoints: readonly Point[];
+}
+
+/** What a QR decoder yields: a {@link DecodedSymbol} whose payload is known to be QR's. */
+export interface QrSymbol
+  extends
+    Partial<QrPayload>,
+    Pick<DecodedSymbol, "value" | "symbologyIdentifier" | "cornerPoints"> {
+  readonly format: `qr_code`;
 }
 
 /**
@@ -150,4 +207,9 @@ export interface DecodedSymbol extends Partial<QrPayload> {
  */
 export interface SymbolDecoder {
   decode(image: GrayImage): DecodedSymbol | null;
+}
+
+/** A `SymbolDecoder` whose symbols are known to be QR. */
+export interface QrDecoder {
+  decode(image: GrayImage): QrSymbol | null;
 }

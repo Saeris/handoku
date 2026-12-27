@@ -1,5 +1,5 @@
 /**
- * Polynomials over GF(256).
+ * Polynomials over a finite field.
  *
  * Reed-Solomon treats a block of codewords as the coefficients of a
  * polynomial, so decoding is polynomial algebra: evaluate it at known points
@@ -16,7 +16,7 @@
  * equal polynomials have one representation.
  */
 
-import { add, divide, multiply } from "./galois.js";
+import { QR_FIELD, type Field } from "./galois.js";
 
 /** Drop leading zero coefficients so `degree` means what it says. */
 const normalize = (coefficients: readonly number[]): readonly number[] => {
@@ -25,30 +25,36 @@ const normalize = (coefficients: readonly number[]): readonly number[] => {
   return coefficients.slice(first);
 };
 
-/** A polynomial over GF(256), highest degree first. */
+/** A polynomial, highest degree first. Combining two is only meaningful when they share a field. */
 export class Polynomial {
   readonly coefficients: readonly number[];
+  readonly field: Field;
 
-  constructor(coefficients: readonly number[]) {
+  constructor(coefficients: readonly number[], field: Field = QR_FIELD) {
     if (coefficients.length === 0) {
       throw new Error(`A polynomial needs at least one coefficient`);
     }
     this.coefficients = normalize(coefficients);
+    this.field = field;
   }
 
   /** The zero polynomial — the additive identity. */
-  static zero(): Polynomial {
-    return new Polynomial([0]);
+  static zero(field: Field = QR_FIELD): Polynomial {
+    return new Polynomial([0], field);
   }
 
   /** `coefficient * x^degree`, the building block for constructing others. */
-  static monomial(degree: number, coefficient: number): Polynomial {
+  static monomial(
+    degree: number,
+    coefficient: number,
+    field: Field = QR_FIELD
+  ): Polynomial {
     if (degree < 0) throw new Error(`Monomial degree must not be negative`);
-    if (coefficient === 0) return Polynomial.zero();
+    if (coefficient === 0) return Polynomial.zero(field);
 
     const coefficients = Array.from<number>({ length: degree + 1 }).fill(0);
     coefficients[0] = coefficient;
-    return new Polynomial(coefficients);
+    return new Polynomial(coefficients, field);
   }
 
   get degree(): number {
@@ -76,17 +82,15 @@ export class Polynomial {
 
     let result = this.coefficients[0];
     for (let i = 1; i < this.coefficients.length; i++) {
-      result = add(multiply(result, x), this.coefficients[i]);
+      result = this.field.add(
+        this.field.multiply(result, x),
+        this.coefficients[i]
+      );
     }
     return result;
   }
 
-  /**
-   * Add another polynomial.
-   *
-   * Also subtraction: the field has characteristic 2, so `a + b` and `a - b`
-   * are the same operation.
-   */
+  /** Add another polynomial. */
   add(other: Polynomial): Polynomial {
     if (this.isZero) return other;
     if (other.isZero) return this;
@@ -99,14 +103,14 @@ export class Polynomial {
     const difference = longer.length - shorter.length;
     const sum = longer.slice(0, difference);
     for (let i = difference; i < longer.length; i++) {
-      sum.push(add(shorter[i - difference], longer[i]));
+      sum.push(this.field.add(shorter[i - difference], longer[i]));
     }
-    return new Polynomial(sum);
+    return new Polynomial(sum, this.field);
   }
 
   /** Multiply by another polynomial. */
   multiply(other: Polynomial): Polynomial {
-    if (this.isZero || other.isZero) return Polynomial.zero();
+    if (this.isZero || other.isZero) return Polynomial.zero(this.field);
 
     const a = this.coefficients;
     const b = other.coefficients;
@@ -116,29 +120,38 @@ export class Polynomial {
 
     for (let i = 0; i < a.length; i++) {
       for (let j = 0; j < b.length; j++) {
-        product[i + j] = add(product[i + j], multiply(a[i], b[j]));
+        product[i + j] = this.field.add(
+          product[i + j],
+          this.field.multiply(a[i], b[j])
+        );
       }
     }
-    return new Polynomial(product);
+    return new Polynomial(product, this.field);
   }
 
   /** Multiply every coefficient by a scalar. */
   multiplyScalar(scalar: number): Polynomial {
-    if (scalar === 0) return Polynomial.zero();
+    if (scalar === 0) return Polynomial.zero(this.field);
     if (scalar === 1) return this;
 
-    return new Polynomial(this.coefficients.map((c) => multiply(c, scalar)));
+    return new Polynomial(
+      this.coefficients.map((c) => this.field.multiply(c, scalar)),
+      this.field
+    );
   }
 
   /** Multiply by `coefficient * x^degree`. */
   multiplyMonomial(degree: number, coefficient: number): Polynomial {
     if (degree < 0) throw new Error(`Monomial degree must not be negative`);
-    if (coefficient === 0) return Polynomial.zero();
+    if (coefficient === 0) return Polynomial.zero(this.field);
 
-    return new Polynomial([
-      ...this.coefficients.map((c) => multiply(c, coefficient)),
-      ...Array.from<number>({ length: degree }).fill(0)
-    ]);
+    return new Polynomial(
+      [
+        ...this.coefficients.map((c) => this.field.multiply(c, coefficient)),
+        ...Array.from<number>({ length: degree }).fill(0)
+      ],
+      this.field
+    );
   }
 
   /**
@@ -150,24 +163,26 @@ export class Polynomial {
   divide(other: Polynomial): { quotient: Polynomial; remainder: Polynomial } {
     if (other.isZero) throw new Error(`Polynomial division by zero`);
 
-    let quotient = Polynomial.zero();
+    let quotient = Polynomial.zero(this.field);
     // Seeded from a copy rather than `this` so the loop reassigns a plain
     // local: the accumulator is what changes each round, not the receiver.
-    let remainder = new Polynomial(this.coefficients);
+    let remainder = new Polynomial(this.coefficients, this.field);
 
     const denominatorLeading = other.coefficientAt(other.degree);
-    const inverseLeading = divide(1, denominatorLeading);
+    const inverseLeading = this.field.inverse(denominatorLeading);
 
     while (remainder.degree >= other.degree && !remainder.isZero) {
       const degreeDifference = remainder.degree - other.degree;
-      const scale = multiply(
+      const scale = this.field.multiply(
         remainder.coefficientAt(remainder.degree),
         inverseLeading
       );
 
-      quotient = quotient.add(Polynomial.monomial(degreeDifference, scale));
+      quotient = quotient.add(
+        Polynomial.monomial(degreeDifference, scale, this.field)
+      );
       remainder = remainder.add(
-        other.multiplyMonomial(degreeDifference, scale)
+        other.multiplyMonomial(degreeDifference, this.field.subtract(0, scale))
       );
     }
 
