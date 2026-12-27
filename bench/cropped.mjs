@@ -13,7 +13,7 @@
  * Symbols are drawn at one to six pixels per module, with bars up to a quarter of a module too wide or too narrow, from a fixed seed.
  */
 
-import { availableParallelism } from "node:os";
+import { availableParallelism, constants, setPriority } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
@@ -164,6 +164,8 @@ const rowsOf = (widths, [from, to, covered = false], next) => {
 const bare = (value) => value.replace(/^0+(?=\d)/, ``);
 
 if (isMainThread) {
+  // This runs for minutes to an hour on every core it is given. At the lowest priority, whatever else the machine is doing goes first.
+  setPriority(constants.priority.PRIORITY_LOW);
   const args = process.argv.slice(2);
   const option = (name, fallback) => {
     const index = args.indexOf(name);
