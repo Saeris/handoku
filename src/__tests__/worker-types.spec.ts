@@ -138,12 +138,15 @@ describe(`the payload of a decoded symbol`, () => {
     expect(
       typeErrors(
         `import type { DecodedSymbol, QrSegment, QrSymbol } from "../index.js";
+         import type { AztecSegment, AztecSymbol } from "../aztec/index.js";
          import type { DataMatrixSegment, DataMatrixSymbol } from "../datamatrix/index.js";
          declare const symbol: DecodedSymbol;
          const isQr = (s: DecodedSymbol): s is QrSymbol => s.format === "qr_code";
          const isDataMatrix = (s: DecodedSymbol): s is DataMatrixSymbol => s.format === "data_matrix";
+         const isAztec = (s: DecodedSymbol): s is AztecSymbol => s.format === "aztec";
          export const qr: readonly QrSegment[] | undefined = isQr(symbol) ? symbol.segments : undefined;
-         export const dm: readonly DataMatrixSegment[] | undefined = isDataMatrix(symbol) ? symbol.segments : undefined;`,
+         export const dm: readonly DataMatrixSegment[] | undefined = isDataMatrix(symbol) ? symbol.segments : undefined;
+         export const aztec: readonly AztecSegment[] | undefined = isAztec(symbol) ? symbol.segments : undefined;`,
         { lib: [`lib.esnext.d.ts`], types: [`node`] }
       )
     ).toEqual([]);

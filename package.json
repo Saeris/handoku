@@ -1,12 +1,14 @@
 {
   "name": "@saeris/handoku",
   "version": "0.2.0",
-  "description": "Zero-dependency QR code, Data Matrix and linear barcode (UPC/EAN, Code 128, ITF, Code 39 and more) reader for the browser, workers, and Node.js",
+  "description": "Zero-dependency QR code, Data Matrix, Aztec and linear barcode (UPC/EAN, Code 128, ITF, Code 39 and more) reader for the browser, workers, and Node.js",
   "keywords": [
     "qr-code",
     "qrcode",
     "qr-reader",
     "qr-scanner",
+    "aztec",
+    "aztec-code",
     "data-matrix",
     "datamatrix",
     "barcode",
@@ -50,6 +52,13 @@
         "default": "./dist/index.mjs"
       }
     },
+    "./aztec": {
+      "import": {
+        "@saeris/handoku-source": "./src/aztec/index.ts",
+        "types": "./dist/aztec/index.d.mts",
+        "default": "./dist/aztec/index.mjs"
+      }
+    },
     "./datamatrix": {
       "import": {
         "@saeris/handoku-source": "./src/datamatrix/index.ts",
@@ -79,6 +88,7 @@
   },
   "scripts": {
     "bench": "node bench/decode.mjs",
+    "bench:aztec": "node bench/aztec.mjs",
     "bench:corpus": "node bench/corpus.mjs",
     "bench:barcodes": "node bench/barcodes.mjs",
     "bench:blurred": "node bench/blurred.mjs",
@@ -93,6 +103,7 @@
     "check": "vp check",
     "ci": "vp pack && vp check && vp test && yarn check:package && yarn check:example",
     "corpus": "node scripts/fetch-corpus.mjs",
+    "corpus:aztec": "node scripts/fetch-aztec.mjs",
     "corpus:barcodes": "node scripts/fetch-barcodes.mjs",
     "corpus:blackbox": "node scripts/fetch-blackbox.mjs",
     "corpus:independent-qr": "node scripts/fetch-independent-qr.mjs",

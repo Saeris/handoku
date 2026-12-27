@@ -6,6 +6,7 @@
  * Requiring the data to match the dimensions also bounds memory: the pipeline allocates a multiple of `width * height`, and a caller cannot claim more pixels than they actually hold.
  */
 
+import type { AztecDecoderOptions } from "./aztec/decoder.js";
 import type { DataMatrixDecoderOptions } from "./datamatrix/decoder.js";
 import type { QrDecoderOptions } from "./qr/decoder.js";
 import type { GrayImage } from "./types.js";
@@ -124,6 +125,36 @@ export const assertDataMatrixOptions = (
     if (!known.includes(size)) {
       throw new RangeError(
         `handoku: ${size} is not a size of Data Matrix, which are written rows by columns, as in 8x32`
+      );
+    }
+  }
+};
+
+const AZTEC_KINDS: readonly string[] = [`compact`, `full`, `rune`];
+
+/** Throw on Aztec decoder options that would fail later, or be ignored. */
+export const assertAztecOptions = ({
+  kinds,
+  polarity,
+  timeBudgetMs
+}: AztecDecoderOptions): void => {
+  assertBudget(timeBudgetMs);
+  assertPolarity(polarity);
+  if (kinds === undefined) return;
+  // A string has `includes` and a `Set` has no `length`, so neither would fail by itself.
+  if (!Array.isArray(kinds)) {
+    throw new TypeError(
+      `handoku: kinds must be an array of kinds, as in ["compact", "rune"]`
+    );
+  }
+  // An empty list would be a decoder that never finds anything, with no sign of why.
+  if (kinds.length === 0) {
+    throw new RangeError(`handoku: kinds must name at least one kind`);
+  }
+  for (const kind of kinds) {
+    if (!AZTEC_KINDS.includes(kind)) {
+      throw new RangeError(
+        `handoku: ${kind} is not a kind of Aztec symbol, which are ${AZTEC_KINDS.join(`, `)}`
       );
     }
   }
