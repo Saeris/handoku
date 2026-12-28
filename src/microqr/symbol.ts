@@ -11,6 +11,7 @@ import {
   settle,
   straighten,
   type Fit,
+  type Settled,
   type Straightened
 } from "../aztec/grid.js";
 import { brightness, project, type Corners } from "../datamatrix/grid.js";
@@ -59,6 +60,14 @@ const FINDER_COLOURS = Uint8Array.from({ length: FINDER * FINDER }, (_, i) => {
     Math.abs(Math.trunc(i / FINDER) - 4)
   );
   return ring === 2 || ring === 4 ? 0 : 1;
+});
+
+/** The same in the middle of the larger square, where which side the paper is on is not known yet. */
+const AROUND_COLOURS = Uint8Array.from({ length: AROUND * AROUND }, (_, i) => {
+  const x = (i % AROUND) - 1;
+  const y = Math.trunc(i / AROUND) - 1;
+  const isInside = x >= 0 && y >= 0 && x < FINDER && y < FINDER;
+  return isInside ? FINDER_COLOURS[y * FINDER + x] : 2;
 });
 
 /** The most of the paper beside a symbol that may look dark. In the middle of something else half of it does. */
@@ -156,6 +165,8 @@ const ON_THE_WAY = [0.25, 0.1] as const;
 const AT_LAST = [0.1, 0.05] as const;
 /** How well the image has to go with the grid at each step for it to be let out further. */
 const MIN_ON_THE_WAY = 0.35;
+/** Under this it is blurred, and has to be laid with more care. */
+const SURE_ON_THE_WAY = 0.6;
 /** Rounds of bending the grid to a symbol that would not read flat. */
 const MAX_BENDS = 3;
 
@@ -197,54 +208,80 @@ const readFormat = (
   const { size } = format.shape;
   const side = size + 2;
 
-  let fit = fitThrough(FINDER, [a, b, c, d]);
-  while (fit !== null && fit.size < side) {
-    fit = extend(fit, Math.min(side, Math.round(fit.size * GROWTH)));
-    if (fit === null || expired()) return null;
-    const isWhole = fit.size === side;
-    const settled = settle(
+  /** Move the grid until the image goes with it, given what is known of the colours. */
+  const lay = (from: Fit, colours: Uint8Array): Settled => {
+    const isWhole = from.size === side;
+    return settle(
       image,
-      fit,
-      coloursOf(fit.size, format),
+      from,
+      colours,
       contrast,
       isWhole ? [...ON_THE_WAY, ...AT_LAST] : ON_THE_WAY,
       -1,
       isWhole,
       expired
     );
+  };
+  /** The same by what the modules seem to be, which says far more about where the grid belongs than that each is of one colour. */
+  const layAgain = (from: Fit, known: Uint8Array, soft: Float32Array): Fit =>
+    lay(
+      from,
+      known.map((colour, i) => (colour === 2 ? Number(soft[i] > 0) : colour))
+    ).fit;
+
+  let fit = fitThrough(FINDER, [a, b, c, d]);
+  while (fit !== null && fit.size < side) {
+    fit = extend(fit, Math.min(side, Math.round(fit.size * GROWTH)));
+    if (fit === null || expired()) return null;
+    const colours = coloursOf(fit.size, format);
+    const settled = lay(fit, colours);
     if (settled.score < MIN_ON_THE_WAY) return null;
     fit = settled.fit;
+    if (settled.score < SURE_ON_THE_WAY) {
+      if (expired()) return null;
+      const soft = softModules(sample(image, fit), fit.size);
+      fit = layAgain(fit, colours, sharpen(soft, colours, fit.size));
+    }
   }
   if (fit === null || expired()) return null;
 
   const known = coloursOf(side, format);
   const square = { rows: side, columns: side };
+  const cornersFor = (whole: Fit): Corners => {
+    const [p, q, r, s] = cornersOf(whole, 1);
+    return format.isMirrored ? [p, s, r, q] : [p, q, r, s];
+  };
+
   let grays = sample(image, fit);
   let warp = flatWarp(square);
   let flat: Straightened | null = null;
   for (let round = 0; ; round++) {
     if (expired()) return null;
     const plain = softModules(grays, side);
-    if (!isAlone(plain, side)) return null;
-    let payload = decodeData(inner(plain, side), format);
-    let soft = plain;
-    if (payload === null) {
-      soft = sharpen(plain, known, side);
-      payload = decodeData(inner(soft, side), format);
+    const sharp = sharpen(plain, known, side);
+    if (!isAlone(plain, side) && !isAlone(sharp, side)) return null;
+    for (const soft of [plain, sharp]) {
+      const payload = decodeData(inner(soft, side), format);
+      if (payload === null) continue;
+      // A grid that had to be bent was not laid well, and now it is known what should be under it.
+      const corners = cornersFor(
+        round === 0 ? fit : layAgain(fit, known, soft)
+      );
+      return { payload, corners };
     }
-    if (payload !== null) {
-      const whole = cornersOf(fit, 1);
-      const [p, q, r, s] = whole;
-      return { payload, corners: format.isMirrored ? [p, s, r, q] : whole };
+    if (round > MAX_BENDS || expired()) return null;
+    if (round === 0) {
+      fit = layAgain(fit, known, sharp);
+      grays = sample(image, fit);
+      continue;
     }
-    if (round === MAX_BENDS || expired()) return null;
     flat ??= straighten(image, fit);
     const bent = bendToModules(
       flat.image,
       square,
       flat.grid,
       warp,
-      soft,
+      sharp,
       known,
       expired
     );
@@ -280,11 +317,20 @@ export const readSymbol = (
   const around = extend(finder, AROUND, (AROUND - FINDER) / 2);
   if (around === null || expired()) return null;
 
-  const soft = softModules(sample(image, around), AROUND);
-  for (const found of readAround(soft, versions)) {
+  const plain = softModules(sample(image, around), AROUND);
+  const tried = new Set<string>();
+  for (const isSharpened of [false, true]) {
     if (expired()) return null;
-    const reading = readFormat(image, finder, found, contrast, expired);
-    if (reading !== null) return reading;
+    const soft = isSharpened ? sharpen(plain, AROUND_COLOURS, AROUND) : plain;
+    for (const found of readAround(soft, versions)) {
+      const { format, quarters } = found;
+      const name = `${format.index} ${format.isMirrored} ${quarters}`;
+      if (tried.has(name)) continue;
+      tried.add(name);
+      if (expired()) return null;
+      const reading = readFormat(image, finder, found, contrast, expired);
+      if (reading !== null) return reading;
+    }
   }
   return null;
 };

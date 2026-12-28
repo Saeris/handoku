@@ -37,6 +37,9 @@ const MIN_CERTAINTY = 18;
 /** How sure a module has to be of its colour, where 1 is as dark or as light as its neighbourhood gets, not to be passed on as doubtful. */
 const DOUBTFUL = 0.3;
 
+/** What some encoders in use take an unused half codeword to be when they work out the check codewords, though they print it as zeros. It then comes out of a repair as this. */
+const ODD_PADDING = 0xff;
+
 /** What a successful matrix decode yields. */
 export interface MicroQrDecodeResult extends MicroQrPayload {
   readonly version: MicroQrVersion;
@@ -161,7 +164,10 @@ export const decodeData = (
     if (errors < 0) continue;
     const bits = certainty(length, checks, erasures.length, errors);
     if (bits < MIN_CERTAINTY && version !== `M1`) continue;
-    if (half >= 0 && (block[half] & 0xf) !== 0) continue;
+    if (half >= 0) {
+      if (block[half] === ODD_PADDING) block[half] = 0;
+      if ((block[half] & 0xf) !== 0) continue;
+    }
 
     const payload = readData(block, shape);
     if (payload === null) continue;
