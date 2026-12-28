@@ -14,7 +14,11 @@ export const encodeWithBwip = (
   text: string,
   options: Readonly<Record<string, boolean | number | string>> = {}
 ): BitMatrix => {
-  const [symbol] = raw(`pdf417`, text, { rowmult: 1, ...options });
+  const all: Record<string, boolean | number | string> = {
+    rowmult: 1,
+    ...options
+  };
+  const [symbol] = raw(`pdf417`, text, all);
   if (!(`pixs` in symbol)) throw new Error(`Not a matrix symbol`);
   return {
     bits: Uint8Array.from(symbol.pixs),

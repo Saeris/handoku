@@ -1,0 +1,303 @@
+/**
+ * Telling codewords apart by the whole of what they look like, for when blur or grain leaves no edges to go by.
+ *
+ * A bar one module wide that is blurred by half a module does not reach the grey of a wide one, and at three quarters of a module it can no longer be told from its neighbours by itself. But it still makes the seventeen modules of its codeword different from those of any other. So the patterns are blurred as the image is, which the known patterns at the sides show, and the codeword is the one that has the most in common with what is there.
+ */
+
+import type { GrayImage, Point } from "../types.js";
+import type { Match, Place } from "./codeword.js";
+import { CODEWORDS } from "./field.js";
+import { ELEMENTS, MODULES, START, STOP, patterns } from "./patterns.js";
+
+/** How dark it is along a strip across the symbol, as running totals, so that the average of any stretch of it is two lookups. */
+export interface Strip {
+  /** Where it starts, in pixels before the edge of the symbol. */
+  lead: number;
+  length: number;
+  readonly totals: Float64Array;
+}
+
+export const createStrip = (length: number): Strip => ({
+  lead: 0,
+  length: 0,
+  totals: new Float64Array(length + 1)
+});
+
+/** Average several lines across the symbol into one strip, from `lead` pixels before them to as many after. Each is `length` pixels long. */
+export const readStrip = (
+  { data, width, height }: GrayImage,
+  lines: ReadonlyArray<readonly [Point, Point]>,
+  length: number,
+  lead: number,
+  isInverted: boolean,
+  strip: Strip
+): Strip => {
+  const { totals } = strip;
+  const count = Math.min(totals.length - 1, Math.ceil(length + 2 * lead));
+  strip.lead = lead;
+  strip.length = count;
+  totals.fill(0, 0, count + 1);
+  const sign = (isInverted ? 1 : -1) / lines.length;
+  for (const [from, to] of lines) {
+    const dx = (to.x - from.x) / length;
+    const dy = (to.y - from.y) / length;
+    let x = from.x + dx * (0.5 - lead) - 0.5;
+    let y = from.y + dy * (0.5 - lead) - 0.5;
+    for (let i = 1; i <= count; i++, x += dx, y += dy) {
+      const inX = Math.min(width - 1, Math.max(0, x));
+      const inY = Math.min(height - 1, Math.max(0, y));
+      const column = Math.trunc(inX);
+      const row = Math.trunc(inY);
+      const right = column + 1 < width ? 1 : 0;
+      const below = row + 1 < height ? width : 0;
+      const at = row * width + column;
+      const u = inX - column;
+      const v = inY - row;
+      totals[i] +=
+        sign *
+        ((data[at] * (1 - u) + data[at + right] * u) * (1 - v) +
+          (data[at + below] * (1 - u) + data[at + below + right] * u) * v);
+    }
+  }
+  for (let i = 1; i <= count; i++) totals[i] += totals[i - 1];
+  return strip;
+};
+
+const totalAt = ({ totals, lead, length }: Strip, place: number): number => {
+  const at = Math.min(length, Math.max(0, place + lead));
+  const before = Math.trunc(at);
+  const total = totals[before];
+  return before === length
+    ? total
+    : total + (totals[before + 1] - total) * (at - before);
+};
+
+/** Take the average, set the length to 1, and return whether there was anything to it. */
+const normalize = (
+  values: Float32Array,
+  from: number,
+  count: number
+): boolean => {
+  let sum = 0;
+  for (let i = from; i < from + count; i++) sum += values[i];
+  const mean = sum / count;
+  let square = 0;
+  for (let i = from; i < from + count; i++) {
+    values[i] -= mean;
+    square += values[i] ** 2;
+  }
+  if (square < count) return false;
+  const scale = 1 / Math.sqrt(square);
+  for (let i = from; i < from + count; i++) values[i] *= scale;
+  return true;
+};
+
+/** Read `into.length` modules of a strip, from `from` on. Returns `false` where it is all the same grey. */
+const readModules = (
+  strip: Strip,
+  from: number,
+  module: number,
+  into: Float32Array
+): boolean => {
+  let before = totalAt(strip, from);
+  for (let i = 0; i < into.length; i++) {
+    const after = totalAt(strip, from + (i + 1) * module);
+    into[i] = (after - before) / module;
+    before = after;
+  }
+  return normalize(into, 0, into.length);
+};
+
+/** How an image was blurred. */
+export interface Blur {
+  /** The standard deviation, in modules. */
+  readonly sigma: number;
+  /** How much wider bars are than they should be, in modules. */
+  readonly spread: number;
+}
+
+/** How dark each module is that lies so many modules past an edge from light to dark. */
+const stepOf = ({ sigma }: Blur, shift: number): ((away: number) => number) => {
+  // The integral of a blurred step, by the logistic curve, which is as good a likeness of blur as a bell curve is.
+  const scale = sigma * 0.55;
+  const integral = (x: number): number =>
+    x > 20 * scale ? x : scale * Math.log1p(Math.exp(x / scale));
+  const known = Float64Array.from(
+    { length: 4 * MODULES },
+    (_, i) =>
+      integral(i - 2 * MODULES + 1 - shift) - integral(i - 2 * MODULES - shift)
+  );
+  return (away) => known[away + 2 * MODULES];
+};
+
+/** What the pattern of one side looks like, with the codeword or the margin next to it. */
+const renderGuard = (isStart: boolean, blur: Blur): Float32Array => {
+  const starts = stepOf(blur, -blur.spread / 2);
+  const ends = stepOf(blur, blur.spread / 2);
+  const widths = isStart ? START : STOP;
+  const count = widths.reduce((sum, width) => sum + width, 0);
+  const values = new Float32Array(count);
+  let at = 0;
+  for (const [i, width] of [...widths, ...(isStart ? [1] : [])].entries()) {
+    const step = i % 2 === 0 ? starts : ends;
+    for (let j = 0; j < count; j++) {
+      values[j] += (i % 2 === 0 ? 255 : -255) * step(j - at);
+    }
+    at += width;
+  }
+  if (!isStart) {
+    for (let j = 0; j < count; j++) values[j] -= 255 * ends(j - at);
+  }
+  normalize(values, 0, count);
+  return values;
+};
+
+const SIGMAS = [0.25, 0.4, 0.55, 0.7, 0.85, 1];
+const SPREADS = [0, -0.25, 0.25, -0.5, 0.5];
+
+/** What a side can look like, for each kind of blur. */
+export interface GuardLooks {
+  readonly isStart: boolean;
+  readonly looks: ReadonlyArray<readonly [Blur, Float32Array]>;
+}
+
+export const guardLooks = (isStart: boolean): GuardLooks => ({
+  isStart,
+  looks: SIGMAS.flatMap((sigma) =>
+    SPREADS.map((spread) => {
+      const blur = { sigma, spread };
+      return [blur, renderGuard(isStart, blur)] as const;
+    })
+  )
+});
+
+const dot = (a: Float32Array, b: Float32Array, from: number): number => {
+  let sum = 0;
+  for (let i = 0; i < a.length; i++) sum += a[i] * b[from + i];
+  return sum;
+};
+
+/** Find the pattern of a side near where it should be. Adds how well each kind of blur fits to `scores`, and returns how far off the pattern was, in modules, or `null` if it is not there. */
+export const locateGuard = (
+  strip: Strip,
+  from: number,
+  module: number,
+  { isStart, looks }: GuardLooks,
+  scores: Float64Array
+): number | null => {
+  const values = new Float32Array(MODULES + (isStart ? 0 : 1));
+  let best = 0.6;
+  let found: number | null = null;
+  const middling = looks[SPREADS.length * 2][1];
+  for (let off = -1.25; off <= 1.25; off += 0.125) {
+    if (!readModules(strip, from + off * module, module, values)) continue;
+    const score = dot(values, middling, 0);
+    if (score > best) {
+      best = score;
+      found = off;
+    }
+  }
+  if (found === null) return null;
+  readModules(strip, from + found * module, module, values);
+  for (const [i, [, look]] of looks.entries()) {
+    scores[i] += dot(values, look, 0);
+  }
+  return found;
+};
+
+/** What all codewords look like when blurred, `MODULES` numbers to each. */
+export const blurPatterns = (blur: Blur): Float32Array => {
+  const { edges } = patterns();
+  const starts = stepOf(blur, -blur.spread / 2);
+  const ends = stepOf(blur, blur.spread / 2);
+  const looks = new Float32Array((edges.length / (ELEMENTS - 1)) * MODULES);
+  // What is next to it is in part known: before it a space, and after it a bar.
+  const around = Float32Array.from(
+    { length: MODULES },
+    (_, i) => 1 - ends(i + 2) + starts(i) + starts(i - MODULES)
+  );
+  for (let look = 0, edge = 0; look < looks.length; look += MODULES) {
+    for (let i = 0; i < MODULES; i++) looks[look + i] = 255 * around[i];
+    for (let j = 0; j < ELEMENTS - 1; j++, edge++) {
+      const at = edges[edge];
+      const isEnd = j % 2 === 0;
+      for (let i = 0; i < MODULES; i++) {
+        looks[look + i] += isEnd ? -255 * ends(i - at) : 255 * starts(i - at);
+      }
+    }
+    normalize(looks, look, MODULES);
+  }
+  return looks;
+};
+
+/** How well a codeword has to fit, from -1 to 1. */
+const MIN_FIT = 0.7;
+/** How far off, in modules, to look for a better fit. */
+const OFFS = [-0.4, -0.2, 0, 0.2, 0.4];
+/** And how much narrower or wider. */
+const STRETCHES = [1, 0.95, 1.05];
+
+const values = new Float32Array(MODULES);
+
+const bestLook = (
+  looks: Float32Array,
+  first: number,
+  last: number,
+  into: Match
+): number => {
+  let best = -1;
+  let second = -1;
+  for (let i = first; i < last; i++) {
+    const at = i * MODULES;
+    let score = 0;
+    for (let j = 0; j < MODULES; j++) score += values[j] * looks[at + j];
+    if (score > best) {
+      second = best;
+      best = score;
+      into.pattern = i;
+    } else if (score > second) {
+      second = score;
+    }
+  }
+  into.weight = best - second;
+  return best;
+};
+
+/** Tell which pattern is in a strip at a place, in one cluster or, for -1, in any, and set the place to where it fits best. Returns `false` if it is none. */
+export const matchSoft = (
+  strip: Strip,
+  place: Place,
+  looks: Float32Array,
+  cluster: number,
+  into: Match
+): boolean => {
+  const first = Math.max(0, cluster) * CODEWORDS;
+  const last = cluster < 0 ? looks.length / MODULES : first + CODEWORDS;
+  const { from } = place;
+  const module = (place.to - from) / MODULES;
+  if (!readModules(strip, from, module, values)) return false;
+  let best = bestLook(looks, first, last, into);
+  let bestFrom = from;
+  let bestModule = module;
+  for (const stretch of STRETCHES) {
+    const wide = module * stretch;
+    for (const off of OFFS) {
+      // Stretched about its middle.
+      const start = from + off * module - ((wide - module) * MODULES) / 2;
+      readModules(strip, start, wide, values);
+      const score = dot(values, looks, into.pattern * MODULES);
+      if (score > best) {
+        best = score;
+        bestFrom = start;
+        bestModule = wide;
+      }
+    }
+  }
+  if (bestFrom !== from) {
+    readModules(strip, bestFrom, bestModule, values);
+    best = bestLook(looks, first, last, into);
+  }
+  place.from = bestFrom;
+  place.to = bestFrom + MODULES * bestModule;
+  return best >= MIN_FIT;
+};

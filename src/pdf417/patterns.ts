@@ -70,7 +70,7 @@ const candidates = (): Float64Array => {
     }
   };
   extend(0, MODULES, 0, 0, 0, 0, 0);
-  return Float64Array.from(found).sort();
+  return Float64Array.from(found).toSorted();
 };
 
 const build = (): Patterns => {
@@ -110,7 +110,10 @@ const build = (): Patterns => {
 let built: Patterns | undefined;
 
 /** The tables, made the first time they are asked for: a few milliseconds that a caller who never sees a PDF417 symbol does not spend. */
-export const patterns = (): Patterns => (built ??= build());
+export const patterns = (): Patterns => {
+  built ??= build();
+  return built;
+};
 
 /** The bars and spaces that every row starts with, beginning with a bar. */
 export const START: readonly number[] = [8, 1, 1, 1, 1, 1, 1, 3];

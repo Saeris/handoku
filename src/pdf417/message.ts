@@ -75,8 +75,8 @@ class TextReader {
       const set = this.#once ?? this.#set;
       const isShifted = this.#once !== undefined;
       this.#once = undefined;
-      const character = SETS[set][code];
-      if (character !== undefined && character !== `\0`) {
+      const character = SETS[set].charAt(code);
+      if (character !== `` && character !== `\0`) {
         text += character;
         continue;
       }
@@ -122,9 +122,9 @@ const sixBytesOf = (codewords: readonly number[]): number[] | null => {
   // Less than 900 to the fifth power, which is exact in a double.
   let value = codewords.reduce((sum, codeword) => sum * 900 + codeword, 0);
   if (value >= 2 ** 48) return null;
-  const bytes = new Array<number>(6);
-  for (let i = 5; i >= 0; i--) {
-    bytes[i] = value % 256;
+  const bytes: number[] = [];
+  for (let i = 0; i < 6; i++) {
+    bytes.unshift(value % 256);
     value = Math.trunc(value / 256);
   }
   return bytes;
@@ -203,13 +203,21 @@ const textOf = (codewords: readonly number[]): string | null => {
 };
 
 /** The fields there may be about a message in parts, by the number that marks each. */
-const TEXT_FIELDS = { 0: `fileName`, 3: `sender`, 4: `addressee` } as const;
-const NUMBER_FIELDS = {
-  1: `total`,
-  2: `timestamp`,
-  5: `fileSize`,
-  6: `checksum`
-} as const;
+const TEXT_FIELDS: ReadonlyMap<number, "fileName" | "sender" | "addressee"> =
+  new Map([
+    [0, `fileName`],
+    [3, `sender`],
+    [4, `addressee`]
+  ] as const);
+const NUMBER_FIELDS: ReadonlyMap<
+  number,
+  "total" | "timestamp" | "fileSize" | "checksum"
+> = new Map([
+  [1, `total`],
+  [2, `timestamp`],
+  [5, `fileSize`],
+  [6, `checksum`]
+] as const);
 
 /** Read where in a message this symbol belongs, which goes on to the end of the data. `null` if it is malformed. */
 const readPart = (reader: CodewordReader): Pdf417StructuredAppend | null => {
@@ -237,17 +245,19 @@ const readPart = (reader: CodewordReader): Pdf417StructuredAppend | null => {
     reader.next();
     const tag = reader.next();
     const codewords = reader.data();
-    if (tag in TEXT_FIELDS) {
+    const textField = TEXT_FIELDS.get(tag);
+    const numberField = NUMBER_FIELDS.get(tag);
+    if (textField !== undefined) {
       const text = textOf(codewords);
       if (text === null) return null;
-      fields[TEXT_FIELDS[tag as keyof typeof TEXT_FIELDS]] = text;
-    } else if (tag in NUMBER_FIELDS) {
-      const number = allDigitsOf(codewords);
-      if (number === null || number === ``) return null;
-      fields[NUMBER_FIELDS[tag as keyof typeof NUMBER_FIELDS]] = Number(number);
-    } else {
+      fields[textField] = text;
+      continue;
+    }
+    const number = allDigitsOf(codewords);
+    if (numberField === undefined || number === null || number === ``) {
       return null;
     }
+    fields[numberField] = Number(number);
   }
   const isLast = reader.peek() === LAST_PART;
   if (isLast) reader.next();
