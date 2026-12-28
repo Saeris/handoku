@@ -72,7 +72,10 @@ const letters = (
 /** A symbol of each format from a source of random numbers, and what it says. */
 const SOURCES: Readonly<
   Record<
-    Exclude<BarcodeFormat, "qr_code" | "data_matrix" | "aztec">,
+    Exclude<
+      BarcodeFormat,
+      "qr_code" | "micro_qr_code" | "data_matrix" | "aztec"
+    >,
     (next: () => number) => readonly [readonly number[], string]
   >
 > = {

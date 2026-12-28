@@ -76,7 +76,7 @@ const countBits = (mode: number, version: number): number => {
 };
 
 /** A cursor over a bit array that knows when it has run out. */
-class BitReader {
+export class BitReader {
   #bits: Uint8Array;
   #position = 0;
 
@@ -233,7 +233,7 @@ const readApplicationIndicator = (reader: BitReader): string | null => {
 };
 
 /** A segment as parsed, before any character set is applied. */
-interface RawSegment {
+export interface RawSegment {
   readonly mode: QrMode;
   readonly bytes: Uint8Array;
   readonly eci: number | undefined;
@@ -242,8 +242,8 @@ interface RawSegment {
 /** Everything in a bitstream, in order. */
 interface Parsed {
   readonly segments: readonly RawSegment[];
-  readonly fnc1: QrFnc1 | undefined;
-  readonly structuredAppend: QrStructuredAppend | undefined;
+  readonly fnc1?: QrFnc1 | undefined;
+  readonly structuredAppend?: QrStructuredAppend | undefined;
 }
 
 const MODE_NAMES: Partial<Record<number, QrMode>> = {
@@ -255,7 +255,7 @@ const MODE_NAMES: Partial<Record<number, QrMode>> = {
 };
 
 /** Read one data segment's payload, applying the FNC1 escapes to alphanumeric data. */
-const readSegment = (
+export const readSegment = (
   reader: BitReader,
   mode: QrMode,
   count: number,
@@ -387,23 +387,8 @@ export interface BitstreamResult extends QrPayload {
   readonly value: string;
 }
 
-/**
- * Decode a bitstream into text and bytes.
- *
- * Returns `null` for anything it cannot read — a truncated stream, an
- * undefined mode, or a segment whose values are out of range. Callers treat
- * that as "this frame had no readable code", which is the honest reading: a
- * partial decode is not a partial success.
- *
- * A character set the runtime cannot decode is different: the symbol was read correctly and its bytes are good, so it is returned with `textComplete: false`.
- */
-export const readBitstream = (
-  bits: Uint8Array,
-  version: number
-): BitstreamResult | null => {
-  const parsed = parse(new BitReader(bits), version);
-  if (parsed === null) return null;
-
+/** Turn what was parsed into text and bytes. `null` if there was nothing in it. */
+export const readSegments = (parsed: Parsed): BitstreamResult | null => {
   const { fnc1, structuredAppend } = parsed;
   const runs = groupRuns(parsed.segments);
   const guessed = guessCharset(
@@ -461,4 +446,22 @@ export const readBitstream = (
     ...(fnc1 === undefined ? {} : { fnc1 }),
     ...(structuredAppend === undefined ? {} : { structuredAppend })
   };
+};
+
+/**
+ * Decode a bitstream into text and bytes.
+ *
+ * Returns `null` for anything it cannot read — a truncated stream, an
+ * undefined mode, or a segment whose values are out of range. Callers treat
+ * that as "this frame had no readable code", which is the honest reading: a
+ * partial decode is not a partial success.
+ *
+ * A character set the runtime cannot decode is different: the symbol was read correctly and its bytes are good, so it is returned with `textComplete: false`.
+ */
+export const readBitstream = (
+  bits: Uint8Array,
+  version: number
+): BitstreamResult | null => {
+  const parsed = parse(new BitReader(bits), version);
+  return parsed === null ? null : readSegments(parsed);
 };
