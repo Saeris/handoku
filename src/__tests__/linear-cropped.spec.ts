@@ -74,7 +74,7 @@ const SOURCES: Readonly<
   Record<
     Exclude<
       BarcodeFormat,
-      "qr_code" | "micro_qr_code" | "data_matrix" | "aztec"
+      "qr_code" | "micro_qr_code" | "data_matrix" | "aztec" | "pdf417"
     >,
     (next: () => number) => readonly [readonly number[], string]
   >
