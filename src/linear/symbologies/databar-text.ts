@@ -20,7 +20,7 @@ const LETTERS = `ABCDEFGHIJKLMNOPQRSTUVWXYZ`;
 /** From 32, in six bits, the first of them set. */
 const ALPHANUMERIC = `${LETTERS}*,-./`;
 /** From 64, in seven bits. */
-const ISO_LETTERS = LETTERS + LETTERS.toLowerCase();
+const ISO_LETTERS = `${LETTERS}abcdefghijklmnopqrstuvwxyz`;
 /** From 232, in eight bits. */
 const ISO_SYMBOLS = `!"%&'()*+,-./:;<=>?_ `;
 

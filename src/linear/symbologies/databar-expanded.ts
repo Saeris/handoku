@@ -54,18 +54,21 @@ const FINDERS = [
 ];
 
 /** Which finder is in each pair, by how many pairs there are, from two. Every other one is drawn backwards. */
-const SEQUENCES = [
-  `AA`,
-  `ABB`,
-  `ACBD`,
-  `AEBDC`,
-  `AEBDDF`,
-  `AEBDEFF`,
-  `AABBCCDD`,
-  `AABBCCDEE`,
-  `AABBCCDEFF`,
-  `AABBCDDEEFF`
-].map((sequence) => Array.from(sequence, (name) => `ABCDEF`.indexOf(name)));
+const SEQUENCES = /* @__PURE__ */ (() =>
+  [
+    `AA`,
+    `ABB`,
+    `ACBD`,
+    `AEBDC`,
+    `AEBDDF`,
+    `AEBDEFF`,
+    `AABBCCDD`,
+    `AABBCCDEE`,
+    `AABBCCDEFF`,
+    `AABBCDDEEFF`
+  ].map((sequence) =>
+    Array.from(sequence, (name) => `ABCDEF`.indexOf(name))
+  ))();
 
 /** The powers of three that weigh a character's elements in the checksum. Each combination of a finder, its direction and the side of it has eight of its own. */
 const WEIGHTS: readonly number[] = /* @__PURE__ */ (() => {

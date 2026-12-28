@@ -51,30 +51,31 @@ const RADIX = 2_013_571;
 const LINKED = 2_015_133_531_096;
 
 /** Which of the 441 patterns of a check character stand for a remainder, in order, as first and last of each stretch. */
-const CHECKS: ReadonlyMap<number, number> = /* @__PURE__ */ new Map(
-  [
-    [0, 43],
-    [45, 45],
-    [52, 52],
-    [57, 57],
-    [63, 66],
-    [73, 79],
-    [82, 82],
-    [126, 130],
-    [132, 132],
-    [141, 146],
-    [210, 217],
-    [220, 220],
-    [316, 320],
-    [322, 323],
-    [326, 326],
-    [337, 337]
-  ]
-    .flatMap(([first, last]) =>
-      Array.from({ length: last - first + 1 }, (_, i) => first + i)
-    )
-    .map((pattern, remainder) => [pattern, remainder] as const)
-);
+const CHECKS: ReadonlyMap<number, number> = /* @__PURE__ */ (() =>
+  new Map(
+    [
+      [0, 43],
+      [45, 45],
+      [52, 52],
+      [57, 57],
+      [63, 66],
+      [73, 79],
+      [82, 82],
+      [126, 130],
+      [132, 132],
+      [141, 146],
+      [210, 217],
+      [220, 220],
+      [316, 320],
+      [322, 323],
+      [326, 326],
+      [337, 337]
+    ]
+      .flatMap(([first, last]) =>
+        Array.from({ length: last - first + 1 }, (_, i) => first + i)
+      )
+      .map((pattern, remainder) => [pattern, remainder] as const)
+  ))();
 
 const every = (elements: readonly number[], from: 0 | 1): number[] =>
   elements.filter((_, index) => index % 2 === from);
