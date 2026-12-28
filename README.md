@@ -310,7 +310,7 @@ ITF has no way to notice that it read half of a longer code, which is why it tak
 
 ### Shipping only what you use
 
-`createLinearDecoder` takes names, so every symbology comes with it: 24 kB minified, 10.6 kB gzipped. If you know the formats when you build, pass the symbologies themselves and a bundler leaves out the others:
+`createLinearDecoder` takes names, so every symbology comes with it: 35 kB minified, 15.3 kB gzipped. If you know the formats when you build, pass the symbologies themselves and a bundler leaves out the others:
 
 ```ts
 import { code128, composeLinearDecoder, eanUpc } from "@saeris/handoku/linear";
@@ -318,7 +318,7 @@ import { code128, composeLinearDecoder, eanUpc } from "@saeris/handoku/linear";
 const decoder = composeLinearDecoder({ symbologies: [eanUpc(), code128()] });
 ```
 
-Product barcodes alone are 10.6 kB minified, 4.8 kB gzipped.
+Product barcodes alone are 10.8 kB minified, 5 kB gzipped.
 
 ### What a product code says
 
@@ -350,25 +350,27 @@ The corpus has 430 photographs. Three have an empty truth file, so nothing can b
 
 The other formats are measured on the test images of [ZXing][zxing] and [zxing-cpp][zxing-cpp]. Many are easy and some sets are small, so read these as "works", not as a rate to expect from a phone:
 
-| Format     | Images | Correct | Misread |
-| ---------- | ------ | ------- | ------- |
-| `upc_a`    | 243    | 165     | 0       |
-| `ean_8`    | 17     | 10      | 0       |
-| `upc_e`    | 84     | 73      | 0       |
-| `code_128` | 71     | 58      | 0       |
-| `itf`      | 48     | 44      | 0       |
-| `code_39`  | 31     | 29      | 0       |
-| `codabar`  | 26     | 16      | 0       |
-| `code_93`  | 6      | 4       | 0       |
-| `databar`  | 42     | 20      | 0       |
+| Format             | Images | Correct | Misread |
+| ------------------ | ------ | ------- | ------- |
+| `upc_a`            | 243    | 165     | 0       |
+| `ean_8`            | 17     | 10      | 0       |
+| `upc_e`            | 84     | 73      | 0       |
+| `code_128`         | 71     | 58      | 0       |
+| `itf`              | 48     | 44      | 0       |
+| `code_39`          | 31     | 29      | 0       |
+| `codabar`          | 26     | 16      | 0       |
+| `code_93`          | 6      | 4       | 0       |
+| `databar`          | 49     | 31      | 0       |
+| `databar_expanded` | 440    | 422     | 0       |
+| `databar_limited`  | 2      | 0       | 0       |
 
-The `itf` row accepts every even length from 6 to 20. Only a few of those images have fourteen digits, so the default reads 5 of them. Most of the misses among `ean_8`, `code_128`, `code_39`, `codabar` and `code_93` are pictures cropped to the bars, which are not read on purpose. About half the `databar` images are blurred or are the stacked kind.
+The `itf` row accepts every even length from 6 to 20. Only a few of those images have fourteen digits, so the default reads 5 of them. Most of the misses among `ean_8`, `code_128`, `code_39`, `codabar` and `code_93` are pictures cropped to the bars, which are not read on purpose. Most of the `databar` misses are out of focus, or lean and are the stacked kind. Neither picture of a `databar_limited` is read, because one is cropped to the bars and the other has print three modules from its left end, so what is known about that format comes from symbols that were made up.
 
 Every format was also run over all 2,984 images in the three collections, QR photographs and other barcodes included. **None of them reported a code that was not there.**
 
 Symbols cut by the edge of the frame were tested apart, because hardly any photograph has one. Of 40 million made up in every format and cut at one end or both, none was read as something it was not. A symbol whose two ends are covered by something light is another matter: what is left can be another valid symbol, exactly, and a UPC-A came back as an `ean_8` once in 7,500 of those.
 
-Small symbols are where a barcode comes back with the wrong digits. Of two million made up in each format, from one to six pixels per module, none did. The price is that small ones are refused: a product code under one and a half pixels per module, and most `code_128`, `code_93` and `databar` symbols under about the same.
+Small symbols are where a barcode comes back with the wrong digits. Of two million made up in each format, from one to six pixels per module, none did. The price is that small ones are refused: a product code under one and a half pixels per module, and most `code_128`, `code_93` and `databar` symbols under about the same. `databar_expanded`, `databar_limited` and the stacked kinds were tested on their own, with 170,000 or more read of each at one to 2.2 pixels per module, and none was wrong either.
 
 **That holds for a symbol in focus. A small one that is also out of focus can still come back wrong.** Of 300,000 made up in each format, at one and a half to five pixels per module and blurred by a tenth of a module to a whole one, with every product format asked for:
 
@@ -385,7 +387,7 @@ Small symbols are where a barcode comes back with the wrong digits. Of two milli
 
 That is about one blurred product code in 1,200 of those read. The wrong digits are a 1 for a 7 or a 2 for an 8, two at a time, so the check digit passes. A number made only of those four digits came back wrong between once in 50 and once in 150. One `databar` in 300,000 came back as a `upc_e`. A blur moves the edges the same way in every row, so the rows agree on the wrong digits.
 
-No photograph in the collections does any of this, the half of ArTe-Lab without autofocus included, so these figures are for made-up symbols and say how often it can happen, not how often it does. `yarn bench:blurred` reproduces them.
+No photograph in the collections does any of this, the half of ArTe-Lab without autofocus included, so these figures are for made-up symbols and say how often it can happen, not how often it does. `yarn bench:blurred` reproduces them. The two newer DataBars are not in the table: 19,144 `databar_expanded` and 14,436 `databar_limited` were read in a smaller run, and none was wrong.
 
 A misread is the number to watch. A QR symbol reconstructs or it does not. A barcode has no error correction, so it can come back wrong, and a confident wrong answer is far worse than none.
 
@@ -413,6 +415,7 @@ yarn bench:linear      # every format over everything fetched
 yarn bench:linear-cost # time per frame
 yarn bench:cropped     # cut, covered and very small symbols, made up
 yarn bench:blurred     # small symbols out of focus, made up
+yarn bench:stacked     # sheets of stacked DataBars, made up
 yarn corpus:deal       # fetch the DEAL photographs, for a check nothing is tuned on
 yarn bench:deal        # score them
 ```

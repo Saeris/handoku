@@ -107,7 +107,7 @@ const FOLDERS = [
 /**
  * Sets that were not looked at while the reader of a format was written, by format. No run of it touches them unless `--held-out` says so, and then it touches nothing else.
  *
- * Whole folders, chosen by name before any was opened. Both projects have the same photographs under other names, so these are the ones that share none with a set that is worked on.
+ * Whole folders, chosen by name before any was opened. Both projects have many of the same pictures. One here for `databar` and nine for `databar_expanded` turned out to be in a set that is worked on as well, and 61 of the 64 in `databarExpStk-1` are in the others here.
  */
 const HELD_OUT = {
   // Held out for the symbols on two rows. The reader for one row was there before, and had been scored on the first of these.

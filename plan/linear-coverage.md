@@ -6,24 +6,25 @@ One difference from QR matters more than any other here, and most of the design 
 
 ## Symbology coverage
 
-| family          | format     | default     | what is reported                                                     |
-| --------------- | ---------- | ----------- | -------------------------------------------------------------------- |
-| EAN-13          | `ean_13`   | **on**      | 13 digits; includes JAN, ISBN (978/979), ISSN (977)                  |
-| UPC-A           | `upc_a`    | **on**      | 12 digits, as printed                                                |
-| EAN-8           | `ean_8`    | **on**      | 8 digits                                                             |
-| UPC-E           | `upc_e`    | opt in      | expanded to the GTIN-12 it means                                     |
-| Code 128        | `code_128` | opt in      | text, all three code sets, shifts and FNC4 Latin-1; `]C0`            |
-| GS1-128         | `code_128` | opt in      | as Code 128, `]C1`, leading FNC1 left out and later ones as `\u001d` |
-| ITF, ITF-14     | `itf`      | opt in      | digits; fourteen of them unless other lengths are named              |
-| Code 39         | `code_39`  | opt in      | text; check character and full ASCII by option                       |
-| Codabar         | `codabar`  | opt in      | digits and punctuation, start and stop letters by option             |
-| Code 93         | `code_93`  | opt in      | text, full ASCII always                                              |
-| GS1 DataBar     | `databar`  | opt in      | 14-digit GTIN, from the Omnidirectional and Truncated forms          |
-| DataBar, others | none       | not read    | Stacked and Stacked Omnidirectional, Limited, Expanded               |
-| EAN supplements | none       | not read    | the main symbol beside them is                                       |
-| Code 32, PZN    | `code_39`  | not decoded | the Code 39 they are made of comes back as it is                     |
+| family           | format             | default     | what is reported                                                                               |
+| ---------------- | ------------------ | ----------- | ---------------------------------------------------------------------------------------------- |
+| EAN-13           | `ean_13`           | **on**      | 13 digits; includes JAN, ISBN (978/979), ISSN (977)                                            |
+| UPC-A            | `upc_a`            | **on**      | 12 digits, as printed                                                                          |
+| EAN-8            | `ean_8`            | **on**      | 8 digits                                                                                       |
+| UPC-E            | `upc_e`            | opt in      | expanded to the GTIN-12 it means                                                               |
+| Code 128         | `code_128`         | opt in      | text, all three code sets, shifts and FNC4 Latin-1; `]C0`                                      |
+| GS1-128          | `code_128`         | opt in      | as Code 128, `]C1`, leading FNC1 left out and later ones as `\u001d`                           |
+| ITF, ITF-14      | `itf`              | opt in      | digits; fourteen of them unless other lengths are named                                        |
+| Code 39          | `code_39`          | opt in      | text; check character and full ASCII by option                                                 |
+| Codabar          | `codabar`          | opt in      | digits and punctuation, start and stop letters by option                                       |
+| Code 93          | `code_93`          | opt in      | text, full ASCII always                                                                        |
+| GS1 DataBar      | `databar`          | opt in      | 14-digit GTIN, from Omnidirectional, Truncated, Stacked and Stacked Omnidirectional; `]e0`     |
+| DataBar Expanded | `databar_expanded` | opt in      | element strings run together, `\u001d` between them, from Expanded and Expanded Stacked; `]e0` |
+| DataBar Limited  | `databar_limited`  | opt in      | 14-digit GTIN; `]e0`                                                                           |
+| EAN supplements  | none               | not read    | the main symbol beside them is                                                                 |
+| Code 32, PZN     | `code_39`          | not decoded | the Code 39 they are made of comes back as it is                                               |
 
-The names are the W3C `BarcodeDetector` ones. That specification has none for DataBar; `databar` is what the ZXing-based polyfills of it use.
+The names are the W3C `BarcodeDetector` ones. That specification has none for the DataBars; these three are what the ZXing-based polyfills of it use.
 
 ### What is on by default, and why
 
@@ -31,17 +32,19 @@ The default is still `ean_13`, `upc_a` and `ean_8`. Two questions decided it for
 
 **Would the evidence allow it?** This is how often ordinary picture content passes for the symbology.
 
-| format     | structure                                             | integrity check              | rows that must agree | would the evidence allow it on by default?                                  |
-| ---------- | ----------------------------------------------------- | ---------------------------- | -------------------- | --------------------------------------------------------------------------- |
-| `code_128` | 11 modules in 6 elements, fixed bar parity, long stop | mod 103                      | 4                    | yes                                                                         |
-| `code_93`  | 9 modules in 6 elements, 48 of 56 patterns            | two of mod 47                | 4                    | yes                                                                         |
-| `databar`  | two finders, four characters in different alphabets   | mod 79, spelt by the finders | 4                    | yes                                                                         |
-| `itf` (14) | two wide in five, short guards                        | mod 10, and the length       | 8                    | only at fourteen digits; at any length a part of a symbol is a valid symbol |
-| `upc_e`    | six digits and a parity pattern                       | mod 10, spelt by the parity  | 4                    | no                                                                          |
-| `code_39`  | three wide in nine, self-checking                     | none unless asked for        | 8                    | no                                                                          |
-| `codabar`  | two or three wide in seven, self-checking             | none                         | 8                    | no; three characters at least, because one or two are what artwork spells   |
+| format             | structure                                                               | integrity check                                | rows that must agree | would the evidence allow it on by default?                                  |
+| ------------------ | ----------------------------------------------------------------------- | ---------------------------------------------- | -------------------- | --------------------------------------------------------------------------- |
+| `code_128`         | 11 modules in 6 elements, fixed bar parity, long stop                   | mod 103                                        | 4                    | yes                                                                         |
+| `code_93`          | 9 modules in 6 elements, 48 of 56 patterns                              | two of mod 47                                  | 4                    | yes                                                                         |
+| `databar`          | two finders, four characters in different alphabets                     | mod 79, spelt by the finders                   | 4                    | yes                                                                         |
+| `databar_expanded` | finders in an order that the length decides, characters of one alphabet | mod 211, and text that has to parse to the end | 4                    | yes                                                                         |
+| `databar_limited`  | 45 runs between clear spaces, one of 89 patterns in the middle          | mod 89                                         | 4                    | yes                                                                         |
+| `itf` (14)         | two wide in five, short guards                                          | mod 10, and the length                         | 8                    | only at fourteen digits; at any length a part of a symbol is a valid symbol |
+| `upc_e`            | six digits and a parity pattern                                         | mod 10, spelt by the parity                    | 4                    | no                                                                          |
+| `code_39`          | three wide in nine, self-checking                                       | none unless asked for                          | 8                    | no                                                                          |
+| `codabar`          | two or three wide in seven, self-checking                               | none                                           | 8                    | no; three characters at least, because one or two are what artwork spells   |
 
-**Would a caller of today want it?** No. A default reader is a product lookup, and it would start receiving parcel tracking numbers from a frame that has both. Changing the default would change what existing code returns, so all of them are asked for by name, including the three strong ones. If a "read anything" preset is ever wanted, `code_128`, `code_93` and `databar` are the ones to put in it.
+**Would a caller of today want it?** No. A default reader is a product lookup, and it would start receiving parcel tracking numbers from a frame that has both. Changing the default would change what existing code returns, so all of them are asked for by name, including the five strong ones. If a "read anything" preset is ever wanted, `code_128`, `code_93` and the three DataBars are the ones to put in it.
 
 ### Why UPC-E is off by default
 
@@ -71,20 +74,22 @@ The half without autofocus is the honest number for a phone in a shop. The gap b
 
 The black-box test images of both projects, pinned to a commit each (Apache-2.0). `yarn corpus:blackbox` fetches them and `yarn bench:linear` runs each format **alone** over all 2,984 images of all three collections. Alone is the strict way to ask: a decoder that stops at its first answer hides the wrong ones it would have given next.
 
-| format           | own sets                                                   | correct       | misread | false positives elsewhere |
-| ---------------- | ---------------------------------------------------------- | ------------- | ------- | ------------------------- |
-| `ean_13`         | ArTe-Lab and nine others                                   | 431/651       | 0       | 0                         |
-| `ean_8`          | zxing-cpp-1 5/9, zxing-1 5/8                               | 10/17         | 0       | 0                         |
-| `upc_a`          | nine sets                                                  | 165/243       | 0       | 0                         |
-| `upc_e`          | zxing-cpp-1 3/3, -2 19/26; zxing-1 3/3, -2 38/41, -3 10/11 | 73/84         | 0       | 0                         |
-| `code_128`       | zxing-cpp-1 4/6, -2 12/16; zxing-1 4/7, -2 38/40, -3 0/2   | 58/71 = 81.7% | 0       | 0                         |
-| `itf`, default   | zxing-cpp-1 2/14, -2 0/6; zxing-1 2/14, -2 1/14            | 5/48          | 0       | 0                         |
-| `itf`, 6 to 20   | zxing-cpp-1 11/14, -2 6/6; zxing-1 14/14, -2 13/14         | 44/48 = 91.7% | 0       | 0                         |
-| `code_39`        | zxing-cpp-1 3/4, -2 6/6; zxing-1 3/4, -3 17/17             | 29/31         | 0       | 0                         |
-| `code_39`, ASCII | the same, and zxing-cpp-ext 0/3, zxing-2 0/2               | 29/36         | 0       | 0                         |
-| `codabar`        | zxing-cpp-1 5/11, -2 4/4; zxing-1 7/11                     | 16/26         | 0       | 0                         |
-| `code_93`        | zxing-cpp-1 2/3; zxing-1 2/3                               | 4/6           | 0       | 0                         |
-| `databar`        | zxing-cpp-1 10/13; zxing-1 4/6, -2 6/23                    | 20/42 = 47.6% | 0       | 0                         |
+| format             | own sets                                                                                                      | correct         | misread | false positives elsewhere |
+| ------------------ | ------------------------------------------------------------------------------------------------------------- | --------------- | ------- | ------------------------- |
+| `ean_13`           | ArTe-Lab and nine others                                                                                      | 431/651         | 0       | 0                         |
+| `ean_8`            | zxing-cpp-1 5/9, zxing-1 5/8                                                                                  | 10/17           | 0       | 0                         |
+| `upc_a`            | nine sets                                                                                                     | 165/243         | 0       | 0                         |
+| `upc_e`            | zxing-cpp-1 3/3, -2 19/26; zxing-1 3/3, -2 38/41, -3 10/11                                                    | 73/84           | 0       | 0                         |
+| `code_128`         | zxing-cpp-1 4/6, -2 12/16; zxing-1 4/7, -2 38/40, -3 0/2                                                      | 58/71 = 81.7%   | 0       | 0                         |
+| `itf`, default     | zxing-cpp-1 2/14, -2 0/6; zxing-1 2/14, -2 1/14                                                               | 5/48            | 0       | 0                         |
+| `itf`, 6 to 20     | zxing-cpp-1 11/14, -2 6/6; zxing-1 14/14, -2 13/14                                                            | 44/48 = 91.7%   | 0       | 0                         |
+| `code_39`          | zxing-cpp-1 3/4, -2 6/6; zxing-1 3/4, -3 17/17                                                                | 29/31           | 0       | 0                         |
+| `code_39`, ASCII   | the same, and zxing-cpp-ext 0/3, zxing-2 0/2                                                                  | 29/36           | 0       | 0                         |
+| `codabar`          | zxing-cpp-1 5/11, -2 4/4; zxing-1 7/11                                                                        | 16/26           | 0       | 0                         |
+| `code_93`          | zxing-cpp-1 2/3; zxing-1 2/3                                                                                  | 4/6             | 0       | 0                         |
+| `databar`          | zxing-cpp-1 10/13, -Stk 5/7; zxing-1 6/6, -2 10/23                                                            | 31/49 = 63.3%   | 0       | 0                         |
+| `databar_expanded` | zxing-cpp-1 36/37, -2 7/7, -3 80/84, -Stk 59/64; zxing-1 35/35, -2 23/23, -3 114/117, stacked-1 62/65, -2 6/8 | 422/440 = 95.9% | 0       | 0                         |
+| `databar_limited`  | zxing-cpp-1 0/2                                                                                               | 0/2             | 0       | 0                         |
 
 All together in one decoder the numbers are the same, except that `itf` and `code_39` are then the wider variants.
 
@@ -197,11 +202,79 @@ No photograph of the development sets is lost to any of it. Dynamsoft's set lose
 
 In the worst bands nothing was wrong in 6 million DataBars at 1 to 2.2. One Code 128 in 16 million at 1 to 1.8 pixels was 9.3 squared pixels clear, which is why the limit is 10.
 
+## The DataBar family
+
+Written from public descriptions of ISO/IEC 24724, from two encoders (bwip-js and etiket) and with the readers of ZXing and zxing-cpp to compare. **The standard itself was not consulted.** Where this says what it asks for, it is at second hand.
+
+### Expanded
+
+A chain of two to eleven pairs, each a finder between two characters. The first character says how many characters there are and, modulo 211, what the others have to add up to. The number says which finder has to be in which place, out of ten orders. Then the bits have to spell a message: one of the fixed layouts for a GTIN with a weight, a price or a date, or characters packed in three sets, with the filling that an encoder puts at the end. Whatever does not parse to the last bit is refused, because a reader that returns the part that did parse would return half a batch number.
+
+- **What it refuses although an encoder can make it:** a price with letters in it. Test pictures 68 to 70 of `rssexpanded-3` and `databarExp-3`, and 15 to 17 of the stacked sets, have a currency of three digits as they should and then EUR, GBP or USD where the amount goes.
+- **What it accepts although no rule asks for it:** a latch to digits after an FNC1, which has done that already. Six test pictures have one.
+
+### Limited
+
+It has no finder. What tells it from other bars is a check character in the middle, whose pattern has to be one of 89 of 441, and clear space. Two rules came out of measuring:
+
+- **Clear space on both sides.** The standard asks for five modules on the right. With those alone, 2 whole ITFs and 3 whole Code 39s in 2 million of each ended in a valid Limited, read upside down. Four and a half on the left as well took that to none. The price is a symbol with print or the edge of the picture close to its left, and both test pictures there are turned out to be that. See [below](#measured).
+- **Changes the checksum cannot see.** Its weights are powers of three modulo 89, and there are nineteen ways to move a module or two within one character that leave the sum alone. Three symbols in 3 million read at 1 to 2.2 pixels per module came back wrong that way. Each character now has to fit better than those, by the same 12 squared pixels.
+
+### Stacked
+
+No line crosses all of a stacked symbol, so rows are read one by one and joined. `compose.ts` offers a line to `stack.ts` only when no whole symbol was read in it, so the formats on one row see what they saw before. A row that reads is followed up and down to where it ends, and counts once as many lines agree as a whole symbol needs, four by default. Rows are then joined if they are where one symbol prints them: eight modules apart at most, with more allowed for a tilt; starting at the same place, within a quarter of their width; with modules of one size, within 15%; and with nothing else read in the same place. Last, the symbology has to accept them: right order, right direction, and the checksum over all of it.
+
+They are not formats of their own, and are on wherever `databar` and `databar_expanded` are. They say the same thing in the same way, as ZXing has it, and a caller who asks for a GTIN on a sticker does not know how it was laid out.
+
+Every character in a row has to be 6 squared pixels clear of its neighbours, where on one row it is 12 for the two closest together: the other one may be in another row. Without it, 64 of 306,816 DataBars read at 1 to 2.2 pixels per module were wrong, and none of 254,911 with it.
+
+### Measured
+
+Wrong text, in made-up symbols given as rows of widths. _Uneven_ has every edge out by a random amount, 0.4 pixels as a standard deviation, which is worse than any camera was seen to do.
+
+| symbols                            | pixels per module | read      | wrong |
+| ---------------------------------- | ----------------- | --------- | ----- |
+| `databar_expanded`                 | 1 to 2.2          | 2,420,000 | 0     |
+| `databar_expanded`                 | 2.2 to 6          | 3,920,000 | 0     |
+| `databar_expanded`, uneven         | 1.5 to 4          | 717,000   | 1     |
+| `databar_limited`                  | 1 to 2.2          | 2,900,000 | 0     |
+| `databar_limited`, uneven          | 1.5 to 4          | 1,215,499 | 4     |
+| `databar` stacked                  | 1 to 2.2          | 254,911   | 0     |
+| `databar` stacked, uneven          | 1.5 to 4          | 122,152   | 2     |
+| `databar_expanded` stacked         | 1 to 2.2          | 169,588   | 0     |
+| `databar_expanded` stacked, uneven | 1.5 to 4          | 62,288    | 0     |
+
+The one-row `databar` that was there before, uneven, gives 37 wrong in 4 million drawn, to 4 for Limited and 1 for Expanded. Five million rows of random runs and five million of random modules gave no Expanded, and four million no Limited.
+
+And in pictures. `yarn bench:stacked` draws sheets of labels close together, small, blurred by up to 0.8 of a module, leaning by up to ten degrees, cut by the frame and partly covered, and gives them to the whole decoder. What comes back has to be on one of the labels:
+
+| symbols                 | sheets | read   | wrong |
+| ----------------------- | ------ | ------ | ----- |
+| Stacked                 | 24,000 | 5,007  | 0     |
+| Stacked Omnidirectional | 24,000 | 11,547 | 0     |
+| Expanded Stacked        | 20,000 | 8,459  | 0     |
+| Truncated, on one row   | 24,000 | 8,660  | 0     |
+| Expanded, on one row    | 10,000 | 3,345  | 0     |
+
+The test pictures of ZXing and zxing-cpp. Some folders were chosen by name and kept apart, and scored once, after the last change to a reader (`node bench/symbologies.mjs --held-out`):
+
+| format             | worked on | kept apart | misread |
+| ------------------ | --------- | ---------- | ------- |
+| `databar`          | 16/19     | 15/30      | 0       |
+| `databar_expanded` | 271/281   | 151/159    | 0       |
+| `databar_limited`  | none      | 0/2        | 0       |
+
+- **They were not kept apart as well as they should have been.** The two projects have pictures in common, and folder names do not show it. Of those kept apart, one `databar` and nine `databar_expanded` are also in the folders worked on, and 61 are there twice. Counting each picture once and only those that are new, it is 14 of 29 and 85 of 89. `rss14-2` had also been scored before, by the reader for one row, at 6 of 23. It is 10 now.
+- **Both pictures of a Limited are refused, and by the clear space on the left alone.** One is cropped a module from its first bar. The other is a label with print three modules from it. Without that rule both read correctly. It was put in for something that made-up symbols do about once in a million, before any picture had been looked at, and it has not been changed since, because then nothing would be left to check it on. See [what to do next](#what-to-do-next).
+- **The eight misses of Expanded** are three prices with letters in them, each there twice, and two pictures of one pixel per module.
+- **The misses of `databar`** in `rss14-2` are 13 of 23 photographs. The two that were looked at are out of focus, one of them leaning as well. The two in `databarStk-1` are stacked labels that lean, photographed small.
+
 ## The module structure
 
 - `symbology.ts` is the interface: a row of widths in, a match or nothing out. A match says how many times the usual agreement it needs (`caution`).
 - `symbologies/` has one module per family, and `modules.ts` and `narrow-wide.ts` for what two or more share.
 - `quiet-zone.ts` is the one rule for clear space.
+- `stack.ts` puts the rows of a stacked symbol together. A symbology brings it along, so a reader without DataBar does not carry it.
 - `rows.ts` turns pixels into rows of widths, one row at a time.
 - `compose.ts` is the sweep: which rows, in which order, how much agreement, the budget, the corners. It knows no symbology.
 - `decoder.ts` maps format names to symbologies.
@@ -219,6 +292,14 @@ What each costs, minified and gzipped with esbuild, on top of the 5,599 bytes (2
 | `databar` | 3,158        | 1,528          | 3,073                    | 1,352                      |
 
 `createLinearDecoder` went from 6,692 bytes (2,738 gzipped) to 23,961 (10,613), because names are only known when it runs. A caller of today who wants the old size uses `composeLinearDecoder({ symbologies: [eanUpc()] })`, at 10,557 (4,819).
+
+That was before the rest of the DataBar family, which was measured apart. The sweep is now 5,830 bytes (2,779 gzipped), because it can hand lines on to be joined, `eanUpc` alone with it 10,793 (4,964), and `createLinearDecoder` 35,439 (15,292), from 24,002 (10,624) just before:
+
+| symbology         | with the sweep, bytes | with the sweep, gzipped | added to the rest, bytes | added to the rest, gzipped |
+| ----------------- | --------------------- | ----------------------- | ------------------------ | -------------------------- |
+| `databar`         | 12,716                | 5,780                   | 2,058                    | 740                        |
+| `databarExpanded` | 15,854                | 7,180                   | 5,208                    | 2,089                      |
+| `databarLimited`  | 9,577                 | 4,533                   | 2,303                    | 956                        |
 
 ## The time budget
 
@@ -273,7 +354,8 @@ With all formats in one decoder, 120 ms loses one `ean_13` of the 651 and nothin
 ## What to do next
 
 - **Rotation and combined damage**, the weakest groups of Dynamsoft's set when it was first scored, at 41.5% and 49.6%.
-- **DataBar Expanded, then Stacked.** Expanded carries weights and dates on fresh food and coupons. Stacked is the same characters over two rows, and needs the sweep to pair rows, which nothing here does yet.
+- **The clear space on the left of a Limited.** It refuses real labels to keep out something seen only in made-up Code 39s and ITFs. Asking for it only where the bars go on to the left as an ITF or a Code 39 would, or for less of it, may keep both. It needs new photographs to check, because the two that exist have now been used.
+- **2D components above a DataBar.** The bars say that there is one, and nothing reads it or reports it.
 - **Wrong digits from a small symbol that is out of focus.** Everything in [the section on small symbols](#small-symbols-and-the-right-kind-with-the-wrong-digits) was measured on rows of widths rounded to pixels, and a blur is not that. `bench/blurred.mjs` draws the light a blurred symbol gives off and hands the picture to the whole decoder: at one and a half to five pixels per module, blurred by up to a module, about one product code in 1,200 of those read comes back with a 1 for a 7 or a 2 for an 8, twice over. The threshold moves every edge of a narrow run the same way in every row, so the measured spread of the ink, the runners-up and the agreement of rows all pass it. A `code_39` and a `codabar` come back as a piece of themselves about once in 1,500 and once in 7,700, and a `code_128` twice in 108,885. No photograph shows any of it. One thing was tried and not kept. Refusing a reading whose lead is small for how little the light swings between bars took the product codes to 4 wrong in 600,000 read, and cost 48 of ArTe-Lab's 270 and a third of DEAL, because a small sharp symbol and a blurred one look alike on that measure. What is left is placing the edges better in the first place.
 - **Blur.** 143 of the 157 misses on ArTe-Lab are the half without autofocus. Every pass thresholds before it measures, and at this blur a narrow bar never crosses a threshold. Matching the grey profile against the expected digits is the way past that, and it needs its own misread budget.
 - **A phone.** Budgets and rates above are one desktop and still images.
