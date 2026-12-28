@@ -114,7 +114,7 @@ after stages 1 and 2 hold.
 
 **In:** QR only. Versions 1-40, every data mode. Both polarities, by default.
 
-**Out:** Micro QR, rMQR and Model 1. Linear barcodes have their own entry point.
+**Out:** rMQR and Model 1. Micro QR and linear barcodes have entry points of their own.
 
 ## From pixels to modules
 

@@ -15,20 +15,21 @@ problem, and they are fixed by completely different work.
 
 Verified by round trip against `etiket`, by bitstreams laid out by hand from ISO/IEC 18004 for what `etiket` cannot emit, and against ZXing's black-box QR sets, which other encoders produced. No pixels are involved in the first two.
 
-| feature                   | support                                    | notes                                             |
-| ------------------------- | ------------------------------------------ | ------------------------------------------------- |
-| Versions 1-40             | **all 160** version x EC combinations pass |                                                   |
-| EC levels L, M, Q, H      | full                                       |                                                   |
-| Mask patterns 0-7         | full                                       |                                                   |
-| Numeric, alphanumeric     | full                                       |                                                   |
-| Byte mode                 | full                                       | charset rule below                                |
-| Kanji mode                | full                                       | Shift JIS bytes rebuilt, decoded by `TextDecoder` |
-| Hanzi mode (GB/T 18284)   | GB 2312 subset                             | the only subset defined                           |
-| ECI                       | full parsing; text where the platform can  | Cp437 and UTF-32 have no `TextDecoder`            |
-| FNC1 first and second     | full                                       | GS1 `%` rules applied; indicator prefixes text    |
-| Structured Append         | header reported                            | reassembly is the caller's                        |
-| Micro QR / rMQR / Model 1 | **not supported**                          | need different finder and format handling         |
-| 1D symbologies            | separate entry point                       | `@saeris/handoku/linear`                          |
+| feature                 | support                                    | notes                                             |
+| ----------------------- | ------------------------------------------ | ------------------------------------------------- |
+| Versions 1-40           | **all 160** version x EC combinations pass |                                                   |
+| EC levels L, M, Q, H    | full                                       |                                                   |
+| Mask patterns 0-7       | full                                       |                                                   |
+| Numeric, alphanumeric   | full                                       |                                                   |
+| Byte mode               | full                                       | charset rule below                                |
+| Kanji mode              | full                                       | Shift JIS bytes rebuilt, decoded by `TextDecoder` |
+| Hanzi mode (GB/T 18284) | GB 2312 subset                             | the only subset defined                           |
+| ECI                     | full parsing; text where the platform can  | Cp437 and UTF-32 have no `TextDecoder`            |
+| FNC1 first and second   | full                                       | GS1 `%` rules applied; indicator prefixes text    |
+| Structured Append       | header reported                            | reassembly is the caller's                        |
+| Micro QR                | separate entry point                       | `@saeris/handoku/microqr`                         |
+| rMQR / Model 1          | **not supported**                          | need different finder and format handling         |
+| 1D symbologies          | separate entry point                       | `@saeris/handoku/linear`                          |
 
 No charset tables are shipped: every mapping is the platform's `TextDecoder`, apart from ASCII and ISO-8859-1, which are the first code points of Unicode, and UTF-8, which is checked and decoded here because some runtimes have no strict decoder for it. A set the runtime cannot decode leaves U+FFFD in the text, sets `textComplete: false` and keeps the bytes exact, so a symbol is never lost and never read in a substitute set.
 
