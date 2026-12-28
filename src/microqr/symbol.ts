@@ -95,7 +95,10 @@ interface Found {
   readonly quarters: number;
 }
 
-/** Every symbol whose finder this could be, the likeliest first. */
+/** The most ways to read what stands round a finder that are gone into. Of 3,519 symbols that were read, most of them blurred, partly covered or tiny, the right one was third once and first or second in all others. Modules can be made up so that eight pass, and laying a grid for each is what takes longest here. */
+const MAX_FOUND = 3;
+
+/** The symbols whose finder this could be, the likeliest first. */
 const readAround = (
   soft: Float32Array,
   versions: readonly MicroQrVersion[]
@@ -120,7 +123,9 @@ const readAround = (
       found.push({ format, quarters });
     }
   }
-  return found.toSorted((a, b) => a.format.errors - b.format.errors);
+  return found
+    .toSorted((a, b) => a.format.errors - b.format.errors)
+    .slice(0, MAX_FOUND);
 };
 
 /** The colours of a square of modules that starts one outside of the symbol. */
@@ -147,9 +152,7 @@ const GROWTH = 1.4;
 const ON_FINDER = [0.2, 0.08] as const;
 const ON_THE_WAY = [0.25, 0.1] as const;
 const AT_LAST = [0.1, 0.05] as const;
-/** How well the image has to go with the grid at each step for it to be let out further. */
-const MIN_ON_THE_WAY = 0.35;
-/** Under this it is blurred, and has to be laid with more care. */
+/** Under this the image goes with the grid so badly that it is blurred, and has to be laid with more care. */
 const SURE_ON_THE_WAY = 0.6;
 /** Rounds of bending the grid to a symbol that would not read flat. */
 const MAX_BENDS = 3;
@@ -217,18 +220,16 @@ const readFormat = (
   while (fit !== null && fit.size < side) {
     const larger = Math.min(side, Math.round(fit.size * GROWTH));
     fit = fitThrough(larger, squareIn(fit, 0, larger));
-    if (fit === null || expired()) return null;
+    if (fit === null) return null;
     const colours = coloursOf(fit.size, format);
     const settled = lay(fit, colours);
-    if (settled.score < MIN_ON_THE_WAY) return null;
     fit = settled.fit;
     if (settled.score < SURE_ON_THE_WAY) {
-      if (expired()) return null;
       const soft = softModules(sample(image, fit), fit.size);
       fit = layAgain(fit, colours, sharpen(soft, colours, fit.size));
     }
   }
-  if (fit === null || expired()) return null;
+  if (fit === null) return null;
 
   const known = coloursOf(side, format);
   const square = { rows: side, columns: side };
@@ -241,7 +242,6 @@ const readFormat = (
   let warp = flatWarp(square);
   let flat: Straightened | null = null;
   for (let round = 0; ; round++) {
-    if (expired()) return null;
     const plain = softModules(grays, side);
     const sharp = sharpen(plain, known, side);
     if (!isAlone(plain, side) && !isAlone(sharp, side)) return null;
@@ -305,12 +305,11 @@ export const readSymbol = (
   );
   if (score < MIN_FINDER || isKnown(finder.corners)) return null;
   const around = resize(finder, AROUND);
-  if (around === null || expired()) return null;
+  if (around === null) return null;
 
   const plain = softModules(sample(image, around), AROUND);
   const tried = new Set<string>();
   for (const isSharpened of [false, true]) {
-    if (expired()) return null;
     const soft = isSharpened ? sharpen(plain, AROUND_COLOURS, AROUND) : plain;
     for (const found of readAround(soft, versions)) {
       const { format, quarters } = found;

@@ -189,6 +189,17 @@ describe(`reading a Micro QR symbol from an image`, () => {
     }
   });
 
+  it(`reads through blur that leaves next to nothing of single modules, by laying the grid on the format field as well, whose colours are known`, () => {
+    for (const degrees of [5, 20, 65]) {
+      const { image } = place(encode(`M4-L`), 8, degrees);
+      const blurred = [1, 2, 3, 4].reduce((drawn) => blur(drawn, 4), image);
+      expect({
+        degrees,
+        value: decoder.decode(blurred)?.value
+      }).toStrictEqual({ degrees, value: TEXT });
+    }
+  });
+
   it(`reads faint print under a shadow, where no one threshold does`, () => {
     const { image } = place(encode(`M4-M`), 5, 12);
     const faint = grainy(image, 0).data.map((value, i) => {
@@ -205,6 +216,34 @@ describe(`reading a Micro QR symbol from an image`, () => {
       expect(decoder.decode(image)?.value).toBe(TEXT);
     }
   );
+
+  it(`reads one with specks on the paper that make its finder look like that of four others, by beginning with the format that has the fewest modules wrong`, () => {
+    // WHY: only so many are gone into for each finder, and the right one is the last to be come upon here.
+    const rows = [
+      `.................`,
+      `.................`,
+      `..#.##....#####..`,
+      `....#...#..##.#..`,
+      `..##.##.#.#.#....`,
+      `...####....####..`,
+      `.##.###.#.##.#...`,
+      `..........#......`,
+      `#.#######..#.....`,
+      `#.#.....#.##.#...`,
+      `#.#.###.#........`,
+      `..#.###.#.#.#.#..`,
+      `..#.###.#..#..#..`,
+      `..#.....#.#.#....`,
+      `#.#######.#.#.#..`,
+      `#................`,
+      `#.......#........`
+    ].map((row) => Array.from(row, (module) => module === `#`));
+    expect(decoder.decode(render(rows, 4))).toMatchObject({
+      value: TEXT,
+      version: `M2`,
+      errorCorrectionLevel: `L`
+    });
+  });
 
   it(`reads one with a corner covered, as far as there are codewords to make up for it`, () => {
     const { image, corners } = place(encode(`M4-Q`), 6);
@@ -385,6 +424,30 @@ describe(`what is not to be read`, () => {
         image
       );
       expect(decoder.decode(crowded)).toBeNull();
+    }
+  });
+
+  it(`is a symbol with more than a third of one far side dark beyond it, because what is printed next to one leaves gaps too`, () => {
+    // WHY: beside most of a larger code about half of the modules are dark, and a symbol on its own has none.
+    const matrix = encode(`M4-M`);
+    const { image, corners } = place(matrix, 6);
+    const [{ x, y }, , far] = corners;
+    const [left, top, right, bottom] = [x, y, far.x, far.y].map(Math.round);
+    const beside = (count: number, side: `right` | `below`): GrayImage =>
+      Array.from({ length: count }, (_, i) => 12 * i).reduce(
+        (drawn, at) =>
+          cover(
+            drawn,
+            side === `right`
+              ? [right, top + at, right + 6, top + at + 6]
+              : [left + at, bottom, left + at + 6, bottom + 6],
+            0
+          ),
+        image
+      );
+    for (const side of [`right`, `below`] as const) {
+      expect(decoder.decode(beside(5, side))?.value).toBe(TEXT);
+      expect(decoder.decode(beside(7, side))).toBeNull();
     }
   });
 
