@@ -311,6 +311,24 @@ describe(`pictures that are not what was printed`, () => {
     }
   });
 
+  it.each([
+    [`far away`, 1.7, 1],
+    [`up close`, 2.8, 2]
+  ])(
+    `finds one %s whose narrow bars have run into each other, by what its sides look like as a whole`,
+    (_, module, radius) => {
+      // WHY: at two thirds of a module of blur the bars of the sides cannot be counted, so there is nothing else to start from.
+      for (const degrees of [3, 6, 87]) {
+        const { image } = place(encode({ eclevel: 5 }), module, degrees);
+        const blurred = blur(blur(image, radius), radius);
+        expect({
+          degrees,
+          value: decoder.decode(blurred)?.value
+        }).toStrictEqual({ degrees, value: TEXT });
+      }
+    }
+  );
+
   it(`reads through heavy grain, which averaging along the bars takes out`, () => {
     const { image } = place(encode(), 4, 2);
     expect(decoder.decode(grainy(image, 40))?.value).toBe(TEXT);

@@ -220,6 +220,39 @@ export const locateGuard = (
   return true;
 };
 
+/** Kinds of blur to look for a side in, before anything is known of it. */
+const LIKELY = [0.7, 1].map((sigma) => SIGMAS.indexOf(sigma) * SPREADS.length);
+/** How well a side has to fit when there is nothing yet to say that there is one. */
+const MIN_LIKENESS = 0.96;
+
+/** How large a module is, along a strip, of the pattern of a side whose wide bar starts at `from` and is so many pixels wide, or 0 if there is none. Both are negative if it runs the other way. */
+export const guardAt = (
+  strip: Strip,
+  from: number,
+  wide: number,
+  { isStart, looks }: GuardLooks,
+  isInverted: boolean
+): number => {
+  const values = new Float32Array(MODULES + (isStart ? 0 : 1));
+  const bar = (isStart ? START : STOP)[0];
+  let best = MIN_LIKENESS;
+  let found = 0;
+  for (const stretch of [1, 0.95, 1.05, 0.9, 1.1]) {
+    const module = (wide / bar) * stretch;
+    // Blur moves both edges of the bar, so it is the middle of it that can be relied on.
+    const start = from + (wide - module * bar) / 2;
+    if (!readModules(strip, start, module, values)) continue;
+    for (const look of LIKELY) {
+      const score = dot(values, looks[look][1], 0) * (isInverted ? -1 : 1);
+      if (score > best) {
+        best = score;
+        found = module;
+      }
+    }
+  }
+  return found;
+};
+
 /** Modules of a codeword to compare before the rest, which most patterns are ruled out without. */
 const HEAD = 8;
 /** Numbers to each pattern below: its modules, and then the length of what follows the head, as a vector. */

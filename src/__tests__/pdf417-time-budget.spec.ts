@@ -196,6 +196,16 @@ describe(`steps of the PDF417 decoder that take long enough to overrun`, () => {
         findGuards(watch(NOISE), { swing: 24, thickness: 5 }, expired)
     ],
     [
+      `looking for sides whose bars have run together, at every row and column`,
+      1 / 300,
+      ({ watch, expired }) =>
+        findGuards(
+          watch(NOISE),
+          { swing: 16, thickness: 5, isBlurred: true },
+          expired
+        )
+    ],
+    [
       `reading a symbol by its edges, for each line of it`,
       1 / 40,
       ({ watch, expired }) =>
@@ -268,9 +278,9 @@ describe(`work that is not worth starting`, () => {
   it(`is every line of a large photograph, because no symbol in it is so small that one in several would miss it`, () => {
     const side = 2000;
     const data = new Uint8ClampedArray(side * side).fill(200);
-    // Each way, for three searches, at two scales.
+    // Each way, for four searches, at two scales.
     expect(looksAt({ data, width: side, height: side })).toBeLessThan(
-      2 * 3 * 2 * 510
+      2 * 4 * 2 * 510
     );
   });
 });

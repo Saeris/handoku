@@ -47,7 +47,8 @@ export interface Pdf417Decoder {
 const SEARCHES: readonly Search[] = [
   { swing: 24, thickness: 1 },
   { swing: 32, thickness: 5 },
-  { swing: 8, thickness: 5 }
+  { swing: 8, thickness: 5 },
+  { swing: 16, thickness: 5, isBlurred: true }
 ];
 
 /** Pixels in the first view of a large image. A symbol that fills a good part of twelve megapixels is found in one of them, in a fraction of the time. */

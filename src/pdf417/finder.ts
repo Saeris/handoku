@@ -6,6 +6,8 @@
 
 import type { GrayImage, Point } from "../types.js";
 import { createEdges, findEdges, type Edges } from "./edges.js";
+import { MODULES } from "./patterns.js";
+import { createStrip, guardAt, guardLooks, type Strip } from "./soft.js";
 
 /** One side of a symbol. */
 export interface Guard {
@@ -106,6 +108,39 @@ const matchAt = (
     inner: isStart ? far : zero,
     module,
     spread
+  };
+};
+
+/** What each side looks like, for finding one whose narrow bars have run into each other. */
+const LOOKS = /* @__PURE__ */ [true, false].map(guardLooks);
+/** The least pixels to a wide bar for that, below which anything looks like anything. */
+const MIN_WIDE = 7;
+
+/** The same by what it looks like as a whole. Only the wide bar has to have edges. */
+const lookAt = (
+  strip: Strip,
+  { at }: Edges,
+  first: number,
+  step: 1 | -1,
+  which: 0 | 1,
+  line: number,
+  isInverted: boolean
+): Sight | null => {
+  const wide = at[first + step] - at[first];
+  if (Math.abs(wide) < MIN_WIDE) return null;
+  const looks = LOOKS[which];
+  const module = guardAt(strip, at[first], wide, looks, isInverted);
+  if (module === 0) return null;
+  const { isStart } = looks;
+  const middle = at[first] + wide / 2;
+  const near = middle - (isStart ? 4 : 3.5) * module;
+  const far = near + (MODULES + (isStart ? 0 : 1)) * module;
+  return {
+    line,
+    outer: isStart ? near : far,
+    inner: isStart ? far : near,
+    module: Math.abs(module),
+    spread: 0
   };
 };
 
@@ -213,6 +248,8 @@ export interface Search {
   readonly swing: number;
   /** How many lines of pixels to average, side by side, which takes out grain and not bars unless they lean a lot. */
   readonly thickness: number;
+  /** Whether to go by what the patterns look like when their narrow bars have run into each other, and not by where bars start and end. */
+  readonly isBlurred?: boolean;
 }
 
 /** Trails to look through for pieces of the same pattern. More than that is not what a symbol leaves. */
@@ -257,7 +294,7 @@ const joinTrails = (trails: readonly Trail[]): Trail[] => {
 const search = (
   { data, width, height }: GrayImage,
   isDown: boolean,
-  { swing, thickness }: Search,
+  { swing, thickness, isBlurred = false }: Search,
   expired: () => boolean
 ): Guard[] | null => {
   const lines = isDown ? width : height;
@@ -266,6 +303,8 @@ const search = (
   const edges = createEdges(length);
   const [along, across] = isDown ? [width, 1] : [1, width];
   const average = new Float32Array(thickness > 1 ? length : 0);
+  const strip = createStrip(isBlurred ? length : 0);
+  strip.length = length;
   const open: Trail[] = [];
   const done: Trail[] = [];
 
@@ -282,6 +321,11 @@ const search = (
       }
       for (let j = 0; j < length; j++) average[j] /= last - first;
       findEdges(average, 0, 1, length, swing, edges);
+      if (isBlurred) {
+        for (let j = 0; j < length; j++) {
+          strip.totals[j + 1] = strip.totals[j] - average[j];
+        }
+      }
     } else {
       findEdges(data, line * across, along, length, swing, edges);
     }
@@ -291,13 +335,14 @@ const search = (
       for (const step_ of [1, -1] as const) {
         const left = step_ > 0 ? count - 1 - edge : edge;
         for (const which of [0, 1] as const) {
-          if (left < 8 + which) continue;
-          const sight =
-            matchAt(edges, edge, step_, PATTERNS[0][which], line) ??
-            matchAt(edges, edge, step_, PATTERNS[1][which], line);
-          if (sight === null) continue;
+          if (left < (isBlurred ? 1 : 8 + which)) continue;
           // Backwards, what starts a bar is where it was left.
           const isInverted = isFall !== step_ > 0;
+          const sight = isBlurred
+            ? lookAt(strip, edges, edge, step_, which, line, isInverted)
+            : (matchAt(edges, edge, step_, PATTERNS[0][which], line) ??
+              matchAt(edges, edge, step_, PATTERNS[1][which], line));
+          if (sight === null) continue;
           const kind = (step_ > 0 ? 0 : 1) + 2 * which + (isInverted ? 4 : 0);
           let best: Trail | undefined;
           let nearest = Infinity;
