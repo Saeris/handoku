@@ -158,13 +158,13 @@ const looksAt = (image: GrayImage): number => {
   return looks;
 };
 
-/** How often it is looked at while the spoilt symbol is tried if time is up at one of those looks. */
-const looksUntil = (stopAt: number): number => {
+/** How often it is looked at if time is up at one of those looks. */
+const looksUntil = (stopAt: number, image = SPOILT): number => {
   let looks = 0;
   const clock = vi
     .spyOn(performance, `now`)
     .mockImplementation(() => (++looks >= stopAt ? 1e9 : 0));
-  expect(createPdf417Decoder().decode(SPOILT)).toBeNull();
+  expect(createPdf417Decoder().decode(image)).toBeNull();
   clock.mockRestore();
   return looks;
 };
@@ -242,6 +242,13 @@ describe(`steps of the PDF417 decoder that take long enough to overrun`, () => {
 });
 
 describe(`work that is not worth starting`, () => {
+  it(`is a smaller copy of a large photograph when time is up, because each one is a step that nothing interrupts`, () => {
+    const side = 2600;
+    const data = new Uint8ClampedArray(side * side).fill(200);
+    // The first is when it starts, the second says that it is too late, and there is no third.
+    expect(looksUntil(2, { data, width: side, height: side })).toBe(2);
+  });
+
   it(`is error correction for a symbol that claims to be much larger than what there is of it, because for the largest it takes the whole of the time`, () => {
     // The first pattern of a symbol with 512 check codewords and what is next to it, and nothing after.
     const largest = withRowsOf(

@@ -116,6 +116,31 @@ const wrap = ({ image, corners }: Placed, turn: number): GrayImage => {
   };
 };
 
+/** Print it so thick, or so thin, that every bar gains or loses a pixel to the left and above. */
+const respread = (
+  { data, width, height }: GrayImage,
+  pick: (...values: number[]) => number
+): GrayImage => ({
+  data: data.map((value, i) =>
+    pick(value, data[i + 1] ?? 255, data[i + width] ?? 255)
+  ),
+  width,
+  height
+});
+
+/** Put a dark blot on the edge of a symbol that rows start from, a fifth of the way down and so many pixels high. */
+const blot = (
+  { image, corners }: Placed,
+  size: number,
+  module: number
+): GrayImage => {
+  const [{ x, y }, , , bottom] = corners;
+  const top = Math.round(y + (bottom.y - y) * 0.2);
+  const left = Math.round(x);
+  const from = Math.max(0, left - Math.round(0.8 * module));
+  return cover(image, [from, top, left + 1, top + size], 0);
+};
+
 /** Cut columns of modules off a matrix. */
 const cut = (
   { bits, width, height }: BitMatrix,
@@ -308,20 +333,28 @@ describe(`pictures that are not what was printed`, () => {
     expect(decoder.decode({ ...image, data })?.value).toBe(TEXT);
   });
 
-  it.each([-1, 1])(
-    `reads one printed so thick or thin that every edge is off by a third of a module, %i`,
-    (sign) => {
+  it.each([
+    [`thick`, Math.min],
+    [`thin`, Math.max]
+  ])(
+    `reads one printed so %s that every edge is off by a third of a module`,
+    (_, pick) => {
       // WHY: labels come off thermal printers. Distances between edges of the same kind stay what they were, and those are what it goes by.
       const { image } = place(encode(), 3);
-      const { data, width } = image;
-      const spread = data.map((value, i) =>
-        sign < 0
-          ? Math.min(value, data[i + 1] ?? 255, data[i + width] ?? 255)
-          : Math.max(value, data[i + 1] ?? 255, data[i + width] ?? 255)
-      );
-      expect(decoder.decode({ ...image, data: spread })?.value).toBe(TEXT);
+      expect(decoder.decode(respread(image, pick))?.value).toBe(TEXT);
     }
   );
+
+  it(`reads a small one that is printed thick and bent, by how much thicker the patterns at its sides are`, () => {
+    const { image } = place(
+      encode({ columns: 6, eclevel: 4 }),
+      2,
+      0,
+      [0, 0, 0, 0],
+      20
+    );
+    expect(decoder.decode(respread(image, Math.min))?.value).toBe(TEXT);
+  });
 
   it(`reads a wide one from close up at a slant, where codewords get smaller all along the row`, () => {
     const { image } = place(
@@ -344,14 +377,22 @@ describe(`pictures that are not what was printed`, () => {
   });
 
   it(`says where one is that has a blot against its edge, by leaving out the lines that go through it`, () => {
-    const { image, corners } = place(encode({ columns: 9 }), 5);
-    const [{ x, y }, , , bottom] = corners;
-    const top = Math.round(y + (bottom.y - y) * 0.2);
-    const left = Math.round(x);
-    const blotted = cover(image, [left - 4, top, left + 1, top + 45], 0);
-    const symbol = decoder.decode(grainy(blotted, 30));
+    const placed = place(encode({ columns: 9 }), 5);
+    const symbol = decoder.decode(grainy(blot(placed, 45, 5), 30));
     expect(symbol?.value).toBe(TEXT);
-    expect(cornerError(symbol?.cornerPoints, corners)).toBeLessThan(10);
+    expect(cornerError(symbol?.cornerPoints, placed.corners)).toBeLessThan(10);
+  });
+
+  it(`finds a side again of which grain and a blot left only a piece, by what it looks like further on`, () => {
+    const placed = place(encode({ eclevel: 2 }), 5);
+    const symbol = decoder.decode(grainy(blot(placed, 15, 5), 40));
+    expect(symbol?.value).toBe(TEXT);
+    expect(cornerError(symbol?.cornerPoints, placed.corners)).toBeLessThan(10);
+  });
+
+  it(`leaves a side as it is that was seen all along, because looking for it again is less exact`, () => {
+    const placed = place(encode({ columns: 6 }), 5, 0, [-0.1, -0.1, 0.1, 0.1]);
+    expect(decoder.decode(blot(placed, 15, 5))?.value).toBe(TEXT);
   });
 
   it(`reads a small one round a bottle by what the first try found of where its codewords are`, () => {

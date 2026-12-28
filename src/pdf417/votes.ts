@@ -37,13 +37,6 @@ export class Votes {
     }
   }
 
-  /** Count the votes of another reading as well. */
-  merge(other: Votes): void {
-    for (const [i, value] of other.#values.entries()) {
-      if (value >= 0) this.add(Math.trunc(i / KEPT), value, other.#weights[i]);
-    }
-  }
-
   /** The likeliest value, or -1 if there is none, and by how much. */
   best(cell: number): readonly [value: number, lead: number] {
     const from = cell * KEPT;

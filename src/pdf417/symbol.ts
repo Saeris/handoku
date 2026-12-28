@@ -281,7 +281,7 @@ export const openSymbol = (
     };
   };
 
-  /** What reading by edges found, for reading by looks to go on. */
+  /** What reading by edges found, for reading by looks to start from. */
   let sharp: Found | null = null;
   let findings: Findings | null = null;
 
@@ -294,7 +294,6 @@ export const openSymbol = (
 
   const byEdges = (): Reading | null => {
     for (const lean of isPair ? [0] : LEANS) {
-      if (expired()) return null;
       const survey = surveySides(sides, lean, readIndicator, match, expired);
       if (survey === null) continue;
       sharp = { sides, survey, lean };
@@ -363,18 +362,12 @@ export const openSymbol = (
       const found = survey && { sides: { start, stop }, survey, lean };
       for (const one of [sharp, found]) {
         if (one === null || expired()) continue;
-        const { rows, columns } = one.survey.shape;
-        const before =
-          sharp?.survey.shape.columns === columns ? findings : null;
-        const soft = readRows(one, looks, before?.layout ?? null);
-        if (soft === null) continue;
-        const reading = settle(one, soft);
+        const { columns } = one.survey.shape;
+        const learned =
+          sharp?.survey.shape.columns === columns ? findings?.layout : null;
+        const soft = readRows(one, looks, learned ?? null);
+        const reading = soft && settle(one, soft);
         if (reading !== null) return reading;
-        if (before === null || sharp?.survey.shape.rows !== rows) continue;
-        // Together, then. What was read by edges is likelier to be right and counts for more, and what was not may be right here.
-        soft.votes.merge(before.votes);
-        const both = settle(one, soft);
-        if (both !== null) return both;
       }
       if (found !== null) return null;
     }
