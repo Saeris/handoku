@@ -67,7 +67,7 @@ export interface FormatGuess extends Format {
 const maxErrorsFor = (version: MicroQrVersion): number =>
   version === `M1` ? 0 : 3;
 
-/** What the format field may say, read forwards and backwards, the closest first. `field` is how dark each module of it is: positive for dark. */
+/** What the format field may say, read forwards and backwards. `field` is how dark each module of it is: positive for dark. */
 export const readFormats = (
   field: ArrayLike<number>,
   versions: readonly MicroQrVersion[]
@@ -88,7 +88,7 @@ export const readFormats = (
       }
     }
   }
-  return guesses.toSorted((a, b) => a.errors - b.errors);
+  return guesses;
 };
 
 /** Whether a block is also zero at the roots after its own, up to those of a longer run. */
@@ -173,9 +173,8 @@ export const decodeData = (
     let stricter = stricterThan(shape);
     while (stricter && hasMoreChecks(block, checks, stricter.checks)) {
       const other = readData(block, stricter)?.value;
-      // M2-M has only one check codeword more than M2-L, so one in 256 sound M2-L symbols satisfies it by chance. In one that is longer than M2-M has room for, the reading as M2-M then breaks off in the middle of a segment, which that of a real M2-M never does.
-      const isChance = other === undefined && stricter.checks - checks === 1;
-      if (!isChance && other !== payload.value) return null;
+      // What really is of the higher level always says something there. If that reading breaks off, the check codewords only fit by chance, as those of M2-M do in one of 256 sound M2-L symbols, which have one fewer.
+      if (other !== undefined && other !== payload.value) return null;
       stricter = stricterThan(stricter);
     }
     return {
