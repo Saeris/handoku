@@ -134,19 +134,39 @@ describe(`the payload of a decoded symbol`, () => {
     ).toEqual([]);
   }, 30_000);
 
+  it(`is known to be that of the one kind that was read, so an app that reads Data Matrix or Aztec compiles as it did before there was Micro QR`, () => {
+    expect(
+      typeErrors(
+        `import type { GrayImage, QrSegment } from "../index.js";
+         import { createAztecDecoder, type AztecSegment } from "../aztec/index.js";
+         import { createDataMatrixDecoder, type DataMatrixSegment } from "../datamatrix/index.js";
+         import { createMicroQrDecoder, type MicroQrVersion } from "../microqr/index.js";
+         declare const image: GrayImage;
+         export const aztec: readonly AztecSegment[] | undefined = createAztecDecoder().decode(image)?.segments;
+         export const dm: readonly DataMatrixSegment[] | undefined = createDataMatrixDecoder().decode(image)?.segments;
+         export const microQr: readonly QrSegment[] | undefined = createMicroQrDecoder().decode(image)?.segments;
+         export const version: MicroQrVersion | undefined = createMicroQrDecoder().decode(image)?.version;`,
+        { lib: [`lib.esnext.d.ts`], types: [`node`] }
+      )
+    ).toEqual([]);
+  }, 30_000);
+
   it(`can be told by its format where either could have been read, as the changelog says`, () => {
     expect(
       typeErrors(
         `import type { DecodedSymbol, QrSegment, QrSymbol } from "../index.js";
          import type { AztecSegment, AztecSymbol } from "../aztec/index.js";
          import type { DataMatrixSegment, DataMatrixSymbol } from "../datamatrix/index.js";
+         import type { MicroQrSymbol } from "../microqr/index.js";
          declare const symbol: DecodedSymbol;
          const isQr = (s: DecodedSymbol): s is QrSymbol => s.format === "qr_code";
          const isDataMatrix = (s: DecodedSymbol): s is DataMatrixSymbol => s.format === "data_matrix";
          const isAztec = (s: DecodedSymbol): s is AztecSymbol => s.format === "aztec";
+         const isMicroQr = (s: DecodedSymbol): s is MicroQrSymbol => s.format === "micro_qr_code";
          export const qr: readonly QrSegment[] | undefined = isQr(symbol) ? symbol.segments : undefined;
          export const dm: readonly DataMatrixSegment[] | undefined = isDataMatrix(symbol) ? symbol.segments : undefined;
-         export const aztec: readonly AztecSegment[] | undefined = isAztec(symbol) ? symbol.segments : undefined;`,
+         export const aztec: readonly AztecSegment[] | undefined = isAztec(symbol) ? symbol.segments : undefined;
+         export const microQr: readonly QrSegment[] | undefined = isMicroQr(symbol) ? symbol.segments : undefined;`,
         { lib: [`lib.esnext.d.ts`], types: [`node`] }
       )
     ).toEqual([]);

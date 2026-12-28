@@ -84,14 +84,20 @@ const MAX_ENLARGED = 1_000_000;
 const MIN_MODULE_PIXELS = 3;
 /** Changes of colour from the middle of a finder to the outside of its dark ring. */
 const RING_END = 3;
-/** How near, in modules, the middles of two finders have to be to count as the same. */
+/** How near, in modules, the middles of two finders have to be to count as the same, and how near every corner has to be once they are settled. */
 const SAME = 0.5;
+const SAME_SETTLED = 0.15;
+/** Modules along the side of a finder that is settled. */
+const SETTLED = 9;
 
 /** Pixels in the largest image to try as a symbol that was cut out without any paper, and how far from square it may be. */
 const MAX_CUT_OUT = 1_000_000;
 const MAX_OBLONG = 1.25;
 /** The paper to lay round one, as a share of its side: two modules of the smallest symbol. */
 const PAPER = 2 / 11;
+
+/** Modules from the middle of its finder to the edges of the image, where it would be 3.5 if the cut were perfect. */
+const IN_CORNER = 6;
 
 /** The image with a margin of one brightness round it. */
 const surround = (
@@ -132,15 +138,41 @@ const viewsFor = ({ width, height }: GrayImage): readonly View[] => {
   ];
 };
 
-/** Work on one frame, sharing the images derived from it. Nothing outlives the frame, so a caller can reuse its buffer. */
+/**
+ * Every finder that was gone into in a frame, one list for each polarity.
+ *
+ * The same one is found again at the next scale and with the next threshold. Reading it starts from the same pixels each time, so unless it settled somewhere else there is nothing new to learn, and an ordinary QR code used to take most of a second that way.
+ */
+class Settled {
+  readonly #finders: Corners[] = [];
+
+  /** Whether this one was here before. If not, it has been now. */
+  isKnown(finder: Corners): boolean {
+    const [a, b] = finder;
+    const near =
+      (SAME_SETTLED * Math.hypot(b.x - a.x, b.y - a.y)) / SETTLED;
+    // The first corner is whichever was furthest from the middle, so the same four may start with any of them.
+    const isSame = this.#finders.some((other) =>
+      finder.every(({ x, y }) =>
+        other.some((corner) => Math.hypot(corner.x - x, corner.y - y) < near)
+      )
+    );
+    if (!isSame) this.#finders.push(finder);
+    return isSame;
+  }
+}
+
+/** Work on one frame, sharing the images derived from it. `margin` is how much paper was laid round the image, which places are given without. Nothing outlives the frame, so a caller can reuse its buffer. */
 const readFrame = (
   original: GrayImage,
   polarities: readonly boolean[],
   versions: readonly MicroQrVersion[],
-  expired: () => boolean
+  expired: () => boolean,
+  margin = 0
 ): MicroQrSymbol | null => {
   const grays = new Map<number, GrayImage>([[1, original]]);
   const inverses = new Map<number, GrayImage>();
+  const settled = new Map(polarities.map((key) => [key, new Settled()]));
 
   const imageAt = (scale: number, inverted: boolean): GrayImage => {
     const cache = inverted ? inverses : grays;
@@ -173,14 +205,32 @@ const readFrame = (
       imageAt(working, inverted),
       scaleCorners(outline, scale / working),
       versions,
+      (finder) =>
+        settled.get(inverted)?.isKnown(scaleCorners(finder, working)) ?? false,
       expired
     );
     return (
       reading && {
         ...reading.payload,
         format: `micro_qr_code`,
-        cornerPoints: scaleCorners(reading.corners, working)
+        cornerPoints: scaleCorners(reading.corners, working).map(
+          ({ x, y }) => ({ x: x - margin, y: y - margin })
+        )
       }
+    );
+  };
+
+  /** Whether a finder is where it has to be in a symbol that was cut out. */
+  const isInCorner = (
+    { x, y, module }: FinderCandidate,
+    scale: number
+  ): boolean => {
+    const furthest = margin + IN_CORNER * module * scale;
+    return [
+      [x, original.width],
+      [y, original.height]
+    ].every(
+      ([at, side]) => Math.min(at * scale, side - at * scale) <= furthest
     );
   };
 
@@ -205,6 +255,7 @@ const readFrame = (
           );
           if (isTried) continue;
           tried.push(candidate);
+          if (margin > 0 && !isInCorner(candidate, scale)) continue;
           const symbol = readFinder(candidate, scale, inverted);
           if (symbol !== null) return symbol;
         }
@@ -240,16 +291,10 @@ const readCutOut = (
       surround(original, margin, inverted ? 0 : 255),
       [inverted],
       versions,
-      expired
+      expired,
+      margin
     );
-    if (symbol === null) continue;
-    return {
-      ...symbol,
-      cornerPoints: symbol.cornerPoints.map(({ x, y }) => ({
-        x: x - margin,
-        y: y - margin
-      }))
-    };
+    if (symbol !== null) return symbol;
   }
   return null;
 };

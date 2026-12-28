@@ -291,11 +291,16 @@ const readFormat = (
   }
 };
 
-/** Read the symbol whose finder has this square of 6 modules, or return `null` if there is none or it is past reading. */
+/**
+ * Read the symbol whose finder has this square of 6 modules, or return `null` if there is none or it is past reading.
+ *
+ * `isKnown` is asked about the corners of the finder with the light modules round it, once they are settled. What it knows is not gone into again.
+ */
 export const readSymbol = (
   image: GrayImage,
   outline: Corners,
   versions: readonly MicroQrVersion[],
+  isKnown: (finder: Corners) => boolean,
   expired: () => boolean
 ): Reading | null => {
   const start = fitThrough(SQUARE, outline);
@@ -313,7 +318,7 @@ export const readSymbol = (
     false,
     expired
   );
-  if (score < MIN_FINDER) return null;
+  if (score < MIN_FINDER || isKnown(finder.corners)) return null;
   const around = extend(finder, AROUND, (AROUND - FINDER) / 2);
   if (around === null || expired()) return null;
 
