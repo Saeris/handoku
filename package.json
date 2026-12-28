@@ -1,7 +1,7 @@
 {
   "name": "@saeris/handoku",
   "version": "0.2.0",
-  "description": "Zero-dependency QR code, Micro QR, Data Matrix, Aztec and linear barcode (UPC/EAN, Code 128, ITF, Code 39 and more) reader for the browser, workers, and Node.js",
+  "description": "Zero-dependency QR code, Micro QR, Data Matrix, Aztec, PDF417 and linear barcode (UPC/EAN, Code 128, ITF, Code 39 and more) reader for the browser, workers, and Node.js",
   "keywords": [
     "qr-code",
     "qrcode",
@@ -12,6 +12,7 @@
     "aztec-code",
     "data-matrix",
     "datamatrix",
+    "pdf417",
     "barcode",
     "barcode-reader",
     "barcode-scanner",
@@ -81,6 +82,13 @@
         "default": "./dist/microqr/index.mjs"
       }
     },
+    "./pdf417": {
+      "import": {
+        "@saeris/handoku-source": "./src/pdf417/index.ts",
+        "types": "./dist/pdf417/index.d.mts",
+        "default": "./dist/pdf417/index.mjs"
+      }
+    },
     "./worker": {
       "import": {
         "@saeris/handoku-source": "./src/worker.ts",
@@ -108,6 +116,7 @@
     "bench:microqr": "node bench/microqr.mjs",
     "bench:independent": "node bench/independent.mjs",
     "bench:independent-report": "node bench/independent-report.mjs",
+    "bench:pdf417": "node bench/pdf417.mjs",
     "build": "vp pack",
     "check": "vp check",
     "ci": "vp pack && vp check && vp test && yarn check:package && yarn check:example",
@@ -121,6 +130,7 @@
     "corpus:datamatrix": "node scripts/fetch-data-matrix.mjs",
     "corpus:microqr": "node scripts/fetch-micro-qr.mjs",
     "corpus:deal": "node scripts/fetch-deal.mjs",
+    "corpus:pdf417": "node scripts/fetch-pdf417.mjs",
     "demo": "vp pack && yarn workspace @saeris/handoku-example-astro run dev",
     "demo:share": "vp pack && yarn workspace @saeris/handoku-example-astro run share",
     "format": "vp check --fix",

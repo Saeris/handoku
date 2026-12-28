@@ -60,6 +60,7 @@ export type BarcodeFormat =
   | `micro_qr_code`
   | `data_matrix`
   | `aztec`
+  | `pdf417`
   | `ean_13`
   | `ean_8`
   | `upc_a`
@@ -215,17 +216,68 @@ export interface AztecPayload {
   readonly structuredAppend?: AztecStructuredAppend;
 }
 
+/** How a run of a PDF417 payload was packed. */
+export type Pdf417Mode = `text` | `byte` | `numeric`;
+
+/** One run of a PDF417 payload, as the symbol encoded it. */
+export interface Pdf417Segment {
+  readonly mode: Pdf417Mode;
+  /** This segment's share of {@link Pdf417Payload.bytes}. */
+  readonly bytes: Uint8Array;
+  /** The ECI assignment number in force, when the symbol declared one. */
+  readonly eci?: number;
+  /** The `TextDecoder` label the segment was read as: declared when `eci` is set, otherwise a guess. Absent when `eci` names no known character set. */
+  readonly charset?: string;
+}
+
+/** A symbol's place in a message split across up to 99,999 symbols, which is called Macro PDF417, and what it says about that message. */
+export interface Pdf417StructuredAppend {
+  /** Zero-based position of this symbol. */
+  readonly index: number;
+  /** Number of symbols in the message. Symbols do not have to say, and then only the last one shows it. */
+  readonly total?: number;
+  /** A name shared by the symbols of one message: digits, three to a codeword. */
+  readonly id: string;
+  /** Whether this symbol is marked as the last. */
+  readonly isLast: boolean;
+  readonly fileName?: string;
+  readonly sender?: string;
+  readonly addressee?: string;
+  /** When the message was made, in seconds since the start of 1970. */
+  readonly timestamp?: number;
+  /** The length of the whole message in bytes. */
+  readonly fileSize?: number;
+  /** A 16-bit CRC of the whole message. It is passed on and not checked, because one symbol does not have the whole message. */
+  readonly checksum?: number;
+  /** QR's, which a PDF417 symbol has none of. */
+  readonly parity?: undefined;
+  /** Data Matrix's, likewise. */
+  readonly fileId?: undefined;
+}
+
+/** What a PDF417 symbol says. The counterpart of `QrPayload`. */
+export interface Pdf417Payload {
+  readonly value: string;
+  /** The payload bytes, one for each character except where the character set needs more. */
+  readonly bytes: Uint8Array;
+  readonly segments: readonly Pdf417Segment[];
+  /** `false` when this runtime could not decode part of the payload in its character set. The text then holds U+FFFD there, and `bytes` still holds everything. */
+  readonly textComplete: boolean;
+  readonly structuredAppend?: Pdf417StructuredAppend;
+}
+
 /** What a successful decode yields. */
 export interface DecodedSymbol extends Partial<
   Omit<QrPayload, "segments" | "structuredAppend">
 > {
   readonly segments?: ReadonlyArray<
-    QrSegment | DataMatrixSegment | AztecSegment
+    QrSegment | DataMatrixSegment | AztecSegment | Pdf417Segment
   >;
   readonly structuredAppend?:
     | QrStructuredAppend
     | DataMatrixStructuredAppend
-    | AztecStructuredAppend;
+    | AztecStructuredAppend
+    | Pdf417StructuredAppend;
   /** The decoded payload. */
   readonly value: string;
   /**
@@ -246,7 +298,7 @@ export interface DecodedSymbol extends Partial<
   /**
    * Where the symbol is, in pixels of the image passed in.
    *
-   * For a QR symbol, the four outer corners of its outline, without the quiet zone. They run clockwise as seen in the image and start at the symbol's own top-left, the corner between its other two finders, so a symbol that is upside down starts at the bottom right of the image. A Data Matrix is the same, with the top-left the end of its solid left edge that is not the corner of the two. So is an Aztec symbol, with the top-left the corner nearest the one of its orientation marks that is dark all through, and a Micro QR, with the top-left the corner that has the finder.
+   * For a QR symbol, the four outer corners of its outline, without the quiet zone. They run clockwise as seen in the image and start at the symbol's own top-left, the corner between its other two finders, so a symbol that is upside down starts at the bottom right of the image. A Data Matrix is the same, with the top-left the end of its solid left edge that is not the corner of the two. So is an Aztec symbol, with the top-left the corner nearest the one of its orientation marks that is dark all through, and a Micro QR, with the top-left the corner that has the finder. And so is a PDF417 symbol, with the top-left where its first row starts.
    *
    * A linear symbol's run clockwise too, but start from the corner nearest the image's top left, whichever way up the symbol is.
    */

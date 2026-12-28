@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
+import { PDF417_FIELD } from "../pdf417/field.js";
 import { BinaryField } from "../qr/galois.js";
 import { Polynomial } from "../qr/polynomial.js";
 import {
@@ -233,7 +234,8 @@ describe.each([
   [`Aztec mode message`, new BinaryField(0x13, 1), 10, 6],
   [`Aztec, up to 2 layers`, new BinaryField(0x43, 1), 48, 15],
   [`Aztec, up to 22 layers`, new BinaryField(0x409, 1), 1023, 60],
-  [`Aztec, up to 32 layers`, new BinaryField(0x1069, 1), 1664, 40]
+  [`Aztec, up to 32 layers`, new BinaryField(0x1069, 1), 1664, 40],
+  [`PDF417`, PDF417_FIELD, 928, 64]
 ])(`reed-Solomon in the field of %s`, (_, field, length, checks) => {
   const random = randoms(length);
   const below = (limit: number): number => Math.floor(random() * limit);
@@ -251,7 +253,9 @@ describe.each([
     const damaged = [...block];
     const positions = new Set<number>();
     while (positions.size < count) positions.add(below(block.length));
-    for (const at of positions) damaged[at] ^= 1 + below(field.size - 1);
+    for (const at of positions) {
+      damaged[at] = field.add(damaged[at], 1 + below(field.size - 1));
+    }
     return { damaged, positions: [...positions] };
   };
 

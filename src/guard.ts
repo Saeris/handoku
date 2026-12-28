@@ -9,6 +9,7 @@
 import type { AztecDecoderOptions } from "./aztec/decoder.js";
 import type { DataMatrixDecoderOptions } from "./datamatrix/decoder.js";
 import type { MicroQrDecoderOptions } from "./microqr/decoder.js";
+import type { Pdf417DecoderOptions } from "./pdf417/decoder.js";
 import type { QrDecoderOptions } from "./qr/decoder.js";
 import type { GrayImage } from "./types.js";
 
@@ -189,6 +190,15 @@ export const assertMicroQrOptions = ({
       );
     }
   }
+};
+
+/** Throw on PDF417 decoder options that would fail later, or be ignored. */
+export const assertPdf417Options = ({
+  polarity,
+  timeBudgetMs
+}: Pdf417DecoderOptions): void => {
+  assertBudget(timeBudgetMs);
+  assertPolarity(polarity);
 };
 
 /** Throw on QR decoder options that would fail later, or be ignored. */

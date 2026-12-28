@@ -158,15 +158,18 @@ describe(`the payload of a decoded symbol`, () => {
          import type { AztecSegment, AztecSymbol } from "../aztec/index.js";
          import type { DataMatrixSegment, DataMatrixSymbol } from "../datamatrix/index.js";
          import type { MicroQrSymbol } from "../microqr/index.js";
+         import type { Pdf417Segment, Pdf417Symbol } from "../pdf417/index.js";
          declare const symbol: DecodedSymbol;
          const isQr = (s: DecodedSymbol): s is QrSymbol => s.format === "qr_code";
          const isDataMatrix = (s: DecodedSymbol): s is DataMatrixSymbol => s.format === "data_matrix";
          const isAztec = (s: DecodedSymbol): s is AztecSymbol => s.format === "aztec";
          const isMicroQr = (s: DecodedSymbol): s is MicroQrSymbol => s.format === "micro_qr_code";
+         const isPdf417 = (s: DecodedSymbol): s is Pdf417Symbol => s.format === "pdf417";
          export const qr: readonly QrSegment[] | undefined = isQr(symbol) ? symbol.segments : undefined;
          export const dm: readonly DataMatrixSegment[] | undefined = isDataMatrix(symbol) ? symbol.segments : undefined;
          export const aztec: readonly AztecSegment[] | undefined = isAztec(symbol) ? symbol.segments : undefined;
-         export const microQr: readonly QrSegment[] | undefined = isMicroQr(symbol) ? symbol.segments : undefined;`,
+         export const microQr: readonly QrSegment[] | undefined = isMicroQr(symbol) ? symbol.segments : undefined;
+         export const pdf417: readonly Pdf417Segment[] | undefined = isPdf417(symbol) ? symbol.segments : undefined;`,
         { lib: [`lib.esnext.d.ts`], types: [`node`] }
       )
     ).toEqual([]);

@@ -1,14 +1,16 @@
 import { describe, expect, it } from "vite-plus/test";
+import { PDF417_FIELD } from "../pdf417/field.js";
 import { BinaryField, QR_FIELD } from "../qr/galois.js";
 
-/** Every binary field a symbology this package may read is defined in, with its polynomial. */
+/** Every field a symbology this package reads is defined in, with its polynomial if it is a binary one. */
 const FIELDS = [
   [`QR`, QR_FIELD, 256],
   [`Data Matrix`, new BinaryField(0x12d, 1), 256],
   [`Aztec mode message`, new BinaryField(0x13, 1), 16],
   [`Aztec, up to 2 layers`, new BinaryField(0x43, 1), 64],
   [`Aztec, up to 22 layers`, new BinaryField(0x409, 1), 1024],
-  [`Aztec, up to 32 layers`, new BinaryField(0x1069, 1), 4096]
+  [`Aztec, up to 32 layers`, new BinaryField(0x1069, 1), 4096],
+  [`PDF417`, PDF417_FIELD, 929]
 ] as const;
 
 /**
@@ -30,11 +32,24 @@ describe.each(FIELDS)(`the field of %s`, (_, field, size) => {
     expect(field.size).toBe(size);
   });
 
-  it(`makes addition its own inverse`, () => {
-    // WHY: the field has characteristic 2, so `a + a === 0` for every element.
-    // Any table where this fails is not the field, and Reed-Solomon's error
-    // locator maths silently stops working.
-    for (let a = 0; a < size; a++) expect(field.add(a, a)).toBe(0);
+  it(`makes subtraction undo addition`, () => {
+    // WHY: in a binary field the two are the same, and in a prime one they are not. Reed-Solomon that mixes them up works for every symbology but PDF417.
+    for (let a = 0; a < size; a += every(1)) {
+      for (let b = 0; b < size; b += every(1)) {
+        expect(field.subtract(field.add(a, b), b)).toBe(a);
+      }
+    }
+  });
+
+  it(`repeats an element as if adding it to itself`, () => {
+    // WHY: in a binary field an even number of times makes nothing and an odd number the element. The size of an error is worked out with this, so a field that is wrong here finds every error and corrects none.
+    for (let a = 0; a < size; a += every(5)) {
+      let sum = 0;
+      for (let count = 0; count < 20; count++) {
+        expect(field.repeat(a, count)).toBe(sum);
+        sum = field.add(sum, a);
+      }
+    }
   });
 
   it(`treats 1 as the multiplicative identity`, () => {
