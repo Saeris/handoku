@@ -32,6 +32,8 @@ const SMALLEST_PART = FINDER + 5 + 2;
 /** Characters in the smallest symbol and in the largest, the check character included. */
 const FEWEST = 4;
 const MOST = 22;
+/** Pairs in the largest. */
+const MOST_PAIRS = MOST / 2;
 
 const KIND: Kind = {
   modules: 17,
@@ -214,9 +216,15 @@ const readFrom = (row: ScanRow, at: number): SymbologyMatch | null => {
 /**
  * Read one of the rows of a stacked symbol whose left guard bar is the run `at`, if one starts there.
  *
+ * A line can start a row in every pair of another, so what one start may cost is bounded by the pairs a symbol can have, and the clock is looked at before each of them.
+ *
  * It holds as many pairs as there are up to the guard bar with clear space after it. What was read comes out as whether the first pair is a backwards one, the sum towards the checksum, how many characters there are, their values, and the finders.
  */
-const readPart = (row: ScanRow, at: number): StackedRow | null => {
+const readPart = (
+  row: ScanRow,
+  at: number,
+  spent: () => boolean
+): StackedRow | null => {
   const { count, edges, widths } = row;
 
   for (const first of [0, 1]) {
@@ -229,10 +237,15 @@ const readPart = (row: ScanRow, at: number): StackedRow | null => {
     let unit = 0;
 
     // Until something is not a finder with a character before it.
-    for (let start = from; start + FINDER + 5 < count; start += PAIR) {
+    for (
+      let start = from;
+      start + FINDER + 5 < count && finders.length < MOST_PAIRS;
+      start += PAIR
+    ) {
       const backwards = (first + finders.length) % 2;
       const finder = finderAt(row, start, backwards, FINDERS);
       if (finder === -1) break;
+      if (spent()) return null;
       unit = unitAt(row, start);
       const left = characterAt(row, start, 0, unit);
       if (left === null) break;
@@ -316,7 +329,8 @@ export const databarExpanded = (): Symbology => ({
   stack: stackOf({
     minimumRuns: SMALLEST_PART,
     caution: CAUTION,
-    read: (row) => firstIn(row, SMALLEST_PART, readPart),
+    read: (row, spent) =>
+      firstIn(row, SMALLEST_PART, (line, at) => readPart(line, at, spent)),
     join: (rows) => {
       const value = joinParts(rows);
       return value === null ? null : { ...NAMES, value };

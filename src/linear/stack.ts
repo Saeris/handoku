@@ -38,8 +38,8 @@ export interface PlacedRow {
 export interface Stackable {
   /** The fewest runs a row can have. */
   readonly minimumRuns: number;
-  /** The first printed row in this line that goes from left to right. */
-  readonly read: (row: ScanRow) => StackedRow | null;
+  /** The first printed row in this line that goes from left to right. A line can be as long as the image, so where the work in one is more than a look at each run it asks whether time is up, and then there is none. */
+  readonly read: (row: ScanRow, spent: () => boolean) => StackedRow | null;
   /** What these rows together say, or `null` where they are not a whole symbol. */
   readonly join: (
     rows: readonly PlacedRow[]
@@ -123,10 +123,11 @@ export const stackOf = ({
   const placeOf = (
     line: ScanRow,
     index: number,
-    backwards: boolean
+    backwards: boolean,
+    spent: () => boolean
   ): (Place & StackedRow) | null => {
     if (line.count < minimumRuns) return null;
-    const found = read(line);
+    const found = read(line, spent);
     if (found === null || !backwards) return found && { ...found, index };
     const length = line.edges[line.count];
     return {
@@ -165,7 +166,7 @@ export const stackOf = ({
             if (index < 0 || index >= source.rows || spent()) break;
             source.read(index, row);
             const line = backwards ? reverseRow(row, reversed) : row;
-            const place = placeOf(line, index, backwards);
+            const place = placeOf(line, index, backwards, spent);
             if (place?.contents.join(",") === key) {
               edge = place;
               agreed++;
@@ -268,7 +269,12 @@ export const stackOf = ({
 
       return (index, line, turned) => {
         for (const backwards of [false, true]) {
-          const seen = placeOf(backwards ? turned : line, index, backwards);
+          const seen = placeOf(
+            backwards ? turned : line,
+            index,
+            backwards,
+            spent
+          );
           if (seen === null || strips.length >= MOST) continue;
           const key = seen.contents.join(",");
           if (
