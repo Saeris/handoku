@@ -1,7 +1,7 @@
 /**
  * Recognition and wrong text on photographs and drawings of Micro QR symbols, and with `--false-reads` on everything that holds none.
  *
- * A symbol counts as read when its text is one the image is labelled with and has not been read already. To count more than one to an image, each symbol found is painted over and the image decoded again, until nothing more is found. Text that is not on the label counts as wrong, and is always listed. A further copy of a text that is on it counts as neither and is listed too. One held-out set has no text in its labels, only where every symbol is: there a symbol counts as read when it was found in one of those places, and as wrong when it was found anywhere else, so its misreads do not show.
+ * A symbol counts as read when its text is one the image is labelled with and has not been read already. To count more than one to an image, each symbol found is painted over and the image decoded again, until nothing more is found. Text that is not on the label counts as wrong, and is always listed. A further copy of a text that is on it counts as neither and is listed too. One held-out set has no text in its labels, only where every symbol is. There a symbol counts as read when it was found in one of those places and says something that is known to be on the sheet, and as wrong otherwise. One symbol on those sheets is in no label. It is named below, counts as neither, and is listed.
  *
  * Every version is looked for, M1 included, because more is then at risk of being read wrongly.
  *
@@ -93,6 +93,24 @@ const dynamsoft = async () => {
     .filter(({ texts }) => texts.length > 0);
 };
 
+/** All that is on the sheets of the next set, by folder. No label says it: it is what was read from them, each text from at least two photographs. */
+const ON_SHEETS = {
+  lots: [`COPIES`],
+  others: [
+    `1`,
+    `2`,
+    `3`,
+    `LOTS`,
+    `LOTS OF`,
+    `LOTS OF STUFF 2`,
+    `LOTS OF STUFF HERE`
+  ]
+};
+/** A whole symbol at the edge of a sheet that its label leaves out, by a point inside of it. */
+const UNLABELLED = [
+  { file: `lots/image04.jpg`, x: 1139, y: 1231, text: `COPIES` }
+];
+
 /** Photographs of sheets with up to 357 symbols. The file beside each has the four corners of one symbol to a line. */
 const boofcv = async () => {
   const root = join(CORPUS, BOOFCV);
@@ -103,9 +121,12 @@ const boofcv = async () => {
       join(root, file.replace(IMAGE, `.txt`)),
       `utf8`
     );
+    const name = file.replaceAll(`\\`, `/`);
     samples.push({
       path: join(root, file),
       texts: [],
+      onSheet: ON_SHEETS[name.split(`/`)[0]] ?? ON_SHEETS.others,
+      unlabelled: UNLABELLED.filter(({ file: own }) => own === name),
       places: label
         .split(`\n`)
         .filter((line) => /^[\d.]/.test(line))
@@ -297,6 +318,13 @@ if (isMainThread) {
       );
     }
   }
+  for (const result of results) {
+    for (const { value, where } of result.unlabelled) {
+      console.log(
+        `  left out of the label of ${nameOf(result)}: ${JSON.stringify(value)} at ${where}`
+      );
+    }
+  }
   for (const result of results.filter(({ extra }) => extra > 0)) {
     console.log(`  ${result.extra} more of the same in ${nameOf(result)}`);
   }
@@ -315,7 +343,14 @@ if (isMainThread) {
     versions: own.versions
   });
   const results = [];
-  for (const { set, path, texts, places = [] } of jobs) {
+  for (const {
+    set,
+    path,
+    texts,
+    places = [],
+    onSheet = [],
+    unlabelled = []
+  } of jobs) {
     parentPort.postMessage(`image`);
     const known = texts.map(plain);
     const left = [...known];
@@ -328,6 +363,7 @@ if (isMainThread) {
       read: 0,
       extra: 0,
       wrong: [],
+      unlabelled: [],
       missed: [],
       ms: 0
     };
@@ -354,23 +390,28 @@ if (isMainThread) {
         x: cornerPoints.reduce((sum, { x }) => sum + x, 0) / 4,
         y: cornerPoints.reduce((sum, { y }) => sum + y, 0) / 4
       };
+      const where = cornerPoints
+        .map(({ x, y }) => `${x.toFixed(0)},${y.toFixed(0)}`)
+        .join(` `);
       const at = left.indexOf(plain(value));
-      const place = open.findIndex((corners) => isInside(corners, middle));
+      const place = onSheet.includes(plain(value))
+        ? open.findIndex((corners) => isInside(corners, middle))
+        : -1;
       if (at >= 0 || place >= 0) {
         if (at >= 0) left.splice(at, 1);
         else open.splice(place, 1);
         result.read++;
       } else if (known.includes(plain(value))) {
         result.extra++;
+      } else if (
+        unlabelled.some(
+          (one) => one.text === plain(value) && isInside(cornerPoints, one)
+        )
+      ) {
+        result.unlabelled.push({ value, where });
       } else {
         const size = level === undefined ? version : `${version}-${level}`;
-        result.wrong.push({
-          value,
-          size,
-          where: cornerPoints
-            .map(({ x, y }) => `${x.toFixed(0)},${y.toFixed(0)}`)
-            .join(` `)
-        });
+        result.wrong.push({ value, size, where });
         parentPort.postMessage(`${path}: ${size} ${JSON.stringify(value)}`);
       }
       image = paintOver(image, cornerPoints);
