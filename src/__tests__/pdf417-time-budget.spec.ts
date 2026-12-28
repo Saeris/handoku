@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
+import { blur } from "../binarize.js";
 import { PDF417_FIELD } from "../pdf417/field.js";
 import { findGuards, type Guard } from "../pdf417/finder.js";
 import { createPdf417Decoder } from "../pdf417/index.js";
@@ -273,6 +274,18 @@ describe(`work that is not worth starting`, () => {
       expect(patient.decode(image)).toBeNull();
     });
     expect(read().total).toBe(0);
+  });
+
+  it(`is reading between sides that are only there by chance, of which there are dozens in any blurred picture of squares or bars`, () => {
+    const next = randoms(8);
+    const cells = Array.from({ length: 60 * 40 }, () => next() < 0.5);
+    const squares = picture(
+      360,
+      240,
+      (x, y) => cells[Math.trunc(y / 6) * 60 + Math.trunc(x / 6)]
+    );
+    // Without any one of the ways to rule them out it is between 3,890 and 6,800.
+    expect(looksAt(blur(blur(squares, 2), 2))).toBeLessThan(3500);
   });
 
   it(`is every line of a large photograph, because no symbol in it is so small that one in several would miss it`, () => {

@@ -240,16 +240,23 @@ export const settleGuard = (
 
   // The line through two of them that most of the others are on.
   const reach = MAX_GUARD_OFF * guard.module;
+  const isNear = (
+    place: (typeof seen)[number],
+    one: (typeof seen)[number],
+    slope: number
+  ): boolean =>
+    Math.abs(place[1] - one[1] - slope * (place[0] - one[0])) < reach;
   let kept: typeof seen = [];
-  for (const [i, [u, v]] of seen.entries()) {
-    for (const [other, otherOff] of seen.slice(i + 1)) {
-      if (Math.abs(other - u) < guard.module) continue;
-      const slope = (otherOff - v) / (other - u);
+  for (const [i, one] of seen.entries()) {
+    for (const other of seen.slice(i + 1)) {
+      if (Math.abs(other[0] - one[0]) < guard.module) continue;
+      const slope = (other[1] - one[1]) / (other[0] - one[0]);
       if (Math.abs(slope) > 0.5) continue;
-      const near = seen.filter(
-        ([x, y]) => Math.abs(y - v - slope * (x - u)) < reach
-      );
-      if (near.length > kept.length) kept = near;
+      let count = 0;
+      for (const place of seen) if (isNear(place, one, slope)) count++;
+      if (count > kept.length) {
+        kept = seen.filter((place) => isNear(place, one, slope));
+      }
     }
   }
   if (kept.length < MIN_GUARD_LINES) return guard;

@@ -56,11 +56,17 @@ const FIRST_VIEW = 1_500_000;
 
 /** Pairs of sides to try with each search. */
 const MAX_TRIES = 12;
+/** How many modules of a side have to be seen. The lowest symbol there should be has nine, in three rows, and blur and grain can hide some. */
+const MIN_TALL = 5;
 
 const middleOf = ([a, b]: readonly [Point, Point]): Point => ({
   x: (a.x + b.x) / 2,
   y: (a.y + b.y) / 2
 });
+
+/** Whether enough was seen of a side for it to be one. */
+const isTall = ({ outer: [a, b], module }: Guard): boolean =>
+  Math.hypot(b.x - a.x, b.y - a.y) >= MIN_TALL * module;
 
 /** Whether two sides can be of the same symbol. */
 const isPair = (start: Guard, stop: Guard): boolean => {
@@ -87,18 +93,22 @@ const pairUp = (guards: readonly Guard[]): Sides[] => {
   const starts = longest.filter(({ isStart }) => isStart);
   const stops = longest.filter(({ isStart }) => !isStart);
   const pairs = starts.flatMap((start) =>
-    stops.filter((stop) => isPair(start, stop)).map((stop) => ({ start, stop }))
+    stops
+      .filter((stop) => (isTall(start) || isTall(stop)) && isPair(start, stop))
+      .map((stop) => ({ start, stop }))
   );
   pairs.sort(
     (a, b) => b.start.sights + b.stop.sights - a.start.sights - a.stop.sights
   );
   return [
     ...pairs,
-    ...longest.map((guard) =>
-      guard.isStart
-        ? { start: guard, stop: null }
-        : { start: null, stop: guard }
-    )
+    ...longest
+      .filter(isTall)
+      .map((guard) =>
+        guard.isStart
+          ? { start: guard, stop: null }
+          : { start: null, stop: guard }
+      )
   ].slice(0, MAX_TRIES);
 };
 

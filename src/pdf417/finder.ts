@@ -114,7 +114,7 @@ const matchAt = (
 /** What each side looks like, for finding one whose narrow bars have run into each other. */
 const LOOKS = /* @__PURE__ */ [true, false].map(guardLooks);
 /** The least pixels to a wide bar for that, below which anything looks like anything. */
-const MIN_WIDE = 7;
+const MIN_WIDE = 9;
 
 /** The same by what it looks like as a whole. Only the wide bar has to have edges. */
 const lookAt = (

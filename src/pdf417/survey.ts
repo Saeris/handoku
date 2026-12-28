@@ -58,6 +58,9 @@ export const moduleAt = (
   return across / (MODULES + (isStart ? 0 : 1));
 };
 
+/** The share of what is read next to a side that has to agree, on where the rows are and on each thing it says. What is not a symbol gives codewords as well, but of those only a third or so agree, where it is nearly always more than two thirds in one that can be read. */
+const MIN_AGREED = 0.4;
+
 /** Counts votes for a few small numbers. */
 class Ballot {
   readonly #votes = new Float64Array(TURN + 1);
@@ -66,10 +69,11 @@ class Ballot {
     this.#votes[value] += weight;
   }
 
-  /** What has the most votes, or -1 if nothing has any. */
+  /** What has the most votes, or -1 if nothing has any or they are all over the place. */
   get winner(): number {
+    const all = this.#votes.reduce((sum, votes) => sum + votes, 0);
     const most = Math.max(...this.#votes);
-    return most > 0 ? this.#votes.indexOf(most) : -1;
+    return all > 0 && most >= MIN_AGREED * all ? this.#votes.indexOf(most) : -1;
   }
 }
 
@@ -114,7 +118,8 @@ const mapRows = (sightings: readonly Sighting[]): RowMap | null => {
       }
     }
   }
-  if (most === 0) return null;
+  const all = seen.reduce((sum, { weight }) => sum + weight, 0);
+  if (most === 0 || most < MIN_AGREED * all) return null;
 
   // Then the best fit to those. In perspective rows get narrower along the side, so there is a third number to it: row = (level + slope * at) / (1 + bend * at).
   let bend = 0;

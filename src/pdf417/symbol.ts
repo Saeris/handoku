@@ -322,31 +322,28 @@ export const openSymbol = (
 
   const byLooks = (): Reading | null => {
     const looksOf = { start: guardLooks(true), stop: guardLooks(false) };
+    // Once along the patterns at the sides, to see where they are and how blurred. Lines straight across bars show them best, whichever way the rows run.
+    const scores = new Float64Array(looksOf.start.looks.length);
+    const settled = (guard: Guard | null, other: Guard | null): Guard | null =>
+      guard &&
+      settleGuard(
+        guard,
+        linesFrom(guard, other, 0),
+        (span, place, isStart) => {
+          readBeside(span, (place.to - place.from) / MODULES);
+          const guards = isStart ? looksOf.start : looksOf.stop;
+          return locateGuard(strip, place, guards, scores);
+        },
+        expired
+      );
+    const start = settled(sides.start, sides.stop);
+    const stop = settled(sides.stop, sides.start);
+    const best = Math.max(...scores);
+    if (best <= 0) return null;
+    const looks = blurPatterns(looksOf.start.looks[scores.indexOf(best)][0]);
+
     for (const lean of isPair ? [0] : LEANS) {
       if (expired()) return null;
-      // Once along the patterns at the sides, to see where they are and how blurred.
-      const scores = new Float64Array(looksOf.start.looks.length);
-      const settled = (
-        guard: Guard | null,
-        other: Guard | null
-      ): Guard | null =>
-        guard &&
-        settleGuard(
-          guard,
-          linesFrom(guard, other, lean),
-          (span, place, isStart) => {
-            readBeside(span, (place.to - place.from) / MODULES);
-            const guards = isStart ? looksOf.start : looksOf.stop;
-            return locateGuard(strip, place, guards, scores);
-          },
-          expired
-        );
-      const start = settled(sides.start, sides.stop);
-      const stop = settled(sides.stop, sides.start);
-      const best = Math.max(...scores);
-      if (best <= 0) continue;
-      const looks = blurPatterns(looksOf.start.looks[scores.indexOf(best)][0]);
-
       // And once more for the codewords next to them.
       const survey = surveySides(
         { start, stop },

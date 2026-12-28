@@ -224,6 +224,32 @@ export const locateGuard = (
 const LIKELY = [0.7, 1].map((sigma) => SIGMAS.indexOf(sigma) * SPREADS.length);
 /** How well a side has to fit when there is nothing yet to say that there is one. */
 const MIN_LIKENESS = 0.96;
+/** And how well it has to before other sizes of it are tried. */
+const MIN_NEAR = 0.8;
+
+/** How dark the margin beside a side may be, from as light as the lightest space in it to as dark as its wide bar. */
+const MAX_MARGIN = 0.35;
+
+/** Whether there is a margin beside what may be a side, whose wide bar starts at `from`. */
+const isMargined = (
+  strip: Strip,
+  from: number,
+  module: number,
+  isStart: boolean,
+  isInverted: boolean
+): boolean => {
+  const greyOf = (a: number, b: number): number =>
+    ((totalAt(strip, from + b * module) - totalAt(strip, from + a * module)) /
+      ((b - a) * module)) *
+    (isInverted ? -1 : 1);
+  const dark = greyOf(2, 5);
+  // The widest space, less where the bars beside it blur into it.
+  const light = isStart ? greyOf(14.3, 16.7) : greyOf(9.3, 11.7);
+  const grey = isStart
+    ? greyOf(-1.6, -0.6)
+    : greyOf(MODULES + 1.6, MODULES + 2.6);
+  return dark > light && grey - light < MAX_MARGIN * (dark - light);
+};
 
 /** How large a module is, along a strip, of the pattern of a side whose wide bar starts at `from` and is so many pixels wide, or 0 if there is none. Both are negative if it runs the other way. */
 export const guardAt = (
@@ -237,13 +263,18 @@ export const guardAt = (
   const bar = (isStart ? START : STOP)[0];
   let best = MIN_LIKENESS;
   let found = 0;
+  let nearest = -1;
+  if (!isMargined(strip, from, wide / bar, isStart, isInverted)) return 0;
   for (const stretch of [1, 0.95, 1.05, 0.9, 1.1]) {
+    // The first says whether the rest are worth trying.
+    if (stretch !== 1 && nearest < MIN_NEAR) break;
     const module = (wide / bar) * stretch;
     // Blur moves both edges of the bar, so it is the middle of it that can be relied on.
     const start = from + (wide - module * bar) / 2;
     if (!readModules(strip, start, module, values)) continue;
     for (const look of LIKELY) {
       const score = dot(values, looks[look][1], 0) * (isInverted ? -1 : 1);
+      nearest = Math.max(nearest, score);
       if (score > best) {
         best = score;
         found = module;
