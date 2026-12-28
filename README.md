@@ -613,7 +613,7 @@ How it finds a symbol, and what was tried, is in [plan/micro-qr.md](plan/micro-q
 
 ## 📚 PDF417
 
-`@saeris/handoku/pdf417` reads the wide stacked codes on driving licences, boarding passes and parcel labels. It has the same shape as the other decoders and is a separate entry point: 35 kB minified, 16 kB gzipped.
+`@saeris/handoku/pdf417` reads the wide stacked codes on driving licences, boarding passes and parcel labels. It has the same shape as the other decoders and is a separate entry point: 36 kB minified, 16 kB gzipped.
 
 ```ts
 import { createPdf417Decoder } from "@saeris/handoku/pdf417";
@@ -631,7 +631,7 @@ It is a `SymbolDecoder`, so it runs in the worker scanner alone or beside the ot
 
 ### What it reads
 
-Every size and error correction level, in all three modes and with ECI. Compact symbols, which are made without the pattern on the right, and ones that have lost one side. Turned any way, mirrored, seen at a slant, on a gentle curve, dark on light or light on dark. Bytes that declare no character set are taken for UTF-8 if that is what they can be, and for Latin-1 otherwise. A symbol that only holds settings for a scanner returns `null`.
+Every size and error correction level, in all three modes and with ECI. Compact symbols, which are made without the pattern on the right, and ones that have lost one side. Turned any way if they are tall enough (see [Limits](#limits-3)), mirrored, seen at a slant, on a gentle curve, dark on light or light on dark. Bytes that declare no character set are taken for UTF-8 if that is what they can be, and for Latin-1 otherwise. A symbol that only holds settings for a scanner returns `null`.
 
 A message in several symbols is Macro PDF417. Each is reported with its place in `structuredAppend`, along with the name of the file and whatever else it says, and is not reassembled.
 
@@ -642,34 +642,44 @@ createPdf417Decoder({
 });
 ```
 
+**From 300ms on, and with no limit, it also looks for symbols that are so blurred or so small that the narrow bars at their sides have run together.** With less it leaves that out, because it takes longer than everything else on a picture without a symbol. So for still images set a second or two.
+
+`cornerPoints` go round what was read. If a side is torn off or covered, the two corners there are where the last codewords that were read end, and not where the symbol once did. Seen at a steep slant they can be out by several modules, either way.
+
 `decodePdf417(codewords, errorCorrectionLevel)` is exported as well, for codewords you have read yourself, with -1 for those you could not. MicroPDF417 is another symbology and is not read.
 
 ### How well it reads
 
-With no time budget. The first group was looked at while the decoder was written, so those figures flatter it. The second was scored when it was finished, and twice more after its misses had led to a change, the last of which is shown. [The notes](plan/pdf417.md#held-out-sets) have all three.
+With no time budget. The first group was looked at while the decoder was written, so those figures flatter it. The second is what it read of the held-out sets the first time it was scored on them, before anything in them had been seen: 465 of 497.
 
 | Set                                                              | Images | Symbols | Read    | Misread |
 | ---------------------------------------------------------------- | ------ | ------- | ------- | ------- |
 | _Worked on:_ [ZXing][zxing], test images                         | 60     | 59      | 59      | 0       |
 | _Worked on:_ [zxing-cpp][zxing-cpp], test images                 | 60     | 61      | 61      | 0       |
-| **Held out:** [Dynamsoft][dynamsoft], made up                    | 340    | 471     | **456** | 0       |
+| **Held out:** [Dynamsoft][dynamsoft], made up                    | 340    | 471     | **454** | 0       |
 | **Held out:** [Dynamsoft][dynamsoft], photographs of small print | 11     | 15      | **2**   | 0       |
 | **Held out:** [Dynamsoft's test sheet][dynamsoft-sheet]          | 5      | 8       | **6**   | 0       |
 | **Held out:** [SE-barcode][se-barcode], photographs              | 3      | 3       | **3**   | 0       |
 
-Nearly all of the held-out symbols are made up, because few photographs of PDF417 are published with their text.
+**The decoder has changed since, because of what it missed there.** A search for blurred sides was added, and what is released reads 467 of the 497 with no budget. That is no longer an independent figure, and neither is any given below for the default budget. [The notes](plan/pdf417.md#held-out-sets) have every time it was scored.
 
-**Nothing was read that was not there** in 1,500 images picked from our other sets, which hold every other kind of code and product photographs. That is a sample, so it says that false reads are rare and not that there are none.
+Nearly all of the held-out symbols are made up, because few photographs of PDF417 are published with their text. The labels of the small print are what another reader made of it, so they are only as right as that was. The page that the test sheet is on states no licence, so the script fetches it for measuring and it is not to be passed on.
+
+**Nothing was read that was not there** in 1,500 images picked from our other sets, which hold QR codes, Data Matrix, Aztec, linear barcodes and product photographs, with a budget of one second. That is a sample, so it says that false reads are rare and not that there are none.
+
+**A symbol damaged past repair can come out as other text, about once in a million tries.** That was measured at error correction levels 0 to 2: 31 times in 37.7 million. Nothing is accepted with less than 18 bits of certainty, which is what random codewords pass once in 260,000 times, and this is what is left. Higher levels have more to spare.
 
 ### Limits
 
-- **Small modules are the weak spot**, as the photographs of small print show. Below about two pixels a module it takes a sharp picture.
-- **Labels on tight curves** are missed where the sides turn away by more than about 50 degrees. So are short symbols near 45 degrees, and ones at a very steep slant.
+- **Small modules are the weak spot**, as the photographs of small print show. Below about two pixels a module it takes a sharp picture. With the default 120ms it read none of those 15.
+- **Low symbols have to be nearly level.** A straight line of pixels has to cross all of the pattern at the side. On sharp drawings with rows of three modules, those of 3 rows failed from about 20 degrees on, 4 rows from 25, 5 rows from between 35 and 45, and 6 rows at 45. 8 rows were read at any angle that was tried.
+- **Labels on tight curves** are missed where the sides turn away by more than about 50 degrees, and so are symbols at a very steep slant.
 - **It returns one symbol per image**, the first that reads.
-- **The default 120ms is enough for a clean picture, but not for a hard one.** On one thread of a desktop, it read all the test images worked on, and 400 of the 497 symbols held out, against 467 without a limit. For still images set a second or two.
-- **The budget can be overrun by the length of one step.** Images made to be slow, of up to twelve megapixels, ran over by up to 17ms.
+- **The default 120ms is enough for a clean picture, but not for a hard one.** On one thread of a desktop, it read all 120 of the symbols worked on, but only 400 of the 497 that were held out at first, against 467 without a limit. For still images set a second or two.
+- **In a camera loop, a frame without a symbol costs about 80ms** at 1,280 pixels, on one thread of a desktop. That is the median of 209 photographs, and one in five used up the default 120ms. The QR decoder used up its own on most of the same photographs, so running both on every frame takes about 190ms when neither finds anything, which is five frames a second. If that is too slow, give each decoder every other frame. A budget of 300ms was used up on at least half of these photographs, so keep longer budgets for still images.
+- **The budget can be overrun by the length of one step.** Images made to be slow, of up to twelve megapixels, ran over by up to 17ms, and ones that are a few lines high and up to twelve million pixels long by up to 20ms.
 - **Without a budget, an image made to waste time takes long.** The worst we made took 15s, and a larger one would take longer. Set a limit unless you know what your images hold.
-- **Error correction level 0 is read only from an undamaged symbol**, and level 1 with one codeword wrong or two unreadable at most. Two check codewords are always left over to vouch for the text.
+- **Error correction level 0 is read only from an undamaged symbol**, and level 1 with one codeword wrong or two unreadable at most. Beyond that, how much of a symbol can be repaired depends on how sure it leaves the result: a repair is refused if there would be less than 18 bits of certainty in it. So a small symbol can use up all its check codewords, and a large one of a low level cannot.
 
 ```bash
 yarn corpus:blackbox                         # fetch the sets worked on
@@ -728,7 +738,7 @@ yarn corpus:blackbox  # the ZXing and zxing-cpp test images (~121 MB, Apache-2.0
 yarn corpus:datamatrix # three Data Matrix sets (CC BY 4.0 and CC BY-SA 2.5)
 yarn corpus:aztec     # two Aztec sets (~524 MB, CC BY-SA 2.5)
 yarn corpus:microqr   # two Micro QR sets (~5 MB, Apache-2.0 and CC BY 4.0)
-yarn corpus:pdf417    # three small PDF417 sets (19 images, ~37 MB)
+yarn corpus:pdf417    # three small PDF417 sets (19 images, ~37 MB on disk after ~100 MB of downloads, of which 66 MB is the test sheet's archive; CC BY 4.0, CC BY-SA 2.5 and one without a stated licence)
 ```
 
 The design and coverage notes are in [`plan/`](plan): [the QR decoder's design](plan/qr-decoder.md), [QR coverage](plan/qr-coverage.md), [linear coverage](plan/linear-coverage.md), [Data Matrix](plan/data-matrix.md), [Aztec](plan/aztec.md), [Micro QR](plan/micro-qr.md), [PDF417](plan/pdf417.md) and [the method](plan/method.md).
