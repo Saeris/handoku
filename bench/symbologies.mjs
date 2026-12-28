@@ -99,7 +99,7 @@ const FOLDERS = [
   [/^code39/, `code_39`],
   [/^codabar-/, `codabar`],
   [/^code93-/, `code_93`],
-  [/^(?:rss14-|databarOmni-)/, `databar`],
+  [/^(?:rss14-|databar(?:Omni|Stk)-)/, `databar`],
   [/^databarltd-/, `databar_limited`],
   [/^(?:rssexpanded(?:stacked)?-|databarExp(?:Stk)?-)/, `databar_expanded`]
 ];
@@ -110,6 +110,8 @@ const FOLDERS = [
  * Whole folders, chosen by name before any was opened. Both projects have the same photographs under other names, so these are the ones that share none with a set that is worked on.
  */
 const HELD_OUT = {
+  // Held out for the symbols on two rows. The reader for one row was there before, and had been scored on the first of these.
+  databar: [`zxing/rss14-2`, `zxing-cpp/databarStk-1`],
   databar_expanded: [
     `zxing/rssexpanded-2`,
     `zxing-cpp/databarExp-2`,

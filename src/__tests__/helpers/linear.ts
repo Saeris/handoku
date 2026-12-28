@@ -48,6 +48,24 @@ export const renderWidths = (
 export const widthsOf = (modules: string): number[] =>
   (modules.match(/1+|0+/g) ?? []).map((run) => run.length);
 
+/** Draw a symbol given as rows of modules, `true` for the dark ones, with a clear margin of `quiet` modules. */
+export const renderModules = (
+  rows: readonly (readonly boolean[])[],
+  { scale = 2, quiet = 6 }: Pick<RenderOptions, `scale` | `quiet`> = {}
+): GrayImage => {
+  const width =
+    (Math.max(...rows.map((row) => row.length)) + 2 * quiet) * scale;
+  const height = (rows.length + 2 * quiet) * scale;
+  const data = new Uint8ClampedArray(width * height).fill(255);
+  for (let y = 0; y < rows.length * scale; y++) {
+    for (const [x, dark] of rows[Math.floor(y / scale)].entries()) {
+      const from = (y + quiet * scale) * width + (x + quiet) * scale;
+      if (dark) data.fill(0, from, from + scale);
+    }
+  }
+  return { data, width, height };
+};
+
 /** Turn a picture a quarter turn clockwise. */
 export const rotate = ({ data, width, height }: GrayImage): GrayImage => {
   const turned = new Uint8ClampedArray(data.length);

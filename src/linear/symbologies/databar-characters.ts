@@ -248,6 +248,34 @@ export const leadOf = (character: Elements, misfit: Misfit): number => {
   return lead;
 };
 
+/** Clear space on either side of one printed row of several, in modules. */
+const CLEAR = 3;
+
+/**
+ * Whether the bars from the guard bar `at` to the guard bar `end` are all of a printed row.
+ *
+ * The standard asks for no clear space, and a symbol on one row is read without any, because one always has the same number of runs or says how many it has. A row of several does not, so what it runs into has to be paper, or the edge of the frame. Here the edge will do: a row cut short is no danger, since the others and the checksum have to go with it.
+ */
+export const isWholeRow = (
+  { count, widths }: ScanRow,
+  at: number,
+  end: number,
+  unit: number
+): boolean =>
+  (at === 1 || widths[at - 1] >= CLEAR * unit) &&
+  (end + 2 === count || widths[end + 1] >= CLEAR * unit);
+
+/** Whether each character of one printed row of several can be told from its nearest neighbours, by half of {@link MARGIN}: the one that is next closest may be in another row. */
+export const isEachClear = (
+  row: ScanRow,
+  characters: readonly Elements[]
+): boolean => {
+  const misfit = misfitIn(row, characters);
+  return characters.every(
+    (character) => leadOf(character, misfit) >= MARGIN / 2
+  );
+};
+
 /** Whether the characters can be told from their nearest neighbours. The two with the closest ones decide, as in the other symbologies, because the checksum notices any one of them being wrong. */
 export const isClear = (
   row: ScanRow,
@@ -291,4 +319,17 @@ export const readFinder = (
     }
   }
   return match;
+};
+
+/** The first thing `readFrom` finds in the row, trying every dark run that has enough of them left. */
+export const firstIn = <T>(
+  row: ScanRow,
+  runs: number,
+  readFrom: (row: ScanRow, at: number) => T | null
+): T | null => {
+  for (let at = 1; at + runs <= row.count; at += 2) {
+    const found = readFrom(row, at);
+    if (found !== null) return found;
+  }
+  return null;
 };
