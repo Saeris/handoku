@@ -75,7 +75,7 @@ export const indicatorAt = (
 };
 
 /** The most lines to read next to a side. */
-const MAX_LINES = 120;
+const MAX_LINES = 72;
 
 /** The line to read at each place along a side. */
 type LineAt = (at: number) => Span;

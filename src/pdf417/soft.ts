@@ -220,18 +220,29 @@ export const locateGuard = (
   return true;
 };
 
-/** What all codewords look like when blurred, `MODULES` numbers to each. */
+/** Modules of a codeword to compare before the rest, which most patterns are ruled out without. */
+const HEAD = 8;
+/** Numbers to each pattern below: its modules, and then the length of what follows the head, as a vector. */
+const STRIDE = MODULES + 1;
+
+const lengthOfTail = (from: ArrayLike<number>, start: number): number => {
+  let sum = 0;
+  for (let i = start + HEAD; i < start + MODULES; i++) sum += from[i] ** 2;
+  return Math.sqrt(sum);
+};
+
+/** What all codewords look like when blurred, `STRIDE` numbers to each. */
 export const blurPatterns = (blur: Blur): Float32Array => {
   const { edges } = patterns();
   const starts = stepOf(blur, -blur.spread / 2);
   const ends = stepOf(blur, blur.spread / 2);
-  const looks = new Float32Array((edges.length / (ELEMENTS - 1)) * MODULES);
+  const looks = new Float32Array((edges.length / (ELEMENTS - 1)) * STRIDE);
   // What is next to it is in part known: before it a space, and after it a bar.
   const around = Float32Array.from(
     { length: MODULES },
     (_, i) => 1 - ends(i + 2) + starts(i) + starts(i - MODULES)
   );
-  for (let look = 0, edge = 0; look < looks.length; look += MODULES) {
+  for (let look = 0, edge = 0; look < looks.length; look += STRIDE) {
     for (let i = 0; i < MODULES; i++) looks[look + i] = 255 * around[i];
     for (let j = 0; j < ELEMENTS - 1; j++, edge++) {
       const at = edges[edge];
@@ -241,6 +252,7 @@ export const blurPatterns = (blur: Blur): Float32Array => {
       }
     }
     normalize(looks, look, MODULES);
+    looks[look + MODULES] = lengthOfTail(looks, look);
   }
   return looks;
 };
@@ -262,10 +274,14 @@ const bestLook = (
 ): number => {
   let best = -1;
   let second = -1;
+  const tail = lengthOfTail(values, 0);
   for (let i = first; i < last; i++) {
-    const at = i * MODULES;
+    const at = i * STRIDE;
     let score = 0;
-    for (let j = 0; j < MODULES; j++) score += values[j] * looks[at + j];
+    for (let j = 0; j < HEAD; j++) score += values[j] * looks[at + j];
+    // The rest cannot add more than the two lengths multiplied.
+    if (score + tail * looks[at + MODULES] <= second) continue;
+    for (let j = HEAD; j < MODULES; j++) score += values[j] * looks[at + j];
     if (score > best) {
       second = best;
       best = score;
@@ -287,7 +303,7 @@ export const matchSoft = (
   into: Match
 ): boolean => {
   const first = Math.max(0, cluster) * CODEWORDS;
-  const last = cluster < 0 ? looks.length / MODULES : first + CODEWORDS;
+  const last = cluster < 0 ? looks.length / STRIDE : first + CODEWORDS;
   const { from } = place;
   const module = (place.to - from) / MODULES;
   if (!readModules(strip, from, module, values)) return false;
@@ -300,7 +316,7 @@ export const matchSoft = (
       // Stretched about its middle.
       const start = from + off * module - ((wide - module) * MODULES) / 2;
       readModules(strip, start, wide, values);
-      const score = dot(values, looks, into.pattern * MODULES);
+      const score = dot(values, looks, into.pattern * STRIDE);
       if (score > best) {
         best = score;
         bestFrom = start;
