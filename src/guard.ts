@@ -8,6 +8,7 @@
 
 import type { AztecDecoderOptions } from "./aztec/decoder.js";
 import type { DataMatrixDecoderOptions } from "./datamatrix/decoder.js";
+import type { MicroQrDecoderOptions } from "./microqr/decoder.js";
 import type { QrDecoderOptions } from "./qr/decoder.js";
 import type { GrayImage } from "./types.js";
 
@@ -155,6 +156,36 @@ export const assertAztecOptions = ({
     if (!AZTEC_KINDS.includes(kind)) {
       throw new RangeError(
         `handoku: ${kind} is not a kind of Aztec symbol, which are ${AZTEC_KINDS.join(`, `)}`
+      );
+    }
+  }
+};
+
+const MICRO_QR_VERSIONS: readonly string[] = [`M1`, `M2`, `M3`, `M4`];
+
+/** Throw on Micro QR decoder options that would fail later, or be ignored. */
+export const assertMicroQrOptions = ({
+  polarity,
+  timeBudgetMs,
+  versions
+}: MicroQrDecoderOptions): void => {
+  assertBudget(timeBudgetMs);
+  assertPolarity(polarity);
+  if (versions === undefined) return;
+  // A string has `includes` and a `Set` has no `length`, so neither would fail by itself.
+  if (!Array.isArray(versions)) {
+    throw new TypeError(
+      `handoku: versions must be an array of versions, as in ["M1", "M2"]`
+    );
+  }
+  // An empty list would be a decoder that never finds anything, with no sign of why.
+  if (versions.length === 0) {
+    throw new RangeError(`handoku: versions must name at least one version`);
+  }
+  for (const version of versions) {
+    if (!MICRO_QR_VERSIONS.includes(version)) {
+      throw new RangeError(
+        `handoku: ${version} is not a version of Micro QR, which are ${MICRO_QR_VERSIONS.join(`, `)}`
       );
     }
   }

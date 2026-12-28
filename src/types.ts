@@ -53,10 +53,11 @@ export interface Point {
  * lookup against a product database wants to know it has a GTIN-12 rather than
  * a GTIN-13.
  *
- * `databar` is the one name that is not in the BarcodeDetector specification, which has none for it. It is what the ZXing-based polyfills of that API use.
+ * `databar` and `micro_qr_code` are not in the BarcodeDetector specification, which has no names for them. They are what the ZXing-based polyfills of that API use.
  */
 export type BarcodeFormat =
   | `qr_code`
+  | `micro_qr_code`
   | `data_matrix`
   | `aztec`
   | `ean_13`
@@ -108,6 +109,17 @@ export interface QrPayload {
   readonly textComplete: boolean;
   readonly fnc1?: QrFnc1;
   readonly structuredAppend?: QrStructuredAppend;
+}
+
+/** The four sizes of Micro QR, from 11 modules along a side to 17. */
+export type MicroQrVersion = `M1` | `M2` | `M3` | `M4`;
+
+/** What a Micro QR symbol says. The counterpart of {@link QrPayload}, whose modes it shares, and without the headers it has no room for. */
+export interface MicroQrPayload extends Pick<
+  QrPayload,
+  "bytes" | "segments" | "textComplete"
+> {
+  readonly value: string;
 }
 
 /** How a run of a Data Matrix payload was packed. */
@@ -234,7 +246,7 @@ export interface DecodedSymbol extends Partial<
   /**
    * Where the symbol is, in pixels of the image passed in.
    *
-   * For a QR symbol, the four outer corners of its outline, without the quiet zone. They run clockwise as seen in the image and start at the symbol's own top-left, the corner between its other two finders, so a symbol that is upside down starts at the bottom right of the image. A Data Matrix is the same, with the top-left the end of its solid left edge that is not the corner of the two. So is an Aztec symbol, with the top-left the corner nearest the one of its orientation marks that is dark all through.
+   * For a QR symbol, the four outer corners of its outline, without the quiet zone. They run clockwise as seen in the image and start at the symbol's own top-left, the corner between its other two finders, so a symbol that is upside down starts at the bottom right of the image. A Data Matrix is the same, with the top-left the end of its solid left edge that is not the corner of the two. So is an Aztec symbol, with the top-left the corner nearest the one of its orientation marks that is dark all through, and a Micro QR, with the top-left the corner that has the finder.
    *
    * A linear symbol's run clockwise too, but start from the corner nearest the image's top left, whichever way up the symbol is.
    */

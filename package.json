@@ -1,12 +1,13 @@
 {
   "name": "@saeris/handoku",
   "version": "0.2.0",
-  "description": "Zero-dependency QR code, Data Matrix, Aztec and linear barcode (UPC/EAN, Code 128, ITF, Code 39 and more) reader for the browser, workers, and Node.js",
+  "description": "Zero-dependency QR code, Micro QR, Data Matrix, Aztec and linear barcode (UPC/EAN, Code 128, ITF, Code 39 and more) reader for the browser, workers, and Node.js",
   "keywords": [
     "qr-code",
     "qrcode",
     "qr-reader",
     "qr-scanner",
+    "micro-qr",
     "aztec",
     "aztec-code",
     "data-matrix",
@@ -73,6 +74,13 @@
         "default": "./dist/linear/index.mjs"
       }
     },
+    "./microqr": {
+      "import": {
+        "@saeris/handoku-source": "./src/microqr/index.ts",
+        "types": "./dist/microqr/index.d.mts",
+        "default": "./dist/microqr/index.mjs"
+      }
+    },
     "./worker": {
       "import": {
         "@saeris/handoku-source": "./src/worker.ts",
@@ -97,6 +105,7 @@
     "bench:deal": "node bench/deal.mjs",
     "bench:linear": "node bench/symbologies.mjs",
     "bench:linear-cost": "node bench/linear-cost.mjs",
+    "bench:microqr": "node bench/microqr.mjs",
     "bench:independent": "node bench/independent.mjs",
     "bench:independent-report": "node bench/independent-report.mjs",
     "build": "vp pack",
@@ -110,6 +119,7 @@
     "corpus:dynamsoft": "node scripts/fetch-dynamsoft.mjs",
     "corpus:qr-deb-trl": "node scripts/fetch-qr-deb-trl.mjs",
     "corpus:datamatrix": "node scripts/fetch-data-matrix.mjs",
+    "corpus:microqr": "node scripts/fetch-micro-qr.mjs",
     "corpus:deal": "node scripts/fetch-deal.mjs",
     "demo": "vp pack && yarn workspace @saeris/handoku-example-astro run dev",
     "demo:share": "vp pack && yarn workspace @saeris/handoku-example-astro run share",

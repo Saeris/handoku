@@ -246,12 +246,13 @@ const crossing = (
 /**
  * The corners of the square 6 modules across in the middle of a bullseye, clockwise as seen in the image. `null` if it has no such outline.
  *
- * It runs along the middle of the outermost light ring that both kinds have, halfway between the edges of it, because ink that has spread moves those two in opposite directions.
+ * It runs along the middle of the outermost light ring that both kinds have, halfway between the edges of it, because ink that has spread moves those two in opposite directions. In a finder pattern of QR the ring that wide is the dark one, whose outside is one change of colour nearer.
  */
 export const squareOf = (
   { bits, width, height }: BitMatrix,
   { x: cx, y: cy }: Point,
-  module: number
+  module: number,
+  ringEnd = CHANGES
 ): Corners | null => {
   const points: Point[] = [];
   const longest = 12 * module;
@@ -270,8 +271,8 @@ export const squareOf = (
       if (here === colour) continue;
       colour = here;
       changes++;
-      if (changes === CHANGES - 1) inner = step;
-      if (changes < CHANGES) continue;
+      if (changes === ringEnd - 1) inner = step;
+      if (changes < ringEnd) continue;
       const middle = (inner + step - 1) / 2;
       points.push({ x: cx + middle * dx, y: cy + middle * dy });
       break;

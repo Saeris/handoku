@@ -4,7 +4,7 @@
 
 [![CI status][ci_badge]][ci] [![npm][npm_badge]][npm] [![License][license_badge]][license]
 
-A QR code, Data Matrix, Aztec and product barcode reader with no dependencies: pixels in, string out.
+A QR code, Micro QR, Data Matrix, Aztec and product barcode reader with no dependencies: pixels in, string out.
 
 </div>
 
@@ -18,6 +18,7 @@ A QR code, Data Matrix, Aztec and product barcode reader with no dependencies: p
 | `@saeris/handoku/linear`     | barcodes: EAN/UPC, Code 128, ITF, Code 39 and more       |
 | `@saeris/handoku/datamatrix` | Data Matrix: parts, electronics, medicines and postage   |
 | `@saeris/handoku/aztec`      | Aztec: train, plane and event tickets                    |
+| `@saeris/handoku/microqr`    | Micro QR: circuit boards, small parts and tiny labels    |
 | `@saeris/handoku/worker`     | `serveDecoder`, to run decoding off the main thread      |
 
 ## 📦 Install
@@ -51,7 +52,7 @@ The photographs in the next table were never used to develop the reader, and nei
 
 ### What it reads
 
-QR versions 1 to 40 at every error-correction level, in every ISO/IEC 18004 mode: numeric, alphanumeric, byte, Kanji, ECI, FNC1 (GS1 and AIM) and Structured Append, plus the Hanzi mode of GB/T 18284. Micro QR, rMQR and Model 1 are not read.
+QR versions 1 to 40 at every error-correction level, in every ISO/IEC 18004 mode: numeric, alphanumeric, byte, Kanji, ECI, FNC1 (GS1 and AIM) and Structured Append, plus the Hanzi mode of GB/T 18284. Micro QR has [an entry point of its own](#-micro-qr). rMQR and Model 1 are not read.
 
 There are no character-set tables. Text is decoded by the platform's `TextDecoder`: a symbol that declares a character set through ECI is read in that set, and byte data that declares none is read as UTF-8 if it is valid UTF-8, as Shift JIS if it shows clear signs of Japanese, and as ISO-8859-1 otherwise. A few half-width katakana alone are not a clear sign, because they are the same bytes as `ÄÖÜ`.
 
@@ -540,6 +541,75 @@ yarn bench:aztec --false-reads --sample 1000 # images without one
 
 How it finds a symbol, and what was tried, is in [plan/aztec.md](plan/aztec.md).
 
+## 🔬 Micro QR
+
+`@saeris/handoku/microqr` reads the small relative of QR that has one square in its corner and not three, as on circuit boards and components. It has the same shape as the other decoders and is a separate entry point: 34 kB minified, 15 kB gzipped, of which 7 kB is new to an app that has the QR decoder already.
+
+```ts
+import { createMicroQrDecoder } from "@saeris/handoku/microqr";
+import { toGray } from "@saeris/handoku";
+
+const decoder = createMicroQrDecoder();
+const symbol = decoder.decode(toGray(rgba, width, height));
+
+symbol?.value; // "R104-22K"
+symbol?.version; // "M2", "M3" or "M4", and symbol.errorCorrectionLevel
+symbol?.cornerPoints; // its outer corners, clockwise from its own top left
+```
+
+It is a `SymbolDecoder`, so it runs in the worker scanner alone or beside the others, as [above](#scanning-with-a-camera).
+
+### What it reads
+
+Versions M2 to M4 at every level of error correction, and M1 if you ask for it, in every mode: numeric, alphanumeric, byte and Kanji. Bytes are taken for the character set they most look like, as in the QR decoder. Turned any way, mirrored, seen at a slant, on a gentle curve, dark on light or light on dark.
+
+```ts
+createMicroQrDecoder({
+  versions: ["M1", "M2", "M3", "M4"], // the last three by default
+  polarity: "dark-on-light", // both by default
+  timeBudgetMs: 1000 // 120 by default, and 0 for no limit
+});
+```
+
+M1 holds up to five digits. It has to be asked for because so little in it can be checked: of symbols made up from random data, about 4 in a million read as one. Its error correction finds damage and repairs none, so all of it has to be seen clearly.
+
+`decodeMicroQr` is exported as well, for modules you have sampled yourself. It wants M1 asked for too, in its third argument: `decodeMicroQr(matrix, undefined, ["M1", "M2", "M3", "M4"])`.
+
+### How well it reads
+
+With no time budget and M1 asked for. The first row was looked at while the decoder was written, so that figure flatters it. The others were scored when it was finished, and again after a review had led to changes. Both times gave the same figures, and nothing in the reader was changed after the second.
+
+| Set                                                                      | Images | Symbols | Read      | Misread |
+| ------------------------------------------------------------------------ | ------ | ------- | --------- | ------- |
+| _Worked on:_ [zxing-cpp][zxing-cpp], test images                         | 17     | 17      | 17        | 0       |
+| **Held out:** [Dynamsoft][dynamsoft], made up                            | 341    | 479     | **471**   | 0       |
+| **Held out:** [BoofCV][boofcv-microqr], photographs of sheets of symbols | 8      | 1,041   | **1,029** | 0       |
+
+The labels of the last set say where the symbols are and not what they say. All twelve that were missed are cut off by the edge of the photograph or end right at it. Its misreads were counted against the eight texts that are on those sheets, as [the notes](plan/micro-qr.md#held-out-sets) say.
+
+**Nothing was read that was not there** in the 1,504 images of QR codes from five of our other sets, nor in 1,500 images picked from all of them. The second is a sample, so it says that false reads are rare and not that there are none.
+
+### Limits
+
+- **Damage to the finder or to the strip beside it is the weak spot.** The strip says which version and level a symbol is, and there is one copy of it where QR has two. Five of the eight missed in the first held-out set had a patch there.
+- **It needs a little paper on every side.** A symbol cut out with none at all is read if it is the whole image, and one that ends at the edge of a photograph mostly is not.
+- **Tight curves are mostly missed,** and so are many symbols with the hard edge of a shadow across them.
+- **It returns one symbol per image**, the first that reads.
+- **In a picture full of QR codes it may not be found.** The search gives up on a view after 48 finder patterns.
+- **The default 120ms is enough for most images.** On one thread of a desktop it read all 17 images worked on, and 470 of the 471 that were read in the first held-out set.
+- **The budget can be overrun by the length of one step.** With the default of 120ms, patterns made up to be slow ran over by up to 19ms at three megapixels and by up to 62ms at twelve. With a longer budget it can be more, because it may run out in a longer step: up to 110ms at twelve megapixels, and up to 222ms at 48.
+- **Without a budget, an image made to waste time can take very long:** 19 to 23s for the worst that we made, of three megapixels, and there may be worse. Honest images are quicker: of the 1,500 without a symbol, half took under 0.12s and the worst took 2.5s. For still images set a second or two, not `0`, unless you know what they hold.
+
+```bash
+yarn corpus:microqr                          # fetch the set worked on and one held out
+yarn corpus:dynamsoft                        # and the other one held out
+yarn bench:microqr                           # the set worked on
+yarn bench:microqr --held-out                # the ones held out
+yarn bench:microqr --false-reads --sample 1500  # images without one
+```
+
+How it finds a symbol, and what was tried, is in [plan/micro-qr.md](plan/micro-qr.md).
+
 ## 🤝 Pairing with hanko
 
 [`@saeris/hanko`][hanko] implements the OAuth 2.0 Device Authorization Grant: a device shows a QR, and someone approves it from their phone. handoku can read that QR. hanko's approval client takes any scanner by injection, so neither package depends on the other, and [hanko's README][hanko] covers the adapter between them.
@@ -573,6 +643,7 @@ A phone needs the second one: a camera only opens over HTTPS or on `localhost`. 
 | Every barcode  | `yarn bench:linear`          | Each format over every corpus; reports false positives as well.    |
 | Data Matrix    | `yarn bench:datamatrix`      | Photographs and made-up images; lists every misread.               |
 | Aztec          | `yarn bench:aztec`           | Photographs and made-up images; lists every misread.               |
+| Micro QR       | `yarn bench:microqr`         | Photographs and made-up images; lists every misread.               |
 | Decode profile | `yarn bench`                 | Still images, for `deoptkit`.                                      |
 | False reads    | `node bench/false-reads.mjs` | QR symbols read from photographs that have none.                   |
 
@@ -584,15 +655,17 @@ yarn corpus:barcodes  # the ArTe-Lab barcode corpus (~226 MB, CC BY 3.0)
 yarn corpus:blackbox  # the ZXing and zxing-cpp test images (~121 MB, Apache-2.0)
 yarn corpus:datamatrix # three Data Matrix sets (CC BY 4.0 and CC BY-SA 2.5)
 yarn corpus:aztec     # two Aztec sets (~524 MB, CC BY-SA 2.5)
+yarn corpus:microqr   # two Micro QR sets (~5 MB, Apache-2.0 and CC BY 4.0)
 ```
 
-The design and coverage notes are in [`plan/`](plan): [the QR decoder's design](plan/qr-decoder.md), [QR coverage](plan/qr-coverage.md), [linear coverage](plan/linear-coverage.md), [Data Matrix](plan/data-matrix.md), [Aztec](plan/aztec.md) and [the method](plan/method.md).
+The design and coverage notes are in [`plan/`](plan): [the QR decoder's design](plan/qr-decoder.md), [QR coverage](plan/qr-coverage.md), [linear coverage](plan/linear-coverage.md), [Data Matrix](plan/data-matrix.md), [Aztec](plan/aztec.md), [Micro QR](plan/micro-qr.md) and [the method](plan/method.md).
 
 ## 🥂 License
 
 [MIT][license] © [Drake Costa][personal-website]
 
 [boofcv]: https://boofcv.org/index.php?title=Performance:QrCode
+[boofcv-microqr]: https://boofcv.org/notwiki/regression/fiducial/microqr_v1.zip
 [zxing]: https://github.com/zxing/zxing
 [zxing-cpp]: https://github.com/zxing-cpp/zxing-cpp
 [karrach]: https://www.mdpi.com/2313-433X/7/9/163

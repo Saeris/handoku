@@ -42,6 +42,7 @@ export default defineConfig({
       manifest.exports["./aztec"].import["@saeris/handoku-source"],
       manifest.exports["./datamatrix"].import["@saeris/handoku-source"],
       manifest.exports["./linear"].import["@saeris/handoku-source"],
+      manifest.exports["./microqr"].import["@saeris/handoku-source"],
       manifest.exports["./worker"].import["@saeris/handoku-source"]
     ],
     clean: true,
