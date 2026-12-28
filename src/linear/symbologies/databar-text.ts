@@ -27,6 +27,7 @@ const ISO_SYMBOLS = `!"%&'()*+,-./:;<=>?_ `;
 /** The identifiers of the date in each pair of layouts that has one. */
 const DATES = [`11`, `13`, `15`, `17`];
 
+/** The number in so many bits. There have to be that many, which whoever asks makes sure of first: with none left it would be `NaN`, and with fewer another number. */
 const numberIn = (bits: string, from: number, length: number): number =>
   Number.parseInt(bits.slice(from, from + length), 2);
 
@@ -49,10 +50,10 @@ const readCharacters = (bits: string, from: number): string | null => {
     if (set === `digits`) {
       if (left < 7) {
         // Too little for a pair: one last digit, or the latch and what there is room for of the padding, and nothing else.
-        const last = numberIn(bits, at, 4);
+        const last = left < 4 ? 0 : numberIn(bits, at, 4);
         const rest = bits.slice(at + 4);
-        if (left < 4 || last === 0) {
-          if (last !== 0 || !PADDING.startsWith(rest)) return null;
+        if (last === 0) {
+          if (!`0000${PADDING}`.startsWith(bits.slice(at))) return null;
           break;
         }
         if (last > 10 || rest.includes(`1`)) return null;
@@ -104,8 +105,9 @@ const readCharacters = (bits: string, from: number): string | null => {
           : five < 29
             ? ([ISO_LETTERS, 64, 7] as const)
             : ([ISO_SYMBOLS, 232, 8] as const);
+      if (length > left) return null;
       const character = table.charAt(numberIn(bits, at, length) - first);
-      if (at + length > bits.length || character === ``) return null;
+      if (character === ``) return null;
       text += character;
       at += length;
     }
@@ -156,6 +158,13 @@ const readWeight = (bits: string): string | null => {
   return `${element}${DATES[layout >> 1]}${padded(year, 2)}${padded(month, 2)}${padded(day, 2)}`;
 };
 
+/** Bits up to where the characters start, in the layouts that have those after a GTIN. */
+const BEFORE_CHARACTERS: Readonly<Record<string, number>> = {
+  1: 48,
+  "01100": 50,
+  "01101": 60
+};
+
 /**
  * What the bits of a symbol say, as GS1 element strings run together, or `null` where they are not a message.
  *
@@ -191,6 +200,9 @@ export const readExpandedText = (
     const text = readCharacters(bits, at);
     return text !== null && isElements(text) ? text : null;
   }
+
+  // The smallest symbol has thirty-six bits, which is fewer than these layouts always fill.
+  if (bits.length < BEFORE_CHARACTERS[layout]) return null;
 
   if (layout === `1`) {
     const gtin = readGtin(numberIn(bits, at, 4), bits, at + 4);

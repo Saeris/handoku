@@ -145,6 +145,17 @@ describe(`gS1 DataBar Expanded`, () => {
     expect(read(widths)).toBeNull();
   });
 
+  it.each([
+    `111326121184111114124332151131114812113153111`,
+    `111213261184115212213121413312114811221325111`
+  ])(
+    `refuses sound bars too few for what they announce, because a caller must never be handed text that no encoder could have meant: %s`,
+    (widths) => {
+      // WHY: four characters whose bits say that a GTIN starts, which takes five. These came back as 015231258212NaNNaN and 012398237028NaNNaN.
+      expect(read(Array.from(widths, Number))).toBeNull();
+    }
+  );
+
   it(`is not read from half of its height being another symbol's, which would be two readings of one`, () => {
     const top = renderWidths(encodeGS1DataBarExpanded(`(10)ABC`), {
       height: 3

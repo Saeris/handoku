@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { readExpandedText } from "../linear/symbologies/databar-text.js";
+import { randoms } from "./helpers/linear.js";
 
 const binary = (value: number, length: number): string =>
   value.toString(2).padStart(length, `0`);
@@ -114,6 +115,13 @@ describe(`the text of a DataBar Expanded`, () => {
     expect(
       read(`00`, `${digits.slice(0, 49) + binary(4, 4)}1`, { fill: `0` })
     ).toBeNull();
+    // Ten is the nine, and what is above it would be printed as two digits.
+    expect(read(`00`, digits.slice(0, 49) + binary(10, 4), { fill: `0` })).toBe(
+      `101234567890129`
+    );
+    expect(
+      read(`00`, digits.slice(0, 49) + binary(11, 4), { fill: `0` })
+    ).toBeNull();
   });
 
   it.each([
@@ -208,6 +216,38 @@ describe(`bits that are no message`, () => {
     expect(readExpandedText(`00000${FIELD}001`, 4)).toBeNull();
   });
 
+  it(`are refused when there are fewer than the layout fills, because a caller must never be handed a number read from bits that are not there`, () => {
+    // WHY: the smallest symbol has thirty-six bits and a GTIN with its digits needs forty-eight. The rest of it came back as `NaN`, padded to three characters like any other group, from one in thirteen of such symbols with sound bars and any content.
+    const gtin = binary(1, 4) + GTIN;
+    expect(readExpandedText(`0100${gtin.slice(0, 32)}`, 4)).toBeNull();
+    expect(readExpandedText(`0110${gtin}`, 5)).toBe(`0110012345678902`);
+    // The same for the two with a price: forty-eight bits, and for the second sixty and no amount.
+    for (const layout of [`01100`, `01101`]) {
+      expect(readExpandedText(`0${layout}10${GTIN}`, 5)).toBeNull();
+    }
+    expect(
+      readExpandedText(`00110100${GTIN}${binary(2, 2)}${binary(40, 10)}`, 6)
+    ).toBeNull();
+  });
+
+  it(`spell text or nothing whatever they are, because one wrong symbol in 211 gets this far`, () => {
+    const next = randoms(17);
+    let spelt = 0;
+    for (let trial = 0; trial < 40_000; trial++) {
+      const characters = 3 + (trial % 5);
+      const bits = Array.from({ length: characters }, () =>
+        binary(Math.floor(next() * 4096), 12)
+      ).join(``);
+      const text = readExpandedText(bits, characters + 1);
+      if (text === null) continue;
+      spelt++;
+      expect(text.replaceAll(`\u001D`, ``)).toMatch(/^\d\d[ -~]*$/u);
+      expect(text).not.toMatch(/NaN|undefined/u);
+      if (bits[1] === `1`) expect(text).toMatch(/^01\d{14}(?:\d\d|$)/u);
+    }
+    expect(spelt).toBeGreaterThan(1000);
+  });
+
   it(`are refused when a group of three digits is a thousand or more`, () => {
     const wrong = GTIN.slice(0, 30) + binary(1000, 10);
     expect(readFixed(`0100`, wrong + binary(1750, 15))).toBeNull();
@@ -245,6 +285,18 @@ describe(`bits that are no message`, () => {
     expect(read(`00`, batch, { mode: `letters` })).toBeNull();
     expect(read(`00`, pairs(`10`, `5F`, `2F`, `21`))).toBeNull();
     expect(read(`00`, ``)).toBeNull();
+    // Nor after the layouts that write the first identifiers themselves.
+    const letters = TO_LETTERS + short(`ABC`);
+    const gtin = binary(1, 4) + GTIN;
+    expect(read(`1`, gtin + letters, { mode: `letters` })).toBeNull();
+    expect(read(`1`, gtin + pairs(`10`) + letters, { mode: `letters` })).toBe(
+      `011001234567890210ABC`
+    );
+    const price = GTIN + binary(2, 2) + pairs(`79`, `5F`);
+    expect(read(`01100`, price + letters, { mode: `letters` })).toBeNull();
+    expect(
+      read(`01100`, price + pairs(`10`) + letters, { mode: `letters` })
+    ).toBe(`${ITEM}3922795\u001D10ABC`);
   });
 
   it(`are refused when a price is not a number, or is missing`, () => {
