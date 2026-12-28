@@ -4,7 +4,7 @@
 
 [![CI status][ci_badge]][ci] [![npm][npm_badge]][npm] [![License][license_badge]][license]
 
-A QR code, Micro QR, Data Matrix, Aztec and product barcode reader with no dependencies: pixels in, string out.
+A QR code, Micro QR, Data Matrix, Aztec, PDF417 and product barcode reader with no dependencies: pixels in, string out.
 
 </div>
 
@@ -19,6 +19,7 @@ A QR code, Micro QR, Data Matrix, Aztec and product barcode reader with no depen
 | `@saeris/handoku/datamatrix` | Data Matrix: parts, electronics, medicines and postage   |
 | `@saeris/handoku/aztec`      | Aztec: train, plane and event tickets                    |
 | `@saeris/handoku/microqr`    | Micro QR: circuit boards, small parts and tiny labels    |
+| `@saeris/handoku/pdf417`     | PDF417: driving licences, boarding passes and parcels    |
 | `@saeris/handoku/worker`     | `serveDecoder`, to run decoding off the main thread      |
 
 ## 📦 Install
@@ -644,6 +645,7 @@ A phone needs the second one: a camera only opens over HTTPS or on `localhost`. 
 | Data Matrix    | `yarn bench:datamatrix`      | Photographs and made-up images; lists every misread.               |
 | Aztec          | `yarn bench:aztec`           | Photographs and made-up images; lists every misread.               |
 | Micro QR       | `yarn bench:microqr`         | Photographs and made-up images; lists every misread.               |
+| PDF417         | `yarn bench:pdf417`          | Photographs and made-up images; lists every misread.               |
 | Decode profile | `yarn bench`                 | Still images, for `deoptkit`.                                      |
 | False reads    | `node bench/false-reads.mjs` | QR symbols read from photographs that have none.                   |
 
@@ -656,9 +658,10 @@ yarn corpus:blackbox  # the ZXing and zxing-cpp test images (~121 MB, Apache-2.0
 yarn corpus:datamatrix # three Data Matrix sets (CC BY 4.0 and CC BY-SA 2.5)
 yarn corpus:aztec     # two Aztec sets (~524 MB, CC BY-SA 2.5)
 yarn corpus:microqr   # two Micro QR sets (~5 MB, Apache-2.0 and CC BY 4.0)
+yarn corpus:pdf417    # three small PDF417 sets (19 images, ~37 MB)
 ```
 
-The design and coverage notes are in [`plan/`](plan): [the QR decoder's design](plan/qr-decoder.md), [QR coverage](plan/qr-coverage.md), [linear coverage](plan/linear-coverage.md), [Data Matrix](plan/data-matrix.md), [Aztec](plan/aztec.md), [Micro QR](plan/micro-qr.md) and [the method](plan/method.md).
+The design and coverage notes are in [`plan/`](plan): [the QR decoder's design](plan/qr-decoder.md), [QR coverage](plan/qr-coverage.md), [linear coverage](plan/linear-coverage.md), [Data Matrix](plan/data-matrix.md), [Aztec](plan/aztec.md), [Micro QR](plan/micro-qr.md), [PDF417](plan/pdf417.md) and [the method](plan/method.md).
 
 ## 🥂 License
 

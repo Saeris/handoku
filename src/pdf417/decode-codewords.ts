@@ -47,15 +47,12 @@ export const decodePdf417 = (
   expired: () => boolean = never
 ): Pdf417DecodeResult | null => {
   const { length } = codewords;
-  if (
-    !Number.isInteger(errorCorrectionLevel) ||
-    errorCorrectionLevel < 0 ||
-    errorCorrectionLevel > MAX_LEVEL
-  ) {
+  if (!Number.isInteger(errorCorrectionLevel) || errorCorrectionLevel < 0) {
     return null;
   }
   const checks = checksOf(errorCorrectionLevel);
   const dataLength = length - checks;
+  // This rules out a level over the highest as well, which would have more check codewords than a symbol has room for.
   if (dataLength < 1 || length >= CODEWORDS) return null;
 
   const block = new Uint16Array(length);

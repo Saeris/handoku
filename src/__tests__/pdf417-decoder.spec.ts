@@ -282,11 +282,11 @@ describe(`pictures that are not what was printed`, () => {
     expect(cornerError(symbol?.cornerPoints, corners)).toBeLessThan(16);
   });
 
-  it(`reads faint print under a shadow, where no one threshold does`, () => {
+  it(`reads print hardly darker than its paper under a shadow, where no one threshold does`, () => {
     const { image } = place(encode(), 3, 4);
     const data = image.data.map((value, i) => {
       const shade = 1 - (0.5 * (i % image.width)) / image.width;
-      return (110 + (value * 40) / 255) * shade;
+      return (110 + (value * 22) / 255) * shade;
     });
     expect(decoder.decode({ ...image, data })?.value).toBe(TEXT);
   });

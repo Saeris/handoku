@@ -252,13 +252,23 @@ describe(`character sets`, () => {
   });
 
   it(`apply from the middle of a run of bytes, without upsetting which of them go by sixes`, () => {
-    const payload = payloadOf(927, 7, 901, 0xef, 927, 9, 0xe1);
-    expect(payload?.value).toBe(`яα`);
+    // Five bytes, which with the number of the character set would be six.
+    const payload = payloadOf(901, 104, 101, 108, 108, 927, 9, 0xe1);
+    expect(payload?.value).toBe(`hellα`);
   });
 
-  it(`are guessed over the whole message, because a mode change can fall inside a character`, () => {
-    // The two bytes of é, one in a mode of its own.
-    expect(payloadOf(901, 0xc3, 901, 0xa9)?.value).toBe(`é`);
+  it(`apply across a change of mode, because one can fall inside a character`, () => {
+    // In Shift JIS the second byte of ア is that of the letter A, which is shorter written as text.
+    const payload = payloadOf(927, 20, 913, 0x83, pair(0, 29));
+    expect(payload?.value).toBe(`ア`);
+    expect(runsOf(payload)).toStrictEqual([
+      [`byte`, 1],
+      [`text`, 1]
+    ]);
+  });
+
+  it(`are guessed where none is declared, as UTF-8 if it can be that and as Latin-1 if not`, () => {
+    expect(payloadOf(901, 0xc3, 0xa9)?.value).toBe(`é`);
     expect(payloadOf(901, 0xe9)?.value).toBe(`é`);
   });
 });
