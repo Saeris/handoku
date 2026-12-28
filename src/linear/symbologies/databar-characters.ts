@@ -42,7 +42,7 @@ const waysTo = (
 /**
  * Where these widths come in the list of all the ways to divide their total, in order.
  *
- * That is all the value of half a character is. The specification computes it with binomials; counting reaches the same number. The longest list has seventeen thousand entries, and only symbols that passed everything else are counted. `null` where the widths are not in the list.
+ * That is all the value of half a character is. The specification computes it with binomials; counting reaches the same number. The longest list has seventeen thousand entries, and only symbols that passed everything else are counted. `null` where one is wider than `widest`. That a single module is among them where there has to be is not looked at, because {@link readElements} finds the widths by it.
  */
 export const rankOf = (
   widths: readonly number[],
@@ -65,7 +65,7 @@ export const rankOf = (
     left -= width;
     needed &&= width > 1;
   }
-  return needed ? null : rank;
+  return rank;
 };
 
 /** Runs that were read, whatever they mean. */

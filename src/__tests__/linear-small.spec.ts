@@ -253,6 +253,13 @@ describe(`a symbol of another format too small to be sure of`, () => {
     [`databar`, `05556405911380`, 1.65, 0.19],
     [`databar_expanded`, `01964640980033863103021574`, 1.9, 0],
     [`databar_limited`, `19722051676543`, 1.9, -0.17],
+    // The next three are lost when the ink is not measured and taken off.
+    [`databar`, `09959702311628`, 1.77, -0.22],
+    [`databar_expanded`, `01919061481912233103021486`, 1.9, -0.23],
+    [`databar_limited`, `17939779032243`, 2.1, 0.23],
+    // And these when a finder may not be out by a module, which is a pixel here.
+    [`databar`, `00422472924040`, 1.95, -0.18],
+    [`databar_expanded`, `01955677230695573103020147`, 2.2, -0.15],
     [`code_39`, `XVS`, 1.01, -0.02],
     [`code_39`, `C C`, 1.53, 0.11]
   ] as const)(
@@ -298,6 +305,14 @@ describe(`a symbol of another format too small to be sure of`, () => {
       expect(right).toBeGreaterThan(least);
     }
   );
+});
+
+describe(`a DataBar Expanded whose check character is one of two that fit as well`, () => {
+  it(`is refused though it would be right this time, because the check character says how the others are to be read`, () => {
+    expect(
+      readSmall(`databar_expanded`, `01921502921583903103025801`, 1.65, 0.01)
+    ).toBeUndefined();
+  });
 });
 
 describe(`a DataBar Limited with a module taken from some elements and given to others`, () => {

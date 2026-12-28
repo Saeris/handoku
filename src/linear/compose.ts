@@ -29,7 +29,7 @@ export interface SweepOptions {
   /**
    * Milliseconds to spend before giving up, or `0` for no limit.
    *
-   * Honoured to within about ten milliseconds: it is checked after every row read and every eight rows of pixels prepared, so it can only be overrun by one of those. A budget therefore bounds the time taken, not just the work started.
+   * It is checked after every row read and every eight rows of pixels prepared, so it can only be overrun by one of those, and a budget bounds the time taken, not just the work started. How long one takes depends on how wide the image is. On a desktop, pictures of twelve megapixels made up to be slow ran over by up to 4 milliseconds and lines of 120,000 pixels by up to 16. The first few images can take longer, while the engine is still compiling: 14 was seen on the former and 56 on the latter.
    */
   timeBudgetMs?: number;
 

@@ -1,6 +1,7 @@
 import { encodeGS1DataBarExpanded } from "etiket";
 import { describe, expect, it } from "vite-plus/test";
 import { createLinearDecoder } from "../linear/decoder.js";
+import { databarExpanded } from "../linear/symbologies/databar-expanded.js";
 import type { DecodedSymbol, GrayImage } from "../types.js";
 import { renderWidths, rotate } from "./helpers/linear.js";
 
@@ -155,6 +156,35 @@ describe(`gS1 DataBar Expanded`, () => {
       expect(read(Array.from(widths, Number))).toBeNull();
     }
   );
+
+  it(`refuses a character past twelve bits, because only the check character has those`, () => {
+    // WHY: its checksum holds and it would spell 18954 and 879.
+    const widths = `121415112184114111315112162221114813223321111`;
+    expect(read(Array.from(widths, Number))).toBeNull();
+  });
+
+  it(`refuses a symbol that the row ends in, though the row before it left the rest behind`, () => {
+    // WHY: one buffer holds every row in turn, and what is past the end of this one is of another.
+    const bars = encodeGS1DataBarExpanded(`(10)ABCDEFGH`);
+    // It ends with the guard bar, or with a space after that which the paper takes in.
+    const widths = [
+      30,
+      ...bars
+        .slice(0, bars.length - 1 + (bars.length % 2))
+        .map((width) => width * 3),
+      30
+    ];
+    const edges = [0];
+    for (const width of widths) edges.push((edges.at(-1) ?? 0) + width);
+    const row = {
+      count: widths.length,
+      widths: Int32Array.from(widths),
+      edges: Int32Array.from(edges)
+    };
+    const { read: readRow } = databarExpanded();
+    expect(readRow(row)?.value).toBe(`10ABCDEFGH`);
+    expect(readRow({ ...row, count: row.count - 4 })).toBeNull();
+  });
 
   it(`is not read from half of its height being another symbol's, which would be two readings of one`, () => {
     const top = renderWidths(encodeGS1DataBarExpanded(`(10)ABC`), {

@@ -78,8 +78,7 @@ const BETWEEN = 8;
 /** How much the module size may differ from one row to the next. */
 const UNEVEN = 0.15;
 
-const isSame = (a: Strip, b: Strip): boolean =>
-  a.backwards === b.backwards && a.key === b.key;
+const isSame = (a: Strip, b: Strip): boolean => a.key === b.key;
 
 /** Whether two different things were read in the same place. One of them is wrong, and nothing says which. */
 const isClash = (a: Strip, b: Strip): boolean =>

@@ -1,11 +1,14 @@
 import {
+  encodeGS1DataBarExpanded,
   encodeGS1DataBarExpandedStacked,
   encodeGS1DataBarOmni,
   encodeGS1DataBarStacked,
   encodeGS1DataBarStackedOmni
 } from "etiket";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { composeLinearDecoder } from "../linear/compose.js";
 import { createLinearDecoder } from "../linear/decoder.js";
+import { databar } from "../linear/symbologies/databar.js";
 import type { DecodedSymbol, GrayImage } from "../types.js";
 import {
   randoms,
@@ -31,6 +34,11 @@ const times = (count: number, row: Row): Row[] =>
   Array.from({ length: count }, () => row);
 const clear = (count: number): Row =>
   Array.from({ length: count }, () => false);
+
+/** The same bars with so many pixels to the module, or further to the right. */
+const wider = (row: Row, by: number): Row =>
+  row.flatMap((dark) => Array.from({ length: by }, () => dark));
+const aside = (row: Row): Row => [...clear(150), ...row];
 
 const GTIN = `09501101530003`;
 const OTHER = `00012345678905`;
@@ -204,6 +212,123 @@ describe(`gS1 DataBar on two rows`, () => {
     ];
     expect(readLines(lines(4))?.value).toBe(GTIN);
     expect(readLines(lines(3))).toBeNull();
+    // A caller who asks for more agreement asks for it here as well.
+    const strict = createLinearDecoder({
+      timeBudgetMs: 0,
+      agreement: 5,
+      formats: [`databar`]
+    });
+    const picture = (count: number): GrayImage =>
+      renderModules(
+        lines(count).map((row) => row.flatMap((dark) => [dark, dark, dark])),
+        { scale: 1, quiet: 20 }
+      );
+    expect(strict.decode(picture(10))?.value).toBe(GTIN);
+    expect(strict.decode(picture(9))).toBeNull();
+  });
+
+  it(`reads two of the same symbol one above the other, as on a sheet of one product's stickers`, () => {
+    // WHY: their rows read the same, and a row that was followed across another one into its double would be in the same place as that one.
+    const rows = halves(GTIN);
+    expect(read(stack([...rows, ...rows], 4))?.value).toBe(GTIN);
+  });
+
+  it(`reads two symbols side by side, though each is only seen where the other one is not`, () => {
+    // WHY: a line gives one row, the first in it. Two rows at the same height are a contradiction in the same place only.
+    const [top, bottom] = halves(GTIN);
+    const [others] = halves(OTHER);
+    const beside: Row = [...clear(60), ...others];
+    const rows = Array.from({ length: 16 }, (_, y) =>
+      y % 2 === 1 ? top : beside
+    );
+    expect(readLines([...rows, [], ...times(8, bottom)])?.value).toBe(GTIN);
+  });
+
+  it(`takes the next row and not the one after it, which is of the next symbol`, () => {
+    // WHY: small stickers are printed so close that a row and the one after it are both near enough.
+    const [top, bottom] = halves(GTIN);
+    const [others] = halves(OTHER);
+    // The first row is the last to be found, because the search starts in the middle.
+    const sheet = [
+      ...times(4, top),
+      [],
+      ...times(3, bottom),
+      [],
+      ...times(16, others)
+    ];
+    expect(read(sheet)?.value).toBe(GTIN);
+  });
+
+  it(`reads it from an angle, where the lower row is nearer and so a little larger`, () => {
+    const [top, bottom] = halves(GTIN);
+    const rows = [
+      ...times(40, wider(top, 10)),
+      ...times(8, []),
+      ...times(40, wider(bottom, 11))
+    ];
+    expect(read(rows, { scale: 1, quiet: 60 })?.value).toBe(GTIN);
+  });
+
+  it(`does not take two of the same row, one beside and below the other, for one that leans too far to be read`, () => {
+    // WHY: how far apart two rows may be grows with how much they lean. Two copies of a row look like one that leans by any amount, and then a row anywhere below would be the next.
+    const [top, bottom] = halves(GTIN);
+    const rows = (gap: number): Row[] => [
+      ...times(4, top),
+      ...times(4, aside(top)),
+      ...times(gap, []),
+      ...times(4, aside(bottom))
+    ];
+    expect(read(rows(2))?.value).toBe(GTIN);
+    expect(read(rows(60))).toBeNull();
+  });
+
+  it(`stops at sixty-four rows, because every new one is compared with all of them and a picture can be made of nothing else`, () => {
+    const rows = (count: number): Row[] => [
+      ...Array.from({ length: count }, (_, i) =>
+        times(4, halves(String(i * 7_919_000_003).padStart(13, `0`))[0])
+      ).flat(),
+      // The search starts in the middle, so this one is among the last.
+      ...stack(halves(GTIN))
+    ];
+    expect(read(rows(40))?.value).toBe(GTIN);
+    expect(read(rows(80))).toBeNull();
+  });
+
+  it(`looks at the clock on every line it follows a row along, because a row can be as high as the picture`, () => {
+    // WHY: a clock that only reading a line moves, and a budget of twenty lines.
+    let now = 0;
+    const clock = vi.spyOn(performance, `now`).mockImplementation(() => now);
+    const { stack: reader, ...symbology } = databar();
+    try {
+      const slow = composeLinearDecoder({
+        timeBudgetMs: 20,
+        symbologies: [
+          {
+            ...symbology,
+            stack: reader && {
+              ...reader,
+              begin: (source, ...rest) =>
+                reader.begin(
+                  {
+                    ...source,
+                    read: (index, row) => {
+                      now++;
+                      return source.read(index, row);
+                    }
+                  },
+                  ...rest
+                )
+            }
+          }
+        ]
+      });
+      const [top] = halves(GTIN);
+      expect(slow.decode(renderModules(times(300, top)))).toBeNull();
+      expect(now).toBeGreaterThan(20);
+      expect(now).toBeLessThan(24);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it(`asks for paper on both sides of each row or the edge of the frame, because half of a symbol on one row looks the same`, () => {
@@ -358,6 +483,72 @@ describe(`gS1 DataBar Expanded on several rows`, () => {
         expect(read(print(other))).toBeNull();
       }
     }
+  });
+
+  it.each([
+    [
+      `whose checksum says there is one character more`,
+      `0144897488263645`,
+      `11131442118411222131421 1133211223114632241421111 123312411364111`
+    ],
+    [
+      `whose checksum says there is one character less`,
+      `0110426619078228553`,
+      `16111411218411123411231 1133232211114631111233511 13113121536411211451121`
+    ],
+    [
+      `with a row that starts with a bar where a space should be`,
+      `0119575175290733`,
+      `13162112118411125131221 13311111636411321221151 131244111364111`
+    ],
+    [
+      `with a value past twelve bits left of a finder`,
+      `0104161959856448`,
+      `12271112118411122411511 1114121215114632411511211 114211422364111`
+    ],
+    [
+      `with a value past twelve bits right of a finder`,
+      `0100113600182219`,
+      `15211214118411222411411 1113523111114631141513111 171123111364111`
+    ]
+  ])(
+    `refuses one %s, because no encoder makes that and it would spell %s`,
+    (_, text, bars) => {
+      // WHY: the checksum holds in each of these, and the bits do spell a text.
+      const rows = bars.split(` `).map((row) => Array.from(row, Number));
+      expect(read(print(rows))?.value).not.toBe(text);
+      expect(read(print(rows))).toBeNull();
+    }
+  );
+
+  it(`reads one of a pair to a row drawn by hand like those, or refusing all of them would pass`, () => {
+    const rows =
+      `13271111118411522121221 1124134111114631332114211 111432411364111`
+        .split(` `)
+        .map((row) => Array.from(row, Number));
+    expect(read(print(rows))?.value).toBe(`0113546482459485`);
+  });
+
+  it(`stops within its time on a line of pairs without an end, because a line is as long as the picture`, () => {
+    // WHY: each pair could be the first of a row, and each was once followed to the end of the line. This took five seconds.
+    const pairs = encodeGS1DataBarExpanded(`(10)12345678901234567890`).slice(
+      22,
+      64
+    );
+    const line = [1, 1, ...Array.from({ length: 900 }, () => pairs).flat()];
+    const image = renderWidths(line, { scale: 1, height: 16 });
+    expect(image.width).toBeGreaterThan(50_000);
+    const quick = createLinearDecoder({
+      timeBudgetMs: 20,
+      formats: [`databar_expanded`]
+    });
+    let best = Infinity;
+    for (let i = 0; i < 5; i++) {
+      const started = performance.now();
+      expect(quick.decode(image)).toBeNull();
+      best = Math.min(best, performance.now() - started);
+    }
+    expect(best).toBeLessThan(40);
   });
 
   it(`reads it with a scratch along a row, which is then seen as two`, () => {

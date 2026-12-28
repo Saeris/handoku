@@ -20,7 +20,7 @@ import {
 } from "../linear/patterns.js";
 import { code128 } from "../linear/symbologies/code-128.js";
 import { eanUpc } from "../linear/symbologies/ean-upc.js";
-import type { Symbology } from "../linear/symbology.js";
+import type { Symbology, SymbologyMatch } from "../linear/symbology.js";
 import type { BarcodeFormat, GrayImage } from "../types.js";
 import {
   noise,
@@ -136,6 +136,35 @@ describe(`composing a decoder`, () => {
     const parcels = composeLinearDecoder({ symbologies: [code128()] });
     expect(parcels.decode(parcel)?.value).toBe(`PARCEL-1`);
     expect(parcels.decode(product)).toBeNull();
+  });
+
+  it(`offers a line to what joins several rows only where no whole symbol was read in it, so that formats on one row see what they saw before`, () => {
+    const product = renderWidths(ean13(`5901234123457`), { height: 8 });
+    const match: SymbologyMatch = {
+      value: `joined`,
+      format: `databar`,
+      start: 0,
+      end: 1,
+      error: 0,
+      caution: 1,
+      wanted: true
+    };
+    const stacking = (symbology: Symbology): Symbology => ({
+      ...symbology,
+      stack: {
+        minimumRuns: 1,
+        begin: () => (index) => ({
+          match,
+          first: { match, index },
+          last: { match, index }
+        })
+      }
+    });
+    const decoder = composeLinearDecoder({ symbologies: [stacking(eanUpc())] });
+    expect(decoder.decode(product)?.value).toBe(`5901234123457`);
+    // It is there, and what it says is taken as soon as nothing else is read.
+    const parcel = renderWidths(encodeCode128(`PARCEL-1`), { height: 8 });
+    expect(decoder.decode(parcel)?.value).toBe(`joined`);
   });
 
   it(`refuses an image whose size does not match its data, as every entry point does`, () => {
