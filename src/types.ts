@@ -70,7 +70,9 @@ export type BarcodeFormat =
   | `code_93`
   | `codabar`
   | `itf`
-  | `databar`;
+  | `databar`
+  | `databar_expanded`
+  | `databar_limited`;
 
 /** The data modes a QR symbol's payload is built from: the four of ISO/IEC 18004, and the Chinese mode of GB/T 18284. */
 export type QrMode = `numeric` | `alphanumeric` | `byte` | `kanji` | `hanzi`;

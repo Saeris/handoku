@@ -3,6 +3,8 @@ import {
   encodeCode128,
   encodeCode39,
   encodeCode93,
+  encodeGS1DataBarExpanded,
+  encodeGS1DataBarLimited,
   encodeGS1DataBarOmni,
   encodeITF
 } from "etiket";
@@ -66,7 +68,9 @@ const SAMPLES: readonly (readonly [BarcodeFormat, readonly number[]])[] = [
   [`code_39`, encodeCode39(`WHERE`)],
   [`codabar`, encodeCodabar(`12345`)],
   [`code_93`, encodeCode93(`WHERE`)],
-  [`databar`, encodeGS1DataBarOmni(`2001234567890`)]
+  [`databar`, encodeGS1DataBarOmni(`2001234567890`)],
+  [`databar_expanded`, encodeGS1DataBarExpanded(`(10)WHERE`)],
+  [`databar_limited`, encodeGS1DataBarLimited(`0950110153000`).slice(0, 45)]
 ];
 
 /** The fastest of several attempts, so that a machine busy with something else does not fail a timing test. */
@@ -158,6 +162,8 @@ describe(`agreement`, () => {
     [`code_128`, 2],
     [`code_93`, 2],
     [`databar`, 2],
+    [`databar_expanded`, 2],
+    [`databar_limited`, 2],
     [`itf`, 4],
     [`code_39`, 4],
     [`codabar`, 4]

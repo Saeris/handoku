@@ -11,6 +11,8 @@ import { code128 } from "./symbologies/code-128.js";
 import { code39, type Code39Options } from "./symbologies/code-39.js";
 import { code93 } from "./symbologies/code-93.js";
 import { databar } from "./symbologies/databar.js";
+import { databarExpanded } from "./symbologies/databar-expanded.js";
+import { databarLimited } from "./symbologies/databar-limited.js";
 import { eanUpc, type EanUpcFormat } from "./symbologies/ean-upc.js";
 import { itf, type ItfOptions } from "./symbologies/itf.js";
 import type { Symbology } from "./symbology.js";
@@ -61,6 +63,8 @@ export const createLinearDecoder = ({
   const others = new Map<BarcodeFormat, () => Symbology>([
     [`code_128`, code128],
     [`databar`, databar],
+    [`databar_expanded`, databarExpanded],
+    [`databar_limited`, databarLimited],
     [`code_93`, code93],
     [`itf`, () => itf(itfOptions)],
     [`code_39`, () => code39(code39Options)],

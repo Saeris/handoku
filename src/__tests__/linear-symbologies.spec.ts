@@ -6,6 +6,8 @@ import {
   encodeCode93,
   encodeCode93Extended,
   encodeGS1128,
+  encodeGS1DataBarExpanded,
+  encodeGS1DataBarLimited,
   encodeGS1DataBarOmni,
   encodeITF,
   encodeITF14
@@ -373,7 +375,9 @@ describe(`asking for formats`, () => {
     code_39: encodeCode39(`HELLO39`),
     codabar: encodeCodabar(`1234567`),
     code_93: encodeCode93(`HELLO93`),
-    databar: encodeGS1DataBarOmni(`2001234567890`)
+    databar: encodeGS1DataBarOmni(`2001234567890`),
+    databar_expanded: encodeGS1DataBarExpanded(`(01)20012345678909(10)AB1`),
+    databar_limited: encodeGS1DataBarLimited(`0950110153000`).slice(0, 45)
   } as const;
   const names = Object.keys(samples) as (keyof typeof samples)[];
 

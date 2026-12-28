@@ -35,11 +35,15 @@ import {
   encodeCode93,
   encodeEAN13,
   encodeEAN8,
+  encodeGS1DataBarExpanded,
+  encodeGS1DataBarLimited,
   encodeGS1DataBarOmni,
   encodeITF,
   encodeUPCA,
   encodeUPCE
 } from "etiket";
+
+import { elementsFrom, runTogether, written } from "./gs1.mjs";
 
 const QUIET = 10;
 const HEIGHT = 72;
@@ -85,7 +89,16 @@ const sourcesFor = (next, checkDigit) => {
     code_93: () => make(encodeCode93, digits(3 + below(8))),
     codabar: () => make(encodeCodabar, digits(4 + below(10))),
     itf: () => make(encodeITF, checked(digits(13))),
-    databar: () => make(encodeGS1DataBarOmni, checked(`0${digits(12)}`))
+    databar: () => make(encodeGS1DataBarOmni, checked(`0${digits(12)}`)),
+    databar_expanded: () => {
+      const elements = elementsFrom(below, digits, checked);
+      return [
+        encodeGS1DataBarExpanded(written(elements)),
+        runTogether(elements)
+      ];
+    },
+    databar_limited: () =>
+      make(encodeGS1DataBarLimited, checked(below(2) + digits(12)))
   };
 };
 
@@ -191,7 +204,7 @@ if (isMainThread) {
   const dist = path.resolve(
     option(`--dist`, fileURLToPath(new URL(`../dist`, import.meta.url)))
   );
-  const shards = Math.min(availableParallelism(), 32);
+  const shards = Math.min(availableParallelism(), 16);
   const parts = await Promise.all(
     Array.from(
       { length: shards },
@@ -237,6 +250,8 @@ if (isMainThread) {
     code93,
     composeLinearDecoder,
     databar,
+    databarExpanded,
+    databarLimited,
     eanUpc,
     itf
   } = await import(pathToFileURL(path.join(dist, `linear/index.mjs`)).href);
@@ -248,7 +263,16 @@ if (isMainThread) {
   );
   // Product codes only, and no other reader to find the right answer first: what is asked is what they make of everything else.
   const reader = eanUpc({ formats: [`ean_13`, `ean_8`, `upc_a`, `upc_e`] });
-  const others = [code128(), code39(), code93(), codabar(), itf(), databar()];
+  const others = [
+    code128(),
+    code39(),
+    code93(),
+    codabar(),
+    itf(),
+    databar(),
+    databarExpanded(),
+    databarLimited()
+  ];
 
   const decoders = {
     everything: [reader],
