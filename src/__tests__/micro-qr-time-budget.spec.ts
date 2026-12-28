@@ -108,16 +108,16 @@ describe(`the time budget of the Micro QR decoder`, () => {
   });
 
   it(`goes to a small copy of a large photograph first, because a symbol that fills it is found there in a fraction of the time`, () => {
-    const large = render(rowsOf(encodeWithBwip(`4207`, `M4-L`)), 60);
-    expect(large.width * large.height).toBeGreaterThan(2e6);
+    const large = render(rowsOf(encodeWithBwip(`4207`, `M4-L`)), 100);
+    expect(large.width * large.height).toBeGreaterThan(6e6);
     let looks = 0;
     vi.spyOn(performance, `now`).mockImplementation(() => {
       looks++;
       return 0;
     });
     expect(createMicroQrDecoder().decode(large)?.value).toBe(`4207`);
-    // It looks once a row, and has read the symbol before it could have gone over the whole.
-    expect(looks).toBeLessThan(large.height);
+    // It looks once every few rows: 221 times this way, and 346 if it starts with the largest copy.
+    expect(looks).toBeLessThan(280);
   });
 
   it(`leaves out what takes longest on a large photograph, because each pass over the whole is one step that nothing interrupts`, () => {
@@ -130,9 +130,8 @@ describe(`the time budget of the Micro QR decoder`, () => {
     });
     const decoder = createMicroQrDecoder({ polarity: `dark-on-light` });
     expect(decoder.decode(blank)).toBeNull();
-    const rows = side + side / 2 + side / 4 + side / 8;
-    // Once at each scale, and again for faint print at all of them but the finest and the coarsest.
-    expect(looks).toBeLessThan(rows + side / 2 + side / 4 + 100);
+    // It looks once every few rows: 344 times, and 471 if it goes over the whole for faint print too.
+    expect(looks).toBeLessThan(400);
   });
 });
 

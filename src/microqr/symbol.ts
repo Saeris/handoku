@@ -5,7 +5,6 @@
  */
 
 import {
-  cornersOf,
   fitThrough,
   resize,
   sample,
@@ -69,18 +68,13 @@ const AROUND_COLOURS = Uint8Array.from({ length: AROUND * AROUND }, (_, i) => {
 /** The most of the paper beside a symbol that may look dark. In the middle of something else half of it does. */
 const MAX_DARK = 1 / 3;
 
-/** A larger square of the same grid that starts at the same corner. */
-const extend = ({ grid, bow }: Fit, to: number): Fit | null =>
-  fitThrough(
-    to,
-    [
-      project(grid, 0, 0),
-      project(grid, to, 0),
-      project(grid, to, to),
-      project(grid, 0, to)
-    ],
-    bow
-  );
+/** The corners in the image of a square of a grid, from this many modules along and down to that many. */
+const squareIn = ({ grid }: Fit, from: number, to: number): Corners => [
+  project(grid, from, from),
+  project(grid, to, from),
+  project(grid, to, to),
+  project(grid, from, to)
+];
 
 /** How much lighter the light rings of a finder are than the dark ones. */
 const contrastOf = (image: GrayImage, { grid }: Fit): number => {
@@ -208,7 +202,7 @@ const readFormat = (
       contrast,
       isWhole ? [...ON_THE_WAY, ...AT_LAST] : ON_THE_WAY,
       -1,
-      isWhole,
+      false,
       expired
     );
   };
@@ -221,7 +215,8 @@ const readFormat = (
 
   let fit = fitThrough(FINDER, [a, b, c, d]);
   while (fit !== null && fit.size < side) {
-    fit = extend(fit, Math.min(side, Math.round(fit.size * GROWTH)));
+    const larger = Math.min(side, Math.round(fit.size * GROWTH));
+    fit = fitThrough(larger, squareIn(fit, 0, larger));
     if (fit === null || expired()) return null;
     const colours = coloursOf(fit.size, format);
     const settled = lay(fit, colours);
@@ -238,7 +233,7 @@ const readFormat = (
   const known = coloursOf(side, format);
   const square = { rows: side, columns: side };
   const cornersFor = (whole: Fit): Corners => {
-    const [p, q, r, s] = cornersOf(whole, 1);
+    const [p, q, r, s] = squareIn(whole, 1, side - 1);
     return format.isMirrored ? [p, s, r, q] : [p, q, r, s];
   };
 

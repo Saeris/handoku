@@ -75,15 +75,15 @@ const flatten = ({
   };
 };
 
-/** The outer corners in the image, however the square is bent, or those of the square that is so many modules smaller on every side. */
-export const cornersOf = (fit: Fit, inset = 0): Corners => {
+/** The outer corners in the image, however the square is bent. */
+export const cornersOf = (fit: Fit): Corners => {
   const flat = flatten(fit);
   const at = (x: number, y: number): Point => {
     const place = flat(x, y);
     return project(fit.grid, place.x, place.y);
   };
-  const far = fit.size - inset;
-  return [at(inset, inset), at(far, inset), at(far, far), at(inset, far)];
+  const { size } = fit;
+  return [at(0, 0), at(size, 0), at(size, size), at(0, size)];
 };
 
 /** The brightness of a point of the square, `x` and `y` in modules. */

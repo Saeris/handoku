@@ -214,6 +214,41 @@ describe(`reading a Micro QR symbol from an image`, () => {
     expect(decoder.decode(covered)?.value).toBe(TEXT);
   });
 
+  it(`reads one wrapped nearly out of sight at one side, by bending the grid to what it has made out`, () => {
+    const image = wrap(place(encode(`M4-L`), 8, 90), 0.9);
+    expect(decoder.decode(image)?.value).toBe(TEXT);
+  });
+
+  it(`says where a blurred one is to a third of a module, by laying the grid again once it is known what is under it`, () => {
+    const { image, corners } = place(encode(`M4-L`), 6, 20);
+    const blurred = grainy(blur(blur(blur(image, 3), 3), 3), 4);
+    const symbol = decoder.decode(blurred);
+    expect(symbol?.value).toBe(TEXT);
+    expect(cornerError(symbol?.cornerPoints, corners)).toBeLessThan(2);
+  });
+
+  it(`reads one among more finder patterns than are looked at first, as on a sheet of ordinary QR codes`, () => {
+    const module = 6;
+    const pitch = 14 * module;
+    const side = 6 * pitch;
+    const { image } = place(encode(`M4-M`), 4);
+    const data = new Uint8ClampedArray(side * (side + image.height)).map(
+      (_, i) => {
+        const x = Math.trunc((i % side) / module) % 14;
+        const y = Math.trunc(Math.trunc(i / side) / module) % 14;
+        const ring = Math.max(Math.abs(x - 6), Math.abs(y - 6));
+        const isDark = i < side * side && ring <= 3 && ring !== 2;
+        return isDark ? 0 : 255;
+      }
+    );
+    for (let y = 0; y < image.height; y++) {
+      const row = image.data.subarray(y * image.width, (y + 1) * image.width);
+      data.set(row, (side + y) * side);
+    }
+    const height = side + image.height;
+    expect(decoder.decode({ data, width: side, height })?.value).toBe(TEXT);
+  });
+
   it(`reads one printed so thick or thin that every edge is off by a fifth of a module`, () => {
     const { image } = place(encode(`M4-M`), 5);
     const spread = (pick: (...values: number[]) => number): GrayImage => ({
@@ -338,11 +373,19 @@ describe(`what is not to be read`, () => {
     const [{ x, y }, , far] = corners;
     const [left, top, right, bottom] = [x, y, far.x, far.y].map(Math.round);
     expect(decoder.decode(image)?.value).toBe(TEXT);
-    for (const beside of [
-      [right, top, right + 12, bottom],
-      [left, bottom, right, bottom + 12]
-    ] as const) {
-      expect(decoder.decode(cover(image, [...beside], 0))).toBeNull();
+    const beside = {
+      right: [right, top, right + 12, bottom],
+      below: [left, bottom, right, bottom + 12],
+      above: [left - 12, top - 12, right, top],
+      left: [left - 12, top, left, bottom]
+    } as const;
+    // Next to the finder one side alone may be a coincidence, and is let through.
+    for (const sides of [[`right`], [`below`], [`above`, `left`]] as const) {
+      const crowded = sides.reduce(
+        (drawn, side) => cover(drawn, beside[side], 0),
+        image
+      );
+      expect(decoder.decode(crowded)).toBeNull();
     }
   });
 

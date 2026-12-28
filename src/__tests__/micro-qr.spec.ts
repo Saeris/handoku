@@ -82,7 +82,7 @@ const damage = (
   return { damaged: { ...matrix, bits }, mask };
 };
 
-/** How many codewords can be repaired without knowing which they are. */
+/** How many codewords can be repaired without knowing which they are, by public descriptions of ISO/IEC 18004. */
 const REPAIRS: Readonly<Record<Name, number>> = {
   M1: 0,
   "M2-L": 1,
@@ -92,11 +92,6 @@ const REPAIRS: Readonly<Record<Name, number>> = {
   "M4-L": 3,
   "M4-M": 5,
   "M4-Q": 7
-};
-/** The same less what has to be left over to vouch for the result, which only the smaller ones have to give up. */
-const ALLOWED: Readonly<Record<Name, number>> = {
-  ...REPAIRS,
-  "M3-M": 3
 };
 
 describe.each(NAMES)(`the modules of a %s symbol`, (name) => {
@@ -164,7 +159,7 @@ describe.each(NAMES)(`the modules of a %s symbol`, (name) => {
     const text = `31`;
     const matrix = encodeWithBwip(text, name);
     for (let round = 0; round < 200; round++) {
-      const count = below(random, ALLOWED[name] + 1);
+      const count = below(random, REPAIRS[name] + 1);
       const { damaged } = damage(matrix, name, count, random);
       expect({ count, value: decode(damaged)?.value }).toStrictEqual({
         count,
@@ -172,7 +167,7 @@ describe.each(NAMES)(`the modules of a %s symbol`, (name) => {
       });
     }
     for (let round = 0; round < 500; round++) {
-      const count = ALLOWED[name] + 1 + below(random, 3);
+      const count = REPAIRS[name] + 1 + below(random, 3);
       const { damaged } = damage(matrix, name, count, random);
       // The damage may be to nothing but filler, which cannot make it say anything else.
       expect([undefined, text]).toContain(decode(damaged)?.value);
@@ -217,6 +212,23 @@ describe(`the damage a Micro QR symbol survives`, () => {
     expect(blind).toBe(0);
   });
 
+  it(`is never so much that nothing is left to vouch for the result, because with enough modules in doubt every block can be repaired`, () => {
+    // WHY: a codeword that is known to be wrong costs one check codeword to repair. Without a limit, any fourteen would do for an M4-Q.
+    const random = randoms(17);
+    for (const name of [`M3-M`, `M4-M`, `M4-Q`] as const) {
+      const shape = shapeOf(name);
+      const words = codewordModules(shape);
+      const matrix = encodeWithBwip(`1`, name);
+      for (let round = 0; round < 300; round++) {
+        const mask = new Uint8Array(matrix.bits.length);
+        for (const modules of words.slice(0, shape.checks)) {
+          for (const module of modules) mask[module] = 1;
+        }
+        expect(decode(scrambleData(matrix, random), mask)).toBeNull();
+      }
+    }
+  });
+
   it(`is a few modules of the finder, but not a finder that is not there`, () => {
     const matrix = encodeWithBwip(`HANDOKU`, `M4-M`);
     expect(
@@ -228,9 +240,12 @@ describe(`the damage a Micro QR symbol survives`, () => {
         ])
       )?.value
     ).toBe(`HANDOKU`);
-    const bits = matrix.bits.slice();
-    for (let y = 0; y < 7; y++) bits.fill(0, y * 17, y * 17 + 7);
-    expect(decode({ ...matrix, bits })).toBeNull();
+    // A third of the finder and its separator.
+    const places = Array.from(
+      { length: 64 },
+      (_, i) => [i % 8, i >> 3] as const
+    ).filter(([x, y]) => (x + y) % 3 === 0);
+    expect(decode(flipAt(matrix, places))).toBeNull();
   });
 });
 
@@ -361,7 +376,7 @@ describe(`the bits of a Micro QR symbol`, () => {
     [
       `a run of letters without any letters`,
       `M4-L`,
-      bitsOf([0b001, 3], [0, 5])
+      bitsOf([0, 3], [1, 6], [7, 4], [0b001, 3], [0, 5])
     ],
     [`a mode there is none of`, `M4-L`, bitsOf([0b100, 3], [3, 6])],
     [
