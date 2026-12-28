@@ -1,0 +1,217 @@
+/**
+ * The Micro QR decoder: pixels in, payload out.
+ *
+ * A symbol has one finder pattern, the one that QR has three of. They are found as QR's are, on a thresholded image and at several scales, and then everything is done on the grey image: a module the threshold would have lost is still there when it is read.
+ */
+
+import { squareOf } from "../aztec/finder.js";
+import {
+  binarize,
+  binarizeLocalMean,
+  downscale,
+  enlarge,
+  invertGray,
+  invertMatrix
+} from "../binarize.js";
+import type { Corners } from "../datamatrix/grid.js";
+import { searchFinders, type FinderCandidate } from "../qr/finders.js";
+import type {
+  BitMatrix,
+  DecodedSymbol,
+  GrayImage,
+  MicroQrVersion,
+  Point
+} from "../types.js";
+import { DEFAULT_VERSIONS, type MicroQrDecodeResult } from "./decode-matrix.js";
+import { readSymbol } from "./symbol.js";
+
+/** Options for {@link createMicroQrDecoder}. */
+export interface MicroQrDecoderOptions {
+  /**
+   * Which polarities to attempt.
+   *
+   * `both` by default. Naming one takes less time, and a symbol of the other then fails as silence.
+   */
+  polarity?: `both` | `dark-on-light` | `light-on-dark`;
+
+  /**
+   * Which versions of symbol to accept: `["M2", "M3", "M4"]` by default.
+   *
+   * M1 is left out because there is next to nothing to it, up to five digits and two codewords to check them by. Ask for it if you print it.
+   */
+  versions?: readonly MicroQrVersion[];
+
+  /**
+   * Milliseconds to spend before giving up, or `0` for no limit.
+   *
+   * Defaults to 120ms. The decoder checks the time between steps, so it can overrun by the length of one step.
+   */
+  timeBudgetMs?: number;
+}
+
+/** What a successful decode yields: what the matrix says, and where it is. */
+export interface MicroQrSymbol
+  extends MicroQrDecodeResult, Pick<DecodedSymbol, "cornerPoints"> {
+  readonly format: `micro_qr_code`;
+}
+
+/** A `SymbolDecoder` whose symbols are known to be Micro QR. */
+export interface MicroQrDecoder {
+  decode(image: GrayImage): MicroQrSymbol | null;
+}
+
+/** A scale to search at, and how to threshold it. */
+type View = readonly [
+  scale: number,
+  threshold: (image: GrayImage) => BitMatrix
+];
+
+/** The views that find nearly everything, the most detailed first. */
+const VIEWS: readonly View[] = [1, 2, 4, 8].map((scale) => [scale, binarize]);
+/** For modules under two pixels. */
+const ENLARGED: View = [0.5, binarize];
+/** For symbols too faint for a threshold that ignores low contrast. */
+const FAINT: readonly View[] = [1, 2, 4].map((scale) => [
+  scale,
+  binarizeLocalMean
+]);
+/** Pixels in the first view of a large image. A symbol that fills a good part of twelve megapixels is found in one of them, in a fraction of the time. */
+const FIRST_VIEW = 1_500_000;
+/** Pixels in the largest image to go over for faint symbols, and to enlarge. Each is one step that is not interrupted, and what is that small in an image that large is seldom a symbol. */
+const MAX_FAINT = 2_500_000;
+const MAX_ENLARGED = 1_000_000;
+/** Pixels a module should span while its grid is fitted: fine enough to place, coarse enough that each pixel averages out grain. */
+const MIN_MODULE_PIXELS = 3;
+/** Changes of colour from the middle of a finder to the outside of its dark ring. */
+const RING_END = 3;
+/** How near, in modules, the middles of two finders have to be to count as the same. */
+const SAME = 0.5;
+
+const scaleCorners = ([a, b, c, d]: Corners, by: number): Corners => {
+  const scale = ({ x, y }: Point): Point => ({ x: x * by, y: y * by });
+  return [scale(a), scale(b), scale(c), scale(d)];
+};
+
+/** The views in the order to try them. */
+const viewsFor = ({ width, height }: GrayImage): readonly View[] => {
+  const pixels = width * height;
+  const isWithin =
+    (most: number) =>
+    ([scale]: View): boolean =>
+      pixels / scale ** 2 <= most;
+  const isQuick = isWithin(FIRST_VIEW);
+  return [
+    ...VIEWS.filter(isQuick),
+    ...VIEWS.filter((view) => !isQuick(view)).toReversed(),
+    ...FAINT.filter(isWithin(MAX_FAINT)),
+    ...(pixels <= MAX_ENLARGED ? [ENLARGED] : [])
+  ];
+};
+
+/** Work on one frame, sharing the images derived from it. Nothing outlives the frame, so a caller can reuse its buffer. */
+const readFrame = (
+  original: GrayImage,
+  polarities: readonly boolean[],
+  versions: readonly MicroQrVersion[],
+  expired: () => boolean
+): MicroQrSymbol | null => {
+  const grays = new Map<number, GrayImage>([[1, original]]);
+  const inverses = new Map<number, GrayImage>();
+
+  const imageAt = (scale: number, inverted: boolean): GrayImage => {
+    const cache = inverted ? inverses : grays;
+    const cached = cache.get(scale);
+    if (cached !== undefined) return cached;
+    const made = inverted
+      ? invertGray(imageAt(scale, false))
+      : scale < 1
+        ? enlarge(original, 1 / scale)
+        : downscale(imageAt(scale / 2, false), 2);
+    cache.set(scale, made);
+    return made;
+  };
+
+  const readFinder = (
+    { x, y, module, matrix }: FinderCandidate,
+    scale: number,
+    inverted: boolean
+  ): MicroQrSymbol | null => {
+    const outline = squareOf(matrix, { x, y }, module, RING_END);
+    if (outline === null) return null;
+    let working = 1;
+    while ((module * scale) / (working * 2) >= MIN_MODULE_PIXELS) working *= 2;
+    if (inverted) {
+      // Making the copy to work on is a step of its own, and turning it over is another.
+      imageAt(working, false);
+      if (expired()) return null;
+    }
+    const reading = readSymbol(
+      imageAt(working, inverted),
+      scaleCorners(outline, scale / working),
+      versions,
+      expired
+    );
+    return (
+      reading && {
+        ...reading.payload,
+        format: `micro_qr_code`,
+        cornerPoints: scaleCorners(reading.corners, working)
+      }
+    );
+  };
+
+  for (const [scale, threshold] of viewsFor(original)) {
+    if (expired()) return null;
+    const gray = imageAt(scale, false);
+    if (expired()) return null;
+    const upright = threshold(gray);
+
+    for (const inverted of polarities) {
+      if (expired()) return null;
+      const matrix = inverted ? invertMatrix(upright) : upright;
+      const search = searchFinders(matrix, expired);
+      const tried: FinderCandidate[] = [];
+      for (const some of [() => search.clearest, search.all]) {
+        for (const candidate of some()) {
+          if (expired()) return null;
+          const isTried = tried.some(
+            ({ x, y }) =>
+              Math.hypot(x - candidate.x, y - candidate.y) <
+              SAME * candidate.module
+          );
+          if (isTried) continue;
+          tried.push(candidate);
+          const symbol = readFinder(candidate, scale, inverted);
+          if (symbol !== null) return symbol;
+        }
+      }
+    }
+  }
+  return null;
+};
+
+const POLARITIES: Readonly<
+  Record<NonNullable<MicroQrDecoderOptions["polarity"]>, readonly boolean[]>
+> = {
+  both: [false, true],
+  "dark-on-light": [false],
+  "light-on-dark": [true]
+};
+
+/** Create a decoder. It keeps nothing between frames, so one can be shared and reused freely. */
+export const createMicroQrDecoder = ({
+  polarity = `both`,
+  versions = DEFAULT_VERSIONS,
+  timeBudgetMs = 120
+}: MicroQrDecoderOptions = {}): MicroQrDecoder => ({
+  decode: (image) => {
+    const deadline =
+      timeBudgetMs > 0 ? performance.now() + timeBudgetMs : Infinity;
+    return readFrame(
+      image,
+      POLARITIES[polarity],
+      versions,
+      () => performance.now() >= deadline
+    );
+  }
+});

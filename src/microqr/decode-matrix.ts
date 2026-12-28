@@ -52,6 +52,8 @@ export interface MicroQrDecodeResult extends MicroQrPayload {
 
 /** A format that a field may have been meant as. */
 export interface FormatGuess extends Format {
+  /** Its number among the 32. */
+  readonly index: number;
   /** How many of its modules have the wrong colour for that. */
   readonly errors: number;
   /** Whether the symbol is a mirror image, in which case the field is read backwards. */
@@ -79,7 +81,7 @@ export const readFormats = (
         if (field[i] > 0 !== (((sequence >> bit) & 1) === 1)) errors++;
       }
       if (errors <= maxErrorsFor(format.shape.version)) {
-        guesses.push({ ...format, errors, isMirrored });
+        guesses.push({ ...format, index, errors, isMirrored });
       }
     }
   }
@@ -122,7 +124,7 @@ const readData = (
  */
 export const decodeData = (
   soft: Float32Array,
-  { shape, mask, errors: formatErrors }: Omit<FormatGuess, "isMirrored">
+  { shape, mask, errors: formatErrors }: Pick<FormatGuess, "shape" | "mask" | "errors">
 ): MicroQrDecodeResult | null => {
   const { version, number, size, level, data, checks, reserved } = shape;
   const length = data + checks;
@@ -187,7 +189,7 @@ export const decodeData = (
 const MAX_WRONG_KNOWN = 0.25;
 
 /** Turn the modules of a symbol by so many quarter turns. */
-const turn = <T extends Uint8Array | Float32Array>(
+export const turn = <T extends Uint8Array | Float32Array>(
   modules: T,
   size: number,
   quarters: number
