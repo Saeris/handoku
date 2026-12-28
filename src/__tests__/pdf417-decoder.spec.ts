@@ -235,6 +235,23 @@ describe(`reading a PDF417 symbol from an image`, () => {
 });
 
 describe(`symbols with only one side`, () => {
+  it(`reads a compact one seen from below, whose rows do not cross its side at a right angle`, () => {
+    // WHY: with one side there is nothing to say how rows lean, and in perspective they do.
+    const { image } = place(
+      encode({ compact: true, columns: 2, eclevel: 2 }),
+      4,
+      0,
+      [-0.2, -0.2, 0.2, 0.2]
+    );
+    expect(decoder.decode(image)?.value).toBe(TEXT);
+  });
+
+  it(`reads a compact one through grain, trying many ways that its rows could run`, () => {
+    // WHY: under grain the side is found a little askew, and by the end of a row that is another row.
+    const { image } = place(encode({ compact: true, eclevel: 2 }), 5, 8);
+    expect(decoder.decode(grainy(image, 30))?.value).toBe(TEXT);
+  });
+
   it.each([0, 11, 90, 180, 266])(
     `reads a compact one turned by %i degrees, which is made without the other`,
     (degrees) => {
@@ -305,6 +322,53 @@ describe(`pictures that are not what was printed`, () => {
       expect(decoder.decode({ ...image, data: spread })?.value).toBe(TEXT);
     }
   );
+
+  it(`reads a wide one from close up at a slant, where codewords get smaller all along the row`, () => {
+    const { image } = place(
+      encode({ columns: 9, eclevel: 4 }),
+      5,
+      0,
+      [0, 0.15, 0.3, 0.15]
+    );
+    expect(decoder.decode(image)?.value).toBe(TEXT);
+  });
+
+  it(`reads one with grain on it that leans away, where rows get lower all along the side`, () => {
+    const { image } = place(
+      encode({ columns: 2, eclevel: 4 }),
+      4,
+      3,
+      [-0.2, -0.2, 0.2, 0.2]
+    );
+    expect(decoder.decode(grainy(image, 30))?.value).toBe(TEXT);
+  });
+
+  it(`says where one is that has a blot against its edge, by leaving out the lines that go through it`, () => {
+    const { image, corners } = place(encode({ columns: 9 }), 5);
+    const [{ x, y }, , , bottom] = corners;
+    const top = Math.round(y + (bottom.y - y) * 0.2);
+    const left = Math.round(x);
+    const blotted = cover(image, [left - 4, top, left + 1, top + 45], 0);
+    const symbol = decoder.decode(grainy(blotted, 30));
+    expect(symbol?.value).toBe(TEXT);
+    expect(cornerError(symbol?.cornerPoints, corners)).toBeLessThan(10);
+  });
+
+  it(`reads a small one round a bottle by what the first try found of where its codewords are`, () => {
+    const placed = place(encode({ columns: 9, eclevel: 4 }), 2);
+    expect(decoder.decode(wrap(placed, 0.66))?.value).toBe(TEXT);
+  });
+
+  it(`reads a small one that is bent, along more than one line to a row`, () => {
+    const { image } = place(
+      encode({ columns: 6, eclevel: 2 }),
+      2,
+      8,
+      [0, 0, 0, 0],
+      20
+    );
+    expect(decoder.decode(image)?.value).toBe(TEXT);
+  });
 
   it.each([0.5, 0.8])(
     `reads one round a bottle, turned by %f at its sides, by following each row from codeword to codeword`,
