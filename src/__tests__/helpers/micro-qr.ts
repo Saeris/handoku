@@ -20,7 +20,11 @@ import { toBitMatrix } from "./data-matrix.js";
 // oxlint-disable-next-line import/no-named-as-default-member -- the named export is the wrong one, as above
 const { raw } = bwipjs;
 
-export type Name = `M1` | `M2-${`L` | `M`}` | `M3-${`L` | `M`}` | `M4-${MicroQrLevel}`;
+export type Name =
+  | `M1`
+  | `M2-${`L` | `M`}`
+  | `M3-${`L` | `M`}`
+  | `M4-${MicroQrLevel}`;
 
 /** Every combination of version and error correction, in the order the format field counts them. */
 export const NAMES: readonly Name[] = [
@@ -116,10 +120,7 @@ export const withCodewords = (
   words: readonly number[]
 ): BitMatrix => {
   const shape = shapeOf(name);
-  const matrix = withFormat(
-    encodeWithBwip(`1`, name),
-    NAMES.indexOf(name) * 4
-  );
+  const matrix = withFormat(encodeWithBwip(`1`, name), NAMES.indexOf(name) * 4);
   const bits = matrix.bits.slice();
   for (const [word, modules] of codewordModules(shape).entries()) {
     for (const [bit, module] of modules.entries()) {

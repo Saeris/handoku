@@ -145,8 +145,7 @@ describe.each(NAMES)(`the modules of a %s symbol`, (name) => {
     const { bits, width: size } = matrix;
     const quarter = (turned: Uint8Array): Uint8Array =>
       turned.map(
-        (_, i) =>
-          turned[(size - 1 - (i % size)) * size + Math.trunc(i / size)]
+        (_, i) => turned[(size - 1 - (i % size)) * size + Math.trunc(i / size)]
       );
     const mirror = bits.map(
       (_, i) => bits[(i % size) * size + Math.trunc(i / size)]
@@ -267,13 +266,13 @@ describe(`the versions asked for`, () => {
   });
 });
 
-describe(`a format that was damaged into another`, () => {
-  /** Every format that a symbol of this size could have. */
-  const rivals = (name: Name): number[] =>
-    Array.from({ length: FORMATS }, (_, index) => index).filter(
-      (index) => formatOf(index).shape.size === shapeOf(name).size
-    );
+/** Every format that a symbol of this size could have. */
+const rivals = (name: Name): number[] =>
+  Array.from({ length: FORMATS }, (_, index) => index).filter(
+    (index) => formatOf(index).shape.size === shapeOf(name).size
+  );
 
+describe(`a format that was damaged into another`, () => {
   it.each(NAMES.filter((name) => name.startsWith(`M4`) || name === `M3-M`))(
     `does not make a sound %s symbol say something else`,
     (name) => {
@@ -282,11 +281,7 @@ describe(`a format that was damaged into another`, () => {
       const own = NAMES.indexOf(name) * 4;
       for (let round = 0; round < 20; round++) {
         const kind = below(random, 2);
-        const text = textFrom(
-          ALPHABETS[kind],
-          CAPACITY[name][kind],
-          random
-        );
+        const text = textFrom(ALPHABETS[kind], CAPACITY[name][kind], random);
         const matrix = encodeWithBwip(text, name);
         for (const index of rivals(name)) {
           if (index === own) continue;
@@ -314,9 +309,9 @@ describe(`a format that was damaged into another`, () => {
   });
 });
 
-describe(`the bits of a Micro QR symbol`, () => {
-  const values = (name: Name, bits: string) => decode(symbolOf(name, bits));
+const values = (name: Name, bits: string) => decode(symbolOf(name, bits));
 
+describe(`the bits of a Micro QR symbol`, () => {
   it(`hold Kanji in M3 and M4, two bytes to a character in Shift JIS`, () => {
     // The first Kanji of the example in the standard for QR, 点 and 茗.
     const m3 = bitsOf([0b11, 2], [2, 3], [0x0d9f, 13], [0x1aaa, 13]);
@@ -374,7 +369,11 @@ describe(`the bits of a Micro QR symbol`, () => {
       `M2-L`,
       bitsOf([0, 1], [15, 4], [1, 10])
     ],
-    [`three digits that are more than 999`, `M4-L`, bitsOf([0, 3], [3, 6], [1000, 10])],
+    [
+      `three digits that are more than 999`,
+      `M4-L`,
+      bitsOf([0, 3], [3, 6], [1000, 10])
+    ],
     [
       `two letters that are more than any two`,
       `M4-L`,
@@ -389,21 +388,21 @@ describe(`the bits of a Micro QR symbol`, () => {
   );
 });
 
-describe(`the half codeword at the end of the data of M1 and M3`, () => {
-  /** "1" in M3-L, and what the half codeword is taken to be for the checks. */
-  const symbolWith = (last: number): BitMatrix => {
-    const words = [
-      ...Array.from({ length: 10 }, (_, i) =>
-        Number.parseInt(
-          bitsOf([0, 2], [1, 5], [1, 4], [0, 77]).slice(i * 8, i * 8 + 8),
-          2
-        )
-      ),
-      last
-    ];
-    return withCodewords(`M3-L`, encodeBlock(words, 6));
-  };
+/** "1" in M3-L, and what the half codeword is taken to be for the checks. */
+const symbolWith = (last: number): BitMatrix => {
+  const words = [
+    ...Array.from({ length: 10 }, (_, i) =>
+      Number.parseInt(
+        bitsOf([0, 2], [1, 5], [1, 4], [0, 77]).slice(i * 8, i * 8 + 8),
+        2
+      )
+    ),
+    last
+  ];
+  return withCodewords(`M3-L`, encodeBlock(words, 6));
+};
 
+describe(`the half codeword at the end of the data of M1 and M3`, () => {
   it(`is the high half of a whole one whose other half is zeros`, () => {
     expect(decode(symbolWith(0x00))?.value).toBe(`1`);
     expect(decode(symbolWith(0x05))).toBeNull();

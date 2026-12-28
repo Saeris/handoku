@@ -127,7 +127,11 @@ const readData = (
  */
 export const decodeData = (
   soft: Float32Array,
-  { shape, mask, errors: formatErrors }: Pick<FormatGuess, "shape" | "mask" | "errors">
+  {
+    shape,
+    mask,
+    errors: formatErrors
+  }: Pick<FormatGuess, "shape" | "mask" | "errors">
 ): MicroQrDecodeResult | null => {
   const { version, number, size, level, data, checks, reserved } = shape;
   const length = data + checks;
@@ -195,12 +199,12 @@ export const decodeData = (
 const MAX_WRONG_KNOWN = 0.25;
 
 /** Turn the modules of a symbol by so many quarter turns. */
-export const turn = <T extends Uint8Array | Float32Array>(
-  modules: T,
+export const turn = (
+  modules: Float32Array,
   size: number,
   quarters: number
-): T => {
-  const turned = modules.slice() as T;
+): Float32Array => {
+  const turned = modules.slice();
   const last = size - 1;
   for (let i = 0; i < turned.length; i++) {
     const x = i % size;
@@ -242,30 +246,30 @@ export const decodeMicroQr = (
 ): MicroQrDecodeResult | null => {
   if (size !== height || size < 11 || size > 17 || size % 2 === 0) return null;
 
+  const seen = Float32Array.from(
+    bits,
+    (bit, i) => (bit === 1 ? 1 : -1) * (unreliable?.[i] === 1 ? 0.1 : 1)
+  );
   const known = knownModules(size);
-  const wrongIn = (modules: Uint8Array): number => {
+  const wrongIn = (modules: Float32Array): number => {
     let wrong = 0;
     let count = 0;
     for (const [i, colour] of known.entries()) {
       if (colour === 2) continue;
       count++;
-      if (modules[i] !== colour) wrong++;
+      if (modules[i] > 0 !== (colour === 1)) wrong++;
     }
     return wrong / count;
   };
   const [best] = [0, 1, 2, 3]
-    .map((quarters) => ({ quarters, wrong: wrongIn(turn(bits, size, quarters)) }))
+    .map((quarters) => {
+      const soft = turn(seen, size, quarters);
+      return { soft, wrong: wrongIn(soft) };
+    })
     .toSorted((a, b) => a.wrong - b.wrong);
   if (best.wrong > MAX_WRONG_KNOWN) return null;
 
-  const soft = turn(
-    Float32Array.from(
-      bits,
-      (bit, i) => (bit === 1 ? 1 : -1) * (unreliable?.[i] === 1 ? 0.1 : 1)
-    ),
-    size,
-    best.quarters
-  );
+  const { soft } = best;
   for (const guess of readFormats(fieldOf(soft, size), versions)) {
     if (guess.shape.size !== size) continue;
     const result = decodeData(

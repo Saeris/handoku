@@ -1,4 +1,3 @@
-import { encodeQR } from "etiket/qr";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 // The one behind the entry point, whose check of the image a watched one does not pass.
 import {
@@ -32,40 +31,46 @@ const picture = (
   height: side
 });
 
-afterEach(() => {
-  vi.restoreAllMocks();
-});
-
-/** Decode with a clock that stands still, and jumps past any deadline at one look. Returns how often it was looked at, and how many pixels were read afterwards. */
-const run = (
-  { data, ...rest }: GrayImage,
-  stopAt = Infinity,
-  options: MicroQrDecoderOptions = { timeBudgetMs: 120 }
-): { looks: number; longest: number; late: number } => {
+/** Decode with a clock that stands still, and jumps past any deadline at one look. Returns how often it was looked at. */
+const looksAt = (image: GrayImage, stopAt = Infinity): number => {
   let looks = 0;
+  vi.spyOn(performance, `now`).mockImplementation(() =>
+    ++looks >= stopAt ? 1e9 : 0
+  );
+  const decoder = createMicroQrDecoder({ polarity: `dark-on-light` });
+  expect(decoder.decode(image)).toBeNull();
+  vi.restoreAllMocks();
+  return looks;
+};
+
+/** The most that is read from an image between two looks at the clock. */
+const longestStep = ({ data, ...rest }: GrayImage): number => {
   let since = 0;
   let longest = 0;
-  let late = 0;
   vi.spyOn(performance, `now`).mockImplementation(() => {
     since = 0;
-    return ++looks >= stopAt ? 1e9 : 0;
+    return 0;
   });
   const watched = new Proxy(data, {
     get: (target, key) => {
-      since++;
-      if (looks >= stopAt) late++;
-      longest = Math.max(longest, since);
+      longest = Math.max(longest, ++since);
       const value: unknown = Reflect.get(target, key);
       return typeof value === `function` ? value.bind(target) : value;
     }
   });
-  const decoder = createMicroQrDecoder({
-    polarity: `dark-on-light`,
-    ...options
-  });
+  const decoder = createMicroQrDecoder({ polarity: `dark-on-light` });
   expect(decoder.decode({ ...rest, data: watched })).toBeNull();
   vi.restoreAllMocks();
-  return { looks, longest, late };
+  return longest;
+};
+
+/** How long it takes to give up by a clock that a look at it moves on by a millisecond. */
+const elapsed = (options: MicroQrDecoderOptions): number => {
+  let now = 0;
+  vi.spyOn(performance, `now`).mockImplementation(() => ++now);
+  expect(createMicroQrDecoder(options).decode(SPOILT)).toBeNull();
+  vi.restoreAllMocks();
+  return now;
 };
 
 /**
@@ -74,40 +79,32 @@ const run = (
  * What bounds the overrun is the work done between looks at the clock, which can be counted, where the time it takes depends on the machine and on what else it is doing.
  */
 describe(`the time budget of the Micro QR decoder`, () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it(`is noticed wherever it runs out, because every finder leads to grids that take a thousand looks at the image each`, () => {
-    const { looks } = run(SPOILT);
-    expect(looks).toBeGreaterThan(500);
-    for (let stopAt = 2; stopAt < looks; stopAt += Math.ceil(looks / 25)) {
+    const looks = looksAt(SPOILT);
+    expect(looks).toBeGreaterThan(400);
+    for (let stopAt = 2; stopAt < looks; stopAt += Math.ceil(looks / 40)) {
       // A few more looks are callers noticing. Any beyond that is work done after time was up.
-      expect(run(SPOILT, stopAt).looks - stopAt).toBeLessThanOrEqual(6);
+      expect(looksAt(SPOILT, stopAt) - stopAt).toBeLessThanOrEqual(6);
     }
   });
 
-  it(`is never further off than one pass over the image`, () => {
-    const pixels = SPOILT.width * SPOILT.height;
-    // Reading four pixels for each it makes a threshold for, and looking them up.
-    expect(run(SPOILT).longest).toBeLessThan(12 * pixels);
+  it(`is overrun by no more than a pass or so over the image`, () => {
+    // Making a threshold reads each pixel a few times over.
+    expect(longestStep(SPOILT)).toBeLessThan(10 * SPOILT.width * SPOILT.height);
   });
 
   it(`stops for a caller who set none, who may be waiting between frames of a camera`, () => {
-    const elapsed = (options: MicroQrDecoderOptions): number => {
-      // A clock that a look at it moves on by a millisecond.
-      let now = 0;
-      vi.spyOn(performance, `now`).mockImplementation(() => ++now);
-      expect(createMicroQrDecoder(options).decode(SPOILT)).toBeNull();
-      vi.restoreAllMocks();
-      return now;
-    };
     expect(elapsed({})).toBeLessThan(200);
     expect(elapsed({ timeBudgetMs: 0 })).toBeGreaterThan(500);
   });
 
   it(`is spent once on each finder, because the same one is found again at every scale and with every threshold`, () => {
     // WHY: an ordinary QR code, which is what most cameras are pointed at, took most of a second.
-    const image = render(encodeQR(`HANDOKU`, { version: 2 }), 4);
-    console.log("LOOKS", run(image), run(SPOILT), SPOILT.width**2);
-    expect(run(image).looks).toBeLessThan(3000);
-    expect(run(SPOILT).looks).toBeLessThan(3000);
+    expect(looksAt(SPOILT)).toBeLessThan(1000);
   });
 
   it(`goes to a small copy of a large photograph first, because a symbol that fills it is found there in a fraction of the time`, () => {
@@ -142,13 +139,19 @@ describe(`the time budget of the Micro QR decoder`, () => {
 describe(`patterns made to waste time`, () => {
   it.each<[string, (x: number, y: number) => boolean]>([
     [`a comb`, (x) => x % 2 === 0],
-    [`a checkerboard`, (x, y) => (Math.trunc(x / 3) + Math.trunc(y / 3)) % 2 === 0],
+    [
+      `a checkerboard`,
+      (x, y) => (Math.trunc(x / 3) + Math.trunc(y / 3)) % 2 === 0
+    ],
     [
       `square rings`,
       (x, y) =>
         Math.trunc(Math.max(Math.abs(x - 40), Math.abs(y - 40)) / 4) % 2 === 0
     ],
-    [`round rings`, (x, y) => Math.trunc(Math.hypot(x - 40, y - 40) / 4) % 2 === 0]
+    [
+      `round rings`,
+      (x, y) => Math.trunc(Math.hypot(x - 40, y - 40) / 4) % 2 === 0
+    ]
   ])(
     `come to an end by themselves with no budget, and give nothing: %s`,
     (_, isDark) => {

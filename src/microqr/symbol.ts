@@ -7,6 +7,7 @@
 import {
   cornersOf,
   fitThrough,
+  resize,
   sample,
   settle,
   straighten,
@@ -26,12 +27,7 @@ import {
   type FormatGuess,
   type MicroQrDecodeResult
 } from "./decode-matrix.js";
-import {
-  FORMAT_BITS,
-  FORMAT_MODULES,
-  colourOf,
-  sequenceOf
-} from "./layout.js";
+import { FORMAT_BITS, FORMAT_MODULES, colourOf, sequenceOf } from "./layout.js";
 
 /** A symbol that was read, and where it is. */
 export interface Reading {
@@ -73,31 +69,25 @@ const AROUND_COLOURS = Uint8Array.from({ length: AROUND * AROUND }, (_, i) => {
 /** The most of the paper beside a symbol that may look dark. In the middle of something else half of it does. */
 const MAX_DARK = 1 / 3;
 
-/** A square of the same grid that starts at its top left corner or this many modules further out, and is of another size. */
-const extend = ({ grid, bow }: Fit, to: number, out = 0): Fit | null => {
-  const far = to - out;
-  return fitThrough(
+/** A larger square of the same grid that starts at the same corner. */
+const extend = ({ grid, bow }: Fit, to: number): Fit | null =>
+  fitThrough(
     to,
     [
-      project(grid, -out, -out),
-      project(grid, far, -out),
-      project(grid, far, far),
-      project(grid, -out, far)
+      project(grid, 0, 0),
+      project(grid, to, 0),
+      project(grid, to, to),
+      project(grid, 0, to)
     ],
     bow
   );
-};
 
 /** How much lighter the light rings of a finder are than the dark ones. */
 const contrastOf = (image: GrayImage, { grid }: Fit): number => {
   const sums = [0, 0];
   const counts = [0, 0];
   for (const [i, colour] of FINDER_COLOURS.entries()) {
-    const at = project(
-      grid,
-      (i % FINDER) + 0.5,
-      Math.trunc(i / FINDER) + 0.5
-    );
+    const at = project(grid, (i % FINDER) + 0.5, Math.trunc(i / FINDER) + 0.5);
     sums[colour] += brightness(image, at.x, at.y);
     counts[colour]++;
   }
@@ -304,7 +294,7 @@ export const readSymbol = (
   expired: () => boolean
 ): Reading | null => {
   const start = fitThrough(SQUARE, outline);
-  const rough = start && extend(start, FINDER, (FINDER - SQUARE) / 2);
+  const rough = start && resize(start, FINDER);
   if (rough === null) return null;
   const contrast = contrastOf(image, rough);
   if (!(contrast > 0)) return null;
@@ -319,7 +309,7 @@ export const readSymbol = (
     expired
   );
   if (score < MIN_FINDER || isKnown(finder.corners)) return null;
-  const around = extend(finder, AROUND, (AROUND - FINDER) / 2);
+  const around = resize(finder, AROUND);
   if (around === null || expired()) return null;
 
   const plain = softModules(sample(image, around), AROUND);

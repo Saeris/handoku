@@ -61,7 +61,8 @@ const blackBox = async () => {
     if (truth === undefined) throw new Error(`No text for ${file}`);
     const text = await readFile(join(root, truth), `utf8`);
     const field = (name) =>
-      new RegExp(`^${name} = (?<value>".*")\\r?$`, `m`).exec(text)?.groups.value;
+      new RegExp(`^${name} = (?<value>".*")\\r?$`, `m`).exec(text)?.groups
+        .value;
     const value = field(`TextPlain`) ?? field(`TextEscaped`);
     if (truth.endsWith(`.toml`) && value === undefined) {
       throw new Error(`No text in ${truth}`);
@@ -343,7 +344,12 @@ if (isMainThread) {
       const symbol = decoder.decode(image);
       if (round === 0) result.ms = performance.now() - started;
       if (symbol === null) break;
-      const { value, version, errorCorrectionLevel: level, cornerPoints } = symbol;
+      const {
+        value,
+        version,
+        errorCorrectionLevel: level,
+        cornerPoints
+      } = symbol;
       const middle = {
         x: cornerPoints.reduce((sum, { x }) => sum + x, 0) / 4,
         y: cornerPoints.reduce((sum, { y }) => sum + y, 0) / 4
@@ -371,9 +377,7 @@ if (isMainThread) {
     }
     result.missed = [
       ...left,
-      ...open.map(
-        ([{ x, y }]) => `the one at ${x.toFixed(0)},${y.toFixed(0)}`
-      )
+      ...open.map(([{ x, y }]) => `the one at ${x.toFixed(0)},${y.toFixed(0)}`)
     ];
   }
   parentPort.postMessage(results);

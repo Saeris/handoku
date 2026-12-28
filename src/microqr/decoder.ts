@@ -149,8 +149,7 @@ class Settled {
   /** Whether this one was here before. If not, it has been now. */
   isKnown(finder: Corners): boolean {
     const [a, b] = finder;
-    const near =
-      (SAME_SETTLED * Math.hypot(b.x - a.x, b.y - a.y)) / SETTLED;
+    const near = (SAME_SETTLED * Math.hypot(b.x - a.x, b.y - a.y)) / SETTLED;
     // The first corner is whichever was furthest from the middle, so the same four may start with any of them.
     const isSame = this.#finders.some((other) =>
       finder.every(({ x, y }) =>
@@ -213,9 +212,10 @@ const readFrame = (
       reading && {
         ...reading.payload,
         format: `micro_qr_code`,
-        cornerPoints: scaleCorners(reading.corners, working).map(
-          ({ x, y }) => ({ x: x - margin, y: y - margin })
-        )
+        cornerPoints: scaleCorners(reading.corners, working).map((corner) => ({
+          x: corner.x - margin,
+          y: corner.y - margin
+        }))
       }
     );
   };

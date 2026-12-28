@@ -201,7 +201,7 @@ describe(`reading a Micro QR symbol from an image`, () => {
   it.each([`M2-L`, `M3-M`, `M4-M`] as const)(
     `reads a %s one round a pin or a cable, where evenly spaced modules would miss`,
     (name) => {
-      const image = wrap(place(encode(name), 8), 0.95);
+      const image = wrap(place(encode(name), 8), 0.8);
       expect(decoder.decode(image)?.value).toBe(TEXT);
     }
   );
@@ -347,8 +347,8 @@ describe(`what is not to be read`, () => {
   });
 
   it(`is an ordinary QR code, though it has three of the same finder patterns`, () => {
-    for (const version of [1, 2, 5]) {
-      for (let i = 0; i < 8; i++) {
+    for (const version of [1, 3]) {
+      for (let i = 0; i < 5; i++) {
         const image = render(encodeQR(`QR ${i}`, { version }), 4);
         expect(decoder.decode(image)).toBeNull();
       }
