@@ -577,7 +577,7 @@ M1 holds up to five digits. It has to be asked for because so little in it can b
 
 ### How well it reads
 
-With no time budget and M1 asked for. The first row was looked at while the decoder was written, so that figure flatters it. The others were scored once, when it was finished, and nothing in the reader was changed after.
+With no time budget and M1 asked for. The first row was looked at while the decoder was written, so that figure flatters it. The others were scored when it was finished, and again after a review had led to changes. Both times gave the same figures, and nothing in the reader was changed after the second.
 
 | Set                                                                      | Images | Symbols | Read      | Misread |
 | ------------------------------------------------------------------------ | ------ | ------- | --------- | ------- |
@@ -585,7 +585,7 @@ With no time budget and M1 asked for. The first row was looked at while the deco
 | **Held out:** [Dynamsoft][dynamsoft], made up                            | 341    | 479     | **471**   | 0       |
 | **Held out:** [BoofCV][boofcv-microqr], photographs of sheets of symbols | 8      | 1,041   | **1,029** | 0       |
 
-The labels of the last set say where the symbols are and not what they say. All twelve that were missed are cut off by the edge of the photograph or end right at it. Its misreads were counted by listing all that was read, as [the notes](plan/micro-qr.md#held-out-sets) say.
+The labels of the last set say where the symbols are and not what they say. All twelve that were missed are cut off by the edge of the photograph or end right at it. Its misreads were counted against the eight texts that are on those sheets, as [the notes](plan/micro-qr.md#held-out-sets) say.
 
 **Nothing was read that was not there** in the 1,504 images of QR codes from five of our other sets, nor in 1,500 images picked from all of them. The second is a sample, so it says that false reads are rare and not that there are none.
 
@@ -597,8 +597,8 @@ The labels of the last set say where the symbols are and not what they say. All 
 - **It returns one symbol per image**, the first that reads.
 - **In a picture full of QR codes it may not be found.** The search gives up on a view after 48 finder patterns.
 - **The default 120ms is enough for most images.** On one thread of a desktop it read all 17 images worked on, and 470 of the 471 that were read in the first held-out set.
-- **The budget can be overrun by the length of one step.** Patterns made up to be slow, of three megapixels, ran over by up to 19ms, and those of twelve megapixels by up to 62ms.
-- **Without a budget, an image made to waste time took up to 8s.** Of the 1,500 images without a symbol, half took under 0.12s and the worst took 2.5s.
+- **The budget can be overrun by the length of one step.** With the default of 120ms, patterns made up to be slow ran over by up to 19ms at three megapixels and by up to 62ms at twelve. With a longer budget it can be more, because it may run out in a longer step: up to 110ms at twelve megapixels, and up to 222ms at 48.
+- **Without a budget, an image made to waste time can take very long:** 19 to 23s for the worst that we made, of three megapixels, and there may be worse. Honest images are quicker: of the 1,500 without a symbol, half took under 0.12s and the worst took 2.5s. For still images set a second or two, not `0`, unless you know what they hold.
 
 ```bash
 yarn corpus:microqr                          # fetch the set worked on and one held out

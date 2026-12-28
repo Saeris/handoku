@@ -6,7 +6,7 @@ Nothing here has been checked against ISO/IEC 18004, which is sold and which we 
 
 ## Why an entry point of its own
 
-The other way was an option on the QR decoder. Two things decided it. An app that reads only QR should not ship this: it grew by 8 bytes gzipped, for sharing how segments are read, and would have grown by 7.3 kB. And the two have less in common than their names: what the QR decoder does with three finders, a second copy of the format and alignment patterns has no counterpart here, while laying a grid outwards from one square is what the Aztec reader does. It shares the finder search, the error correction and the segments with QR, and the grid with Aztec. An app that reads both runs both, side by side in the worker scanner.
+The other way was an option on the QR decoder. Two things decided it. An app that reads only QR should not ship this: it grew by 8 bytes gzipped, for sharing how segments are read, and would have grown by about 7.5 kB. And the two have less in common than their names: what the QR decoder does with three finders, a second copy of the format and alignment patterns has no counterpart here, while laying a grid outwards from one square is what the Aztec reader does. It shares the finder search, the error correction and the segments with QR, and the grid with Aztec. An app that reads both runs both, side by side in the worker scanner.
 
 rMQR is not built. It would fit beside this: its symbols have the same finder, and nothing but the layout and the format field assumes a square.
 
@@ -14,17 +14,18 @@ rMQR is not built. It would fit beside this: its symbols have the same finder, a
 
 - **M1 to M4 at every level of error correction**, all four masks, turned any way and mirrored. A layout is worked out from the size, so there is no table of modules.
 - **Numeric, alphanumeric, byte and Kanji**, with the shorter mode indicators, counts and terminators of each version. Where bytes are text, their character set is guessed as for QR, because this has a Kanji mode as well.
-- **The half codeword** at the end of the data of M1 and M3. The error correction works on whole ones, so its other half has to come out as zeros, which is one more check. One encoder in use works out the check codewords as if an unused one were 255 and prints it as zeros. Two of the nine photographs in the set of zxing-cpp are by it, so exactly that is let through too.
+- **The half codeword** at the end of the data of M1 and M3. The error correction works on whole ones, so its other half has to come out as zeros, which is one more check. One encoder in use works out the check codewords as if an unused one were 255 and prints it as zeros. Two of the nine photographs in the set of zxing-cpp are by it, so exactly that is let through too, in M3. In M1 it is not: to the check codewords that codeword is damaged, and an M1 has no repairs to spend on it.
 - **M1 only when asked for.** It has two check codewords, which find damage and repair none.
 
 ## What vouches for a reading
 
 The format field says the version, the level and the mask. There is one, where QR has two, and it is all that says which way up the symbol is.
 
-- **A format may have three modules wrong**, as any two differ in at least seven. That is generous: 56 of 100 random fields are that close to some format, and 81 if they may be mirrored. So a format found this way is only a suggestion, and the check codewords have to bear it out.
+- **A format may have three modules wrong**, as any two differ in at least seven. A format and the mirror image of another differ in as few as three, though, so a field can be close to one each way round. And it is generous: 56 of 100 random fields are that close to some format, and 81 if they may be mirrored. So a format found this way is only a suggestion, and the check codewords have to bear it out.
 - **18 bits have to be left over** after a repair, as for every other symbol here. Everything that the standard lets be repaired leaves 20 or more. The limit is felt where modules are marked as doubtful, which cost less to repair. M1 has 16 bits at best.
 - **An M1 has to have every module of its format right**, because the rest vouches for so little.
-- **A symbol that would also read at the next higher level is refused if it says something else there.** The check codewords of a lower level are some of those of the higher one. So a sound M4-Q whose format was damaged into that of an M4-L passes as one, and its last check codewords come out as text. In M3 the half codeword is in another place at each level, which hides this in all but one symbol in 256. Before that was seen, 41 of 20,000 full M3-M symbols read as something else once their format was swapped, and after it none.
+- **A symbol that would also read at a higher level is refused if it says something else there.** The check codewords of a lower level are some of those of the higher one. So a sound M4-Q whose format was damaged into that of an M4-L passes as one, and its last check codewords come out as text. In M3 the half codeword is in another place at each level, which hides this in all but one symbol in 256. Before that was seen, 41 of 20,000 full M3-M symbols read as something else once their format was swapped, and after it none.
+- **If the reading at the higher level breaks off, it does not count.** That is what tells an M2-M from an M2-L that passes for one. M2-M has only one check codeword more, so one in 256 sound M2-L symbols satisfies it by chance. What really is an M2-M always says something as one. An M2-L that says something else as an M2-M has to be longer than an M2-M has room for, and then it nearly always breaks off there in the middle of a segment.
 
 Rates of wrong text, with M1 asked for. Each row was made up from random numbers, spread evenly over the eight kinds:
 
@@ -35,20 +36,26 @@ Rates of wrong text, with M1 asked for. Each row was made up from random numbers
 | Data and format at random, finder sound                   | 4,000,000 | 0               | 0                     |
 | Sound symbols, 3 to 30% of the modules turned over        | 2,400,000 | 2 (7 a million) | 0                     |
 | Sound symbols, a rectangle covered or at random           | 2,400,000 | 0               | 0                     |
-| Sound symbols, format replaced by another of the size     | 800,000   | 0               | 77, all M2-M as M2-L  |
+| Sound symbols, format replaced by another of the size     | 800,000   | 0               | 0, and 77 at first    |
 | The same, with one more module of the format turned over  | 800,000   | 0               | 0                     |
 | The same, with one to three                               | 800,000   | 0               | 0                     |
 
-A row with half a million symbols to a kind and none wrong says that the rate is below about six in a million, and not that it is zero.
+A row with half a million symbols to a kind and none wrong says that the rate is below about six in a million, and not that it is zero. All of the rows were run again after the review, and only the one with the swapped format came out differently.
 
-**The 77 are let through on purpose.** An M2-M whose format was damaged into that of an M2-L with the same mask, at least seven modules, and with nothing in it that looks damaged, says something else in 1 of 190. M2-M has one check codeword more than M2-L, so by chance one in 256 sound M2-L symbols passes as an M2-M. To refuse those would lose sound symbols to guard against damage that no real symbol is likely to have. If a single module of the format is wrong, they are refused.
+**The swapped formats were measured twice.** The first time 77 of the 800,000 in that row read wrongly, all of them M2-M as M2-L, and this page said that they had to be let through: to refuse whatever passes for an M2-M would refuse one in 256 full M2-L symbols too. A review showed that the two can be told apart, by the rule above. It costs almost nothing:
+
+- Of 120,000 full M2-L symbols with one module of the format wrong, none is refused. Before, 456 were.
+- Of the 261 ways to cut an M2-L into segments of digits and letters, 33 can be refused, one in 256 symbols of each. In those a later segment begins right where an M2-M ends, with zeros. In 29 of them two segments of a kind follow each other. The other four are of up to six letters and digits in three or four segments, and fit in one segment that takes less room. Neither encoder that the tests use cut any of 4,000 such texts that way.
+- Every one of the 72 ways to cut an M2-M was tried 600 times with the format of M2-L, a third of them with a module of a codeword wrong and a fifth with one of the format. None read wrongly.
+
+The review also led to a second case, which is mended as well. In a full M3-M whose format says M3-L, a check codeword of 255 in one place was taken for the odd padding above and set to zero, which hid that the rest was a sound M3-M. It takes three codewords marked as doubtful besides, and then 32 of 224 such symbols read wrongly. Now none do.
 
 ## Pixels to modules: how it works
 
 1. **Threshold** at up to eight scales and settings, beginning with one of at most 1.5 megapixels. One kind is for faint print and one enlarges the image, for modules under two pixels. This only proposes places to look. Everything after it works on the grey image.
 2. **Find finder patterns** with the search the QR decoder uses, those that stand out most first.
 3. **Outline one**, by going out from the middle in 64 directions to the middle of its dark ring, and settle a grid on the finder and the light modules round it. The same finder is found at most scales, and is only gone into again if it settles elsewhere.
-4. **Look round it.** Two sides have to be paper, and the other two have to have the first module of a timing pattern and a format field. Whatever the field could mean, in all four ways of lying and mirrored, is tried in order of how much of it is damaged. If it does not read, blur is taken out and it is looked at again.
+4. **Look round it.** Two sides have to be paper, and the other two have to have the first module of a timing pattern and a format field. Of whatever the field could mean, in all four ways of lying and mirrored, the three with the least damage are tried. If it does not read, blur is taken out and it is looked at again.
 5. **Let the grid out from the finder**, by at most 1.4 times at each step, and settle it on the timing patterns, the format field, the paper round the symbol, and modules being of one colour throughout. Where that goes badly because of blur, it is settled once more on what the modules seem to be.
 6. **Check for paper** on the far sides as well. With a finder in the corner and no paper beyond the far sides it is more likely a piece of something larger.
 7. **Sample and decode**, with modules of unclear colour passed on as doubtful. If it does not read, take out blur, lay the grid again, and then bend it up to three times.
@@ -82,22 +89,22 @@ On cylinders at any angle to the symbol it reads 257 of 490: nearly all that go 
 
 ## Held-out sets
 
-Scored once, when the decoder was finished, with no time budget and M1 looked for. Decoding was not changed after.
+Scored when the decoder was finished, and once more after a review, which led to the rule for M2-M above and to the limit of three readings to a finder. With no time budget and M1 looked for. Decoding was not changed after the second.
 
-| Set                           | Images | Symbols | Read  | Misread | Median | Worst |
-| ----------------------------- | ------ | ------- | ----- | ------- | ------ | ----- |
-| Dynamsoft, made up            | 341    | 479     | 471   | 0       | 34 ms  | 0.4 s |
-| BoofCV, photographs of sheets | 8      | 1,041   | 1,029 | 0       | 104 ms | 0.1 s |
+| Set                           | Images | Symbols | Read at first | Read after the review | Misread, both times | Median | Worst |
+| ----------------------------- | ------ | ------- | ------------- | --------------------- | ------------------- | ------ | ----- |
+| Dynamsoft, made up            | 341    | 479     | 471           | 471                   | 0                   | 31 ms  | 0.4 s |
+| BoofCV, photographs of sheets | 8      | 1,041   | 1,029         | 1,029                 | 0                   | 36 ms  | 0.1 s |
 
-Times are for the first symbol of an image, on up to sixteen threads at low priority.
+The ones missed were the same both times. Times are of the second, for the first symbol of an image, on up to sixteen threads at low priority.
 
 **Of the eight missed in the first,** five have a patch over the format field or the corner of the finder beside it, two have one over their data, and one is faint and shiny.
 
 **All twelve missed in the second** are cut off by the edge of the picture or end within two pixels of it. So nothing in full view was missed. The sheets are easy, though: four of the photographs hold nearly all of the symbols, and those are the same symbol over and over.
 
-**The labels of the second say where a symbol is and not what it says.** The bench reported one reading as wrong because it was in a place without a label. It is a whole symbol at the edge of the sheet that the label leaves out, and it says what its neighbours do. To see misreads, everything read was listed: all 1,015 on the four large photographs are `COPIES`, and the 15 on the others are seven texts, `1`, `2`, `3`, `LOTS`, `LOTS OF`, `LOTS OF STUFF 2` and `LOTS OF STUFF HERE`, of which every one was read from at least two photographs. A misread would have shown there as a text of its own.
+**The labels of the second say where a symbol is and not what it says.** To see misreads, everything read was listed: all 1,015 on the four large photographs are `COPIES`, and the 15 on the others are seven texts, `1`, `2`, `3`, `LOTS`, `LOTS OF`, `LOTS OF STUFF 2` and `LOTS OF STUFF HERE`, of which every one was read from at least two photographs. On one of them the first letters of each text are printed under its symbol, and agree. The bench now holds what it reads against those texts, so that a misread shows as one. Among the 1,015 is a whole symbol at the edge of a sheet that the label leaves out and that says what its neighbours do. The bench names it, and counts it as neither read nor wrong.
 
-With the default budget and on one thread, the first gave 470, and none misread. The 17 images that were worked on all read, the slowest in 65 ms.
+With the default budget and on one thread, the first gave 470, and none misread. That was before the review and was not run again. The 17 images that were worked on all read, before and after, the slowest in 65 ms on one thread before.
 
 ## False reads
 
@@ -105,6 +112,8 @@ None, without a budget and with M1 looked for, in either of these:
 
 - 1,500 images without a Micro QR symbol, the first of all our sets in the order of the MD5 of their path. Half took under 0.12 s and the worst 2.5 s.
 - All 1,504 images of five sets of QR codes, which have the same finder and so are the likeliest to be taken for one. Half took under 0.34 s and the worst 4.5 s.
+
+After the review a sample of 300 images was run again, and none read either.
 
 An earlier version of the decoder also read nothing in 9,800 drawings of QR codes of versions 1 to 4.
 
@@ -116,17 +125,38 @@ Patterns made up to be slow, the worst of four runs on one thread with a budget,
 
 | Pattern                                | 1280x720, 120 ms | 2000x1500, 120 ms | 4000x3000, 120 ms | 1280x720, no budget |
 | -------------------------------------- | ---------------- | ----------------- | ----------------- | ------------------- |
-| Noise                                  | 121 ms           | 121 ms            | 120 ms            | 0.7 s               |
-| Noise of 3 px                          | 120 ms           | 121 ms            | 120 ms            | 0.4 s               |
-| Stripes of 2 px                        | 117 ms           | 73 ms             | 182 ms            | 0.1 s               |
-| Checks of 2 px                         | 111 ms           | 73 ms             | 154 ms            | 0.1 s               |
-| Checks of 8 px                         | 97 ms            | 56 ms             | 120 ms            | 0.1 s               |
-| Round rings                            | 120 ms           | 132 ms            | 129 ms            | 0.3 s               |
-| Finders side by side                   | 120 ms           | 139 ms            | 125 ms            | 0.7 s               |
-| Finders with noise between them        | 120 ms           | 120 ms            | 129 ms            | 2.3 s               |
-| Symbols with spoilt data, modules 3 px | 120 ms           | 120 ms            | 122 ms            | 4.2 s               |
-| The same, modules 6 px                 | 120 ms           | 120 ms            | 120 ms            | 7.7 s               |
-| Blank                                  | 80 ms            | 47 ms             | 127 ms            | 0.1 s               |
-| A slope from dark to light             | 120 ms           | 59 ms             | 131 ms            | 0.1 s               |
+| Noise                                  | 121 ms           | 125 ms            | 125 ms            | 0.7 s               |
+| Noise of 3 px                          | 120 ms           | 120 ms            | 120 ms            | 0.4 s               |
+| Stripes of 2 px                        | 104 ms           | 83 ms             | 128 ms            | 0.1 s               |
+| Checks of 2 px                         | 101 ms           | 75 ms             | 123 ms            | 0.1 s               |
+| Checks of 8 px                         | 91 ms            | 60 ms             | 120 ms            | 0.1 s               |
+| Round rings                            | 120 ms           | 135 ms            | 130 ms            | 0.3 s               |
+| Finders side by side                   | 121 ms           | 128 ms            | 121 ms            | 0.7 s               |
+| Finders with noise between them        | 122 ms           | 122 ms            | 127 ms            | 2.3 s               |
+| Symbols with spoilt data, modules 3 px | 125 ms           | 121 ms            | 120 ms            | 4.3 s               |
+| The same, modules 6 px                 | 121 ms           | 121 ms            | 122 ms            | 7.8 s               |
+| Blank                                  | 88 ms            | 51 ms             | 124 ms            | 0.1 s               |
+| A slope from dark to light             | 81 ms            | 50 ms             | 132 ms            | 0.1 s               |
 
-**Without a budget the worst that was found is 8 s,** for a sheet of spoilt symbols, and it hardly grows with the image: 7.9 s and 8.0 s at 2000 by 1500 pixels, with modules of 6 and 12 px. That is because no more than 48 finders are gone into in each view. It is also why a symbol among more than 48 other finder patterns may not be found.
+An earlier run of the same, before the review, had one of 182 ms: the stripes at 4000 by 3000.
+
+**A longer budget is overrun by more on a large image,** because it runs out in steps that 120 ms does not get to. Of all budgets from 20 to 900 ms the worst on noise of twelve megapixels was 110 ms over, at 731 ms, and at 48 megapixels a blank image was 222 ms over, at 202 ms. Those steps are single passes over the whole image: making it smaller, thresholding it and turning it over. None begins after the time is up, for which there is a test.
+
+**Without a budget nothing keeps it short.** What takes the time is laying a grid, about 25 ms for each that does not read. How many are laid depends on what the image holds:
+
+- No more than 48 finders are gone into for each view and each polarity. It is also why a symbol among more than 48 other finder patterns may not be found.
+- For each finder at most three readings of what is round it, and up to three more once blur is taken out.
+
+A sheet of spoilt symbols takes 8 s, whether it has 0.9 or 3 megapixels, because most of the finders gone into in one view are the same as in the last, and those are not gone into again. That is not the worst. Finders with modules round them that read as two formats from each side used to have eight grids laid each. These are such sheets, in one run each:
+
+| Sheet                                                | All readings | Three at most |
+| ---------------------------------------------------- | ------------ | ------------- |
+| 800x800                                              | 10 s         | 4 s           |
+| 800x800, with noise                                  | 14 s         | 6 to 7 s      |
+| 1280x720, with noise                                 | 18 s         | 7 to 8 s      |
+| 2000x1500, with noise, half of it light on dark      | 50 s         | 19 to 23 s    |
+| 2100x1500, the same with three sizes of module in it | 23 s         | 9 to 13 s     |
+
+Larger images, or ones made with more care, may take longer. So for still images set a budget of a second or two and not 0, unless you know what they hold.
+
+**The limit of three costs next to nothing.** Of 3,519 symbols of our own drawing that were read, most of them blurred, partly covered, under a shadow or tiny, the right reading was the first in all but 11, and the third in one. With it and without it the same number was read, of every kind, in 3,000 other drawings, the 17 images worked on and the held-out sets.
