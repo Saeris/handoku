@@ -24,7 +24,7 @@ export interface LinearDecoderOptions extends SweepOptions {
    *
    * Defaults to the three printed on nearly everything sold — `ean_13`, `upc_a` and `ean_8`. The rest are asked for by name, because each one added is another way for a picture of something else to be read as a number, and because a caller that looks products up has no use for the text on a shipping label.
    *
-   * `plan/linear-coverage.md` has what each one was measured to cost. In short: `code_128`, `code_93` and `databar` carry checks of their own and are safe to add. `code_39` and `codabar` carry none, so ask for them where those codes are expected. `itf` reads only fourteen-digit shipping codes until told otherwise. `upc_e` is six digits and a parity pattern, thin enough evidence to be worth asking for only where the packaging warrants it: a bottle neck, a small carton, anywhere a full UPC-A does not fit.
+   * `plan/linear-coverage.md` has what each one was measured to cost. In short: `code_128`, `code_93`, `databar`, `databar_expanded` and `databar_limited` carry checks of their own and are safe to add. The first two DataBars are also read where they are stacked, that is, printed on several rows. `code_39` and `codabar` carry none, so ask for them where those codes are expected. `itf` reads only fourteen-digit shipping codes until told otherwise. `upc_e` is six digits and a parity pattern, thin enough evidence to be worth asking for only where the packaging warrants it: a bottle neck, a small carton, anywhere a full UPC-A does not fit.
    */
   formats?: readonly BarcodeFormat[];
   /** How to read `itf`: which lengths, and whether the check digit is required. */

@@ -1,9 +1,9 @@
 /**
- * GS1 DataBar Omnidirectional.
+ * GS1 DataBar Omnidirectional, on one row or on two.
  *
- * The stickers on loose fruit, and small packages that an EAN-13 does not fit. It always holds a fourteen-digit GTIN. Truncated DataBar is the same symbol cut shorter in height, so it reads here too; the stacked, limited and expanded kinds are laid out differently and do not.
+ * The stickers on loose fruit, and small packages that an EAN-13 does not fit. It always holds a fourteen-digit GTIN. Truncated DataBar is the same symbol cut shorter in height, so it reads here too. Stacked and Stacked Omnidirectional are its two halves one above the other. The limited and the expanded kind are laid out differently and have readers of their own.
  *
- * There are no quiet zones and no start pattern to look for. What marks it is two finders, each between two data characters, and the evidence is in how much has to hold at once: four characters whose widths must add up and have the right parity, two finders out of nine shapes, and a modulo 79 checksum that the finders themselves encode.
+ * There are no quiet zones and no start pattern to look for. What marks it is two finders, each between two data characters, and the evidence is in how much has to hold at once: four characters whose widths must add up and have the right parity, two finders out of nine shapes, and a modulo 79 checksum that the finders themselves encode. On two rows there is nothing else, so where the rows are has to be right as well: see `stack.ts`.
  */
 
 import type { ScanRow, Symbology, SymbologyMatch } from "../symbology.js";
@@ -216,16 +216,10 @@ export const databar = (): Symbology => ({
     minimumRuns: HALF_GUARD + 1,
     caution: CAUTION,
     read: (row) => firstIn(row, HALF_GUARD + 1, readHalf),
-    join: ([top, bottom, ...more]) => {
+    join: ([top, bottom]) => {
       const [half, left, checksum, ...values] = top.contents;
       const [other, right, rest, ...others] = bottom.contents;
-      if (
-        half !== 0 ||
-        other !== 1 ||
-        top.backwards ||
-        bottom.backwards ||
-        more.length > 0
-      ) {
+      if (half !== 0 || other !== 1 || top.backwards || bottom.backwards) {
         return null;
       }
       const value = gtinOf(left, right, checksum + rest, [

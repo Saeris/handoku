@@ -11,7 +11,8 @@ import {
   randoms,
   renderModules,
   renderWidths,
-  rotate
+  rotate,
+  widthsOf
 } from "./helpers/linear.js";
 
 const decoder = createLinearDecoder({
@@ -40,6 +41,21 @@ const halves = (gtin: string): [top: Row, bottom: Row] => {
   return [rows[0], rows.at(-1) ?? []];
 };
 
+/** The bars and spaces of a row from its first bar to its last, and the row they make, with a module of paper before it. */
+const runsOf = (row: Row): number[] =>
+  widthsOf(
+    row
+      .slice(row.indexOf(true), row.lastIndexOf(true) + 1)
+      .map(Number)
+      .join(``)
+  );
+const modulesOf = (runs: readonly number[]): Row => [
+  false,
+  ...runs.flatMap((width, i) =>
+    Array.from({ length: width }, () => i % 2 === 0)
+  )
+];
+
 /** Four rows of two pairs, the last of one, of which it is the first character alone. */
 const MESSAGE = `(01)09501101530003(17)261228(10)ABC123(21)4567`;
 const TEXT = `01095011015300031726122810ABC123\u001D214567`;
@@ -61,6 +77,9 @@ const readLines = (rows: readonly Row[]): DecodedSymbol | null =>
     rows.map((row) => row.flatMap((dark) => [dark, dark, dark])),
     { scale: 1, quiet: 20 }
   );
+
+const print = (rows: readonly (readonly number[])[]): Row[] =>
+  stack(rows.map(modulesOf));
 
 describe(`gS1 DataBar on two rows`, () => {
   it.each([
@@ -106,8 +125,39 @@ describe(`gS1 DataBar on two rows`, () => {
   });
 
   it(`refuses the right half above the left one, because that is one sticker above another`, () => {
+    // WHY: two halves in the wrong places add up one time in seventy-nine, so it takes some hundreds to see it.
+    for (let number = 0; number < 400; number++) {
+      const [top, bottom] = halves(
+        `0950110${String(number * 7919).padStart(7, `0`)}`.slice(0, 13)
+      );
+      expect(read(stack([bottom, top], 4))).toBeNull();
+    }
+  });
+
+  it(`reads it right under half of another, as on a sheet of stickers cut through the middle`, () => {
     const [top, bottom] = halves(GTIN);
-    expect(read(stack([bottom, top]))).toBeNull();
+    const [, others] = halves(OTHER);
+    // The half is the highest, so that it is found before the rest is.
+    const sheet = [
+      ...times(20, others),
+      ...times(3, []),
+      ...stack([top, bottom])
+    ];
+    expect(read(sheet)?.value).toBe(GTIN);
+  });
+
+  it(`refuses a guard as wide as a bar of data, because a row does not start or end there`, () => {
+    const rows = halves(GTIN).map(runsOf);
+    expect(read(print(rows))?.value).toBe(GTIN);
+    for (const [row, runs] of rows.entries()) {
+      // The bars at the ends, and in the second row the spaces beside them.
+      for (const at of row === 0
+        ? [0, runs.length - 1]
+        : [0, 1, runs.length - 2, runs.length - 1]) {
+        const other = rows.with(row, runs.with(at, 4));
+        expect(read(print(other))).toBeNull();
+      }
+    }
   });
 
   it(`refuses halves that are not printed as one symbol, though they add up`, () => {
@@ -135,11 +185,11 @@ describe(`gS1 DataBar on two rows`, () => {
     const [top, bottom] = halves(GTIN);
     const [others] = halves(OTHER);
     const mixed = Array.from({ length: 16 }, (_, y) =>
-      y % 2 === 0 ? top : others
+      y % 2 === 1 ? top : others
     );
     expect(readLines([...mixed, [], ...times(8, bottom)])).toBeNull();
     const plain = Array.from({ length: 16 }, (_, y) =>
-      y % 2 === 0 ? top : []
+      y % 2 === 1 ? top : []
     );
     expect(readLines([...plain, [], ...times(8, bottom)])?.value).toBe(GTIN);
   });
@@ -282,6 +332,34 @@ describe(`gS1 DataBar Expanded on several rows`, () => {
     expect(read(stack(other))).toBeNull();
   });
 
+  it(`asks for guards of one module and for paper or the edge of the frame beside them, because a row does not say how long it is`, () => {
+    const rows = linesOf(MESSAGE).map(runsOf);
+    expect(read(print(rows))?.value).toBe(TEXT);
+    for (const [row, runs] of rows.entries()) {
+      for (const at of [0, runs.length - 1]) {
+        expect(read(print(rows.with(row, runs.with(at, 4))))).toBeNull();
+      }
+      const beside = (space: number): Row[] =>
+        print(rows.with(row, [...runs, space, 1]));
+      expect(read(beside(3))?.value).toBe(TEXT);
+      expect(read(beside(2))).toBeNull();
+    }
+    expect(read(print(rows), { quiet: 0 })?.value).toBe(TEXT);
+  });
+
+  it(`asks for one module between a guard and a pair that starts dark`, () => {
+    // One pair to a row, so every other row is such a pair by itself.
+    const rows = linesOf(MESSAGE, 2).map(runsOf);
+    expect(read(print(rows))?.value).toBe(TEXT);
+    for (const row of [1, 3]) {
+      for (const at of [1, rows[row].length - 2]) {
+        expect(rows[row][at]).toBe(1);
+        const other = rows.with(row, rows[row].with(at, 4));
+        expect(read(print(other))).toBeNull();
+      }
+    }
+  });
+
   it(`reads it with a scratch along a row, which is then seen as two`, () => {
     const lines = linesOf(MESSAGE);
     const rows = lines.flatMap((line, i) => [
@@ -290,5 +368,56 @@ describe(`gS1 DataBar Expanded on several rows`, () => {
       ...times(3, [])
     ]);
     expect(read(rows)?.value).toBe(TEXT);
+  });
+});
+
+/** The picture that these runs of pixels were read in, light ones first, eight lines of it for each row of the symbol. */
+const picture = (rows: readonly string[]): GrayImage =>
+  renderModules(
+    rows.flatMap((row) =>
+      times(
+        8,
+        row
+          .split(` `)
+          .flatMap((width, i) =>
+            Array.from({ length: Number(width) }, () => i % 2 === 1)
+          )
+      )
+    ),
+    { scale: 1, quiet: 2 }
+  );
+
+describe(`a stacked symbol too small to be sure of`, () => {
+  it.each([
+    [
+      `09225215410616`,
+      `09209743978046`,
+      [
+        `13 1 7 1 1 1 2 1 7 1 3 3 11 1 2 1 1 5 3 3 2 2 2 1 13`,
+        `11 1 2 1 4 4 1 3 1 4 2 1 1 10 5 2 5 5 2 1 2 1 3 2 1 2 11`
+      ]
+    ],
+    [
+      `08661979070184`,
+      `60710918077255`,
+      [
+        `11 1 5 2 3 1 4 1 2 2 3 4 8 2 1 2 3 2 1 1 2 3 4 1 12`,
+        `10 2 1 1 2 3 1 1 1 4 5 1 1 11 4 1 1 2 3 3 3 2 4 1 1 1 11`
+      ]
+    ],
+    [
+      `01967718653219263103003807`,
+      `01966918653205003103032749`,
+      [
+        `12 1 1 2 5 2 1 3 5 3 1 10 5 1 1 2 5 2 1 4 5 2 1 1 12`,
+        `11 1 1 4 1 3 6 1 3 2 1 2 1 5 8 4 2 1 1 7 1 1 4 4 1 1 11`,
+        `12 1 1 5 1 2 5 2 3 2 4 8 5 1 1 8 1 3 1 1 2 3 2 2 12`
+      ]
+    ]
+  ])(`is not another one that adds up: %s`, (value, mistaken, rows) => {
+    // WHY: each came back as the other when a row did not have to be clear by itself.
+    const symbol = decoder.decode(picture(rows));
+    expect(symbol?.value).not.toBe(mistaken);
+    expect([value, undefined]).toContain(symbol?.value);
   });
 });

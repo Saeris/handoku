@@ -3,6 +3,8 @@
  *
  * On fresh food sold by weight, coupons and medicine: a GTIN and whatever goes with it, such as a weight, a price, a batch or a date, up to 74 digits or 41 letters.
  *
+ * Where a label is too narrow for that it is stacked, with so many pairs to a row, and every row but the last as long as the first.
+ *
  * It is a chain of pairs, each a finder between two data characters, with one guard bar at either end. There are two to eleven pairs, and the last may lack its second character. As with the other DataBars there is no clear space to ask for. The evidence is in how much has to hold at once. The first character says how many there are, and that says which finder has to be in every pair. Every character has to add up and have the right parity. A modulo 211 checksum covers all of them, and the bits have to spell a message to the end.
  */
 
@@ -286,8 +288,6 @@ const joinParts = (rows: readonly PlacedRow[]): string | null => {
     if (index === 0) width = own.length;
     if (
       first !== finders.length % 2 ||
-      values.length !== index * width * 2 ||
-      own.length > width ||
       backwards !== (width % 2 === 0 && index % 2 === 1 && own.length % 2 === 0)
     ) {
       return null;
@@ -298,9 +298,10 @@ const joinParts = (rows: readonly PlacedRow[]): string | null => {
   }
 
   const [check, ...data] = values;
+  const sequence = SEQUENCES[Math.ceil(lengthOf(check) / 2) - 2] ?? [];
   return lengthOf(check) === values.length &&
     checksum % 211 === check % 211 &&
-    SEQUENCES.some((sequence) => sequence.join(",") === finders.join(","))
+    sequence.join(",") === finders.join(",")
     ? textOf(data)
     : null;
 };

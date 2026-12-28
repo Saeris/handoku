@@ -53,8 +53,8 @@ const sourcesFor = (below, digits, checked) => {
   const elements = () => elementsFrom(below, digits, checked);
   return {
     stacked: () => make(encodeGS1DataBarStacked, gtin()),
-    "stacked omnidirectional": () => make(encodeGS1DataBarStackedOmni, gtin()),
-    "expanded stacked": (columns) => {
+    stacked_omnidirectional: () => make(encodeGS1DataBarStackedOmni, gtin()),
+    expanded_stacked: (columns) => {
       const said = elements();
       return [
         encodeGS1DataBarExpandedStacked(written(said), { segments: columns }),
