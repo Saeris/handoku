@@ -3,7 +3,7 @@
  *
  * Each of the 929 values has three such patterns, and the row decides which is used: rows take turns through three clusters. So a pattern gives away which rows it can be from, and a line that strays into the row above or below shows it.
  *
- * The tables are 2,787 patterns and have an order to them. Take every pattern of a cluster, sort them by the distances between edges of the same kind (from the start of one bar to the start of the next, and from the end of one to the end of the next), and the ones in use come out in the order of their values. So all that has to be kept is which are in use, one bit each. The order was found by looking at the tables of the two encoders the tests use, which agree with each other, and a test compares what is made here with both of them.
+ * The tables are 2,787 patterns and have an order to them. Take every pattern of a cluster, sort them by the distances between edges of the same kind (from the start of one bar to the start of the next, and from the end of one to the end of the next), and the ones in use come out in the order of their values. So all that has to be kept is which are in use, one bit each. The order was found by looking at the tables of the two encoders the tests use, which agree with each other, and a test compares every pattern made here with what one of them draws.
  */
 
 import { CODEWORDS } from "./field.js";

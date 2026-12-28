@@ -18,7 +18,7 @@ export const checksOf = (level: number): number => 2 ** (level + 1);
 /**
  * Certainty, in bits, that no symbol is accepted without: random codewords would pass once in 260,000 tries.
  *
- * That is the last two check codewords. Level 0 has no more than those, so such a symbol is read only if every codeword of it was, and none had to be corrected.
+ * A codeword that is known to be missing uses up one check codeword, so where some are, this keeps the last two. An error uses up less than the two it takes to repair, because it could not have been just anywhere, so a short symbol can spend all of them on errors from level 2 up. Level 0 has only two, so such a symbol is read only if every codeword of it was, and none had to be corrected.
  */
 const MIN_CERTAINTY = 18;
 

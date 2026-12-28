@@ -232,6 +232,7 @@ export const openSymbol = (
       return seen.weight;
     };
     for (const way of ways.length > 1 ? ways : []) {
+      if (expired()) return null;
       const score = scoreOf(way);
       if (score > most) {
         most = score;

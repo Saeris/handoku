@@ -32,6 +32,18 @@ export const encodeWithEtiket = (
   ...args: Parameters<typeof encodePDF417>
 ): BitMatrix => toBitMatrix(encodePDF417(...args).matrix);
 
+/** The same with rows so many modules high. The encoders are asked for one, and three are what a symbol should have at the least. */
+export const withRowsOf = (
+  modules: number,
+  { bits, width, height }: BitMatrix
+): BitMatrix => ({
+  bits: new Uint8Array(bits.length * modules).map(
+    (_, i) => bits[Math.trunc(i / width / modules) * width + (i % width)]
+  ),
+  width,
+  height: height * modules
+});
+
 /** What an encoder wrote, taken from its modules with no pixels involved. */
 export interface Written {
   /** Every codeword but the row indicators, row by row. */
