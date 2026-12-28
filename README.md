@@ -611,6 +611,76 @@ yarn bench:microqr --false-reads --sample 1500  # images without one
 
 How it finds a symbol, and what was tried, is in [plan/micro-qr.md](plan/micro-qr.md).
 
+## 📚 PDF417
+
+`@saeris/handoku/pdf417` reads the wide stacked codes on driving licences, boarding passes and parcel labels. It has the same shape as the other decoders and is a separate entry point: 35 kB minified, 16 kB gzipped.
+
+```ts
+import { createPdf417Decoder } from "@saeris/handoku/pdf417";
+import { toGray } from "@saeris/handoku";
+
+const decoder = createPdf417Decoder();
+const symbol = decoder.decode(toGray(rgba, width, height));
+
+symbol?.value; // "M1DOE/JANE            E7KLMNO AMSLHRKL 1007 360Y012A0001 100"
+symbol?.rows; // and symbol.columns and symbol.errorCorrectionLevel
+symbol?.cornerPoints; // its outer corners, clockwise from where its first row starts
+```
+
+It is a `SymbolDecoder`, so it runs in the worker scanner alone or beside the others, as [above](#scanning-with-a-camera).
+
+### What it reads
+
+Every size and error correction level, in all three modes and with ECI. Compact symbols, which are made without the pattern on the right, and ones that have lost one side. Turned any way, mirrored, seen at a slant, on a gentle curve, dark on light or light on dark. Bytes that declare no character set are taken for UTF-8 if that is what they can be, and for Latin-1 otherwise. A symbol that only holds settings for a scanner returns `null`.
+
+A message in several symbols is Macro PDF417. Each is reported with its place in `structuredAppend`, along with the name of the file and whatever else it says, and is not reassembled.
+
+```ts
+createPdf417Decoder({
+  polarity: "dark-on-light", // both by default
+  timeBudgetMs: 1000 // 120 by default, and 0 for no limit
+});
+```
+
+`decodePdf417(codewords, errorCorrectionLevel)` is exported as well, for codewords you have read yourself, with -1 for those you could not. MicroPDF417 is another symbology and is not read.
+
+### How well it reads
+
+With no time budget. The first group was looked at while the decoder was written, so those figures flatter it. The second was scored when it was finished, and twice more after its misses had led to a change, the last of which is shown. [The notes](plan/pdf417.md#held-out-sets) have all three.
+
+| Set                                                              | Images | Symbols | Read    | Misread |
+| ---------------------------------------------------------------- | ------ | ------- | ------- | ------- |
+| _Worked on:_ [ZXing][zxing], test images                         | 60     | 59      | 59      | 0       |
+| _Worked on:_ [zxing-cpp][zxing-cpp], test images                 | 60     | 61      | 61      | 0       |
+| **Held out:** [Dynamsoft][dynamsoft], made up                    | 340    | 471     | **456** | 0       |
+| **Held out:** [Dynamsoft][dynamsoft], photographs of small print | 11     | 15      | **2**   | 0       |
+| **Held out:** [Dynamsoft's test sheet][dynamsoft-sheet]          | 5      | 8       | **6**   | 0       |
+| **Held out:** [SE-barcode][se-barcode], photographs              | 3      | 3       | **3**   | 0       |
+
+Nearly all of the held-out symbols are made up, because few photographs of PDF417 are published with their text.
+
+**Nothing was read that was not there** in 1,500 images picked from our other sets, which hold every other kind of code and product photographs. That is a sample, so it says that false reads are rare and not that there are none.
+
+### Limits
+
+- **Small modules are the weak spot**, as the photographs of small print show. Below about two pixels a module it takes a sharp picture.
+- **Labels on tight curves** are missed where the sides turn away by more than about 50 degrees. So are short symbols near 45 degrees, and ones at a very steep slant.
+- **It returns one symbol per image**, the first that reads.
+- **The default 120ms is enough for a clean picture, but not for a hard one.** On one thread of a desktop, it read all the test images worked on, and 400 of the 497 symbols held out, against 467 without a limit. For still images set a second or two.
+- **The budget can be overrun by the length of one step.** Images made to be slow, of up to twelve megapixels, ran over by up to 17ms.
+- **Without a budget, an image made to waste time takes long.** The worst we made took 15s, and a larger one would take longer. Set a limit unless you know what your images hold.
+- **Error correction level 0 is read only from an undamaged symbol**, and level 1 with one codeword wrong or two unreadable at most. Two check codewords are always left over to vouch for the text.
+
+```bash
+yarn corpus:blackbox                         # fetch the sets worked on
+yarn corpus:dynamsoft && yarn corpus:pdf417  # and the ones held out
+yarn bench:pdf417                            # the sets worked on
+yarn bench:pdf417 --held-out                 # the ones held out
+yarn bench:pdf417 --false-reads --sample 1500 # images without one
+```
+
+How it finds a symbol, and what was tried, is in [plan/pdf417.md](plan/pdf417.md).
+
 ## 🤝 Pairing with hanko
 
 [`@saeris/hanko`][hanko] implements the OAuth 2.0 Device Authorization Grant: a device shows a QR, and someone approves it from their phone. handoku can read that QR. hanko's approval client takes any scanner by injection, so neither package depends on the other, and [hanko's README][hanko] covers the adapter between them.
@@ -675,6 +745,8 @@ The design and coverage notes are in [`plan/`](plan): [the QR decoder's design](
 [se-dmtx]: https://zenodo.org/records/18772915
 [cobra]: https://zenodo.org/records/22656451
 [dynamsoft]: https://github.com/Dynamsoft/datasets-from-dynamsoft
+[dynamsoft-sheet]: https://www.dynamsoft.com/barcode-test-sheet
+[se-barcode]: https://zenodo.org/records/18775177
 [artelab]: http://artelab.dista.uninsubria.it/downloads/datasets/barcode/medium_barcode_1d/medium_barcode_1d.html
 [personal-website]: https://saeris.gg
 [hanko]: https://github.com/Saeris/hanko
