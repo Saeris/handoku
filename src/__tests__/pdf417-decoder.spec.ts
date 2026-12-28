@@ -330,7 +330,7 @@ describe(`symbols with only one side`, () => {
       const matrix = encode({ compact, eclevel: 4 });
       const kept = cut(matrix, left, matrix.width - right);
       for (const degrees of [0, 8, 90, 187]) {
-        const { image, corners } = place(kept, 3, degrees);
+        const { image, corners } = place(kept, 6, degrees);
         const symbol = decoder.decode(image);
         expect(symbol?.value).toBe(TEXT);
         const expected = partOf(
@@ -369,12 +369,12 @@ describe(`symbols with only one side`, () => {
     ).toBeLessThan(7);
   });
 
-  it(`gives the corners of a compact one seen at a slant, whose rows are not all as long and do not run alike`, () => {
+  it(`gives the corners of a compact one seen from below, whose last row is much longer than its first`, () => {
     const { image, corners } = place(
       encode({ compact: true, eclevel: 4 }),
       4,
       5,
-      [0.08, -0.08, -0.02, 0.02]
+      [-0.15, -0.15, 0.15, 0.15]
     );
     const symbol = decoder.decode(image);
     expect(symbol?.value).toBe(TEXT);

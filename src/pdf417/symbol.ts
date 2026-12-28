@@ -359,7 +359,6 @@ export const openSymbol = (
     const looks = blurPatterns(startLooks.looks[scores.indexOf(best)][0]);
 
     for (const lean of isPair ? [0] : LEANS) {
-      if (expired()) return null;
       // And once more for the codewords next to them.
       const survey = surveySides(
         { start, stop },

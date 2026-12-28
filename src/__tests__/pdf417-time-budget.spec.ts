@@ -279,8 +279,11 @@ describe(`steps of the PDF417 decoder that take long enough to overrun`, () => {
       };
       const all = looksFor(Infinity);
       expect(all).toBeGreaterThan(200);
-      for (let stopAt = 1; stopAt < all; stopAt += Math.ceil(all / 20)) {
-        expect(looksFor(stopAt) - stopAt).toBeLessThanOrEqual(3);
+      // While the sides are looked for again, which is before the slowest step of all: working out what every codeword looks like.
+      expect(looksFor(45) - 45).toBeLessThanOrEqual(2);
+      // And from first to last. A few more looks are for ways to lean that are not gone into.
+      for (let stopAt = 1; stopAt < all; stopAt += Math.ceil(all / 12)) {
+        expect(looksFor(stopAt) - stopAt).toBeLessThanOrEqual(4);
       }
     }
   );

@@ -183,7 +183,7 @@ describe(`what the sides say of a symbol`, () => {
     // Every third row says how many columns there are.
     const sightings = sightingsOf((row) => ({
       ...shape,
-      columns: 1 + Math.trunc(row / 3)
+      columns: 5 + Math.trunc(row / 3)
     }));
     expect(surveyOf(sightings, [])).toBeNull();
   });
