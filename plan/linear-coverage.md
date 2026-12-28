@@ -256,6 +256,8 @@ And in pictures. `yarn bench:stacked` draws sheets of labels close together, sma
 | Truncated, on one row   | 24,000 | 8,660  | 0     |
 | Expanded, on one row    | 10,000 | 3,345  | 0     |
 
+In `yarn bench:blurred`, 19,144 Expanded and 14,436 Limited were read and none was wrong. In `yarn bench:cropped`, one EAN-13 in 100,000 with both ends covered came back as a Limited.
+
 The test pictures of ZXing and zxing-cpp. Some folders were chosen by name and kept apart, and scored once, after the last change to a reader (`node bench/symbologies.mjs --held-out`):
 
 | format             | worked on | kept apart | misread |
@@ -267,7 +269,7 @@ The test pictures of ZXing and zxing-cpp. Some folders were chosen by name and k
 - **They were not kept apart as well as they should have been.** The two projects have pictures in common, and folder names do not show it. Of those kept apart, one `databar` and nine `databar_expanded` are also in the folders worked on, and 61 are there twice. Counting each picture once and only those that are new, it is 14 of 29 and 85 of 89. `rss14-2` had also been scored before, by the reader for one row, at 6 of 23. It is 10 now.
 - **Both pictures of a Limited are refused, and by the clear space on the left alone.** One is cropped a module from its first bar. The other is a label with print three modules from it. Without that rule both read correctly. It was put in for something that made-up symbols do about once in a million, before any picture had been looked at, and it has not been changed since, because then nothing would be left to check it on. See [what to do next](#what-to-do-next).
 - **The eight misses of Expanded** are three prices with letters in them, each there twice, and two pictures of one pixel per module.
-- **The misses of `databar`** in `rss14-2` are 13 of 23 photographs. The two that were looked at are out of focus, one of them leaning as well. The two in `databarStk-1` are stacked labels that lean, photographed small.
+- **The misses of `databar`** in `rss14-2` are 13 of 23 photographs. Nine are symbols on one row, whose reader is as it was, and most of those are out of focus. Of the four on two rows, two are out of focus and two are sharp and lean by about ten and twenty degrees. The two in `databarStk-1` are Stacked, and one leans while the other is small.
 
 ## The module structure
 
@@ -320,6 +322,8 @@ Milliseconds per frame, median and worst, on one desktop (`yarn bench:linear-cos
 | noise, 12 megapixels   | 30     | 99.5 / 102.1    | 30.1 / 30.1          | 30.0 / 30.1      |
 
 Asking for every format costs 13% on an ordinary frame and doubles pure noise, which is still a third of what three formats used to cost.
+
+The rest of the DataBar family came later and is not in that table. On pictures of 12 megapixels made to keep it busy, rows of halves and of parts that never make a symbol, a budget of 30 ms ended at 30 and one of 120 ms at 124 at worst, with the two DataBars or with every format. With no limit the worst of those took 2.1 seconds, and bars from edge to edge 6.8 seconds with every format. The build before was not timed on them. At 120 ms no development picture of `databar` or `databar_expanded` is lost.
 
 ### Which budget to give a worker
 
