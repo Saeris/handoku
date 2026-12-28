@@ -230,7 +230,10 @@ describe(`a symbol held too close to fit the frame`, () => {
       });
       const cut = (QUIET - 1) * scale;
       expect(decoder.decode(whole)?.value).toBe(value);
-      expect(decoder.decode(frame(whole, cut, whole.width - cut))).toBeNull();
+      if (format !== `databar_limited`) {
+        // That one has its clear space on the right alone, and does with a module of paper on its left.
+        expect(decoder.decode(frame(whole, cut, whole.width - cut))).toBeNull();
+      }
       expect(decoder.decode(frame(whole, 0, whole.width - cut))).toBeNull();
     }
   );

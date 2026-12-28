@@ -3,14 +3,13 @@
  *
  * On things too small for the others, medicine above all. A fourteen-digit GTIN that starts with 0 or 1, in two long characters with a check character between them and one guard bar at either end.
  *
- * It has no finder, and that makes it the one of the family that bars of another kind can pass for. When it was first standardised, pieces of a UPC-A did, and since then a symbol has to have five modules of clear space on its right. It is asked for on the left as well here, which the standard does not do: without it the last two thirds of a Code 39 or an ITF were a valid Limited once in 700,000 to a million, clear space and all, and neither of those has a space that wide between its bars. The rest of the evidence is one check character out of 89, spelt by a pattern that has to be one of those 89, and characters that have to add up and have the right parity.
+ * It has no finder, and that makes it the one of the family that bars of another kind can pass for. The check character is one out of 89, spelt by a pattern that has to be one of those 89, and the characters have to add up and have the right parity. That is not enough by itself: a whole ITF is one in some way about once in 500,000 and a whole DataBar once in five million. Two things tell those apart. Their bars are not whole modules of this symbol, so the widths chosen for them fit badly. And they have something on a side where this one has paper: since pieces of a UPC-A were read as it, a symbol has to have five modules of clear space on its right.
  *
  * The rules are from public descriptions of ISO/IEC 24724 and from encoders and readers. The standard itself was not consulted.
  */
 
 import type { ScanRow, Symbology, SymbologyMatch } from "../symbology.js";
 import { checkDigit } from "../patterns.js";
-import { isApart } from "../quiet-zone.js";
 import {
   isClear,
   MARGIN,
@@ -32,8 +31,22 @@ const DATA_MODULES = 26;
 const CHECK_MODULES = 18;
 const MODULES = 2 * DATA_MODULES + CHECK_MODULES;
 
-/** Clear space on either side, in modules. It is five, and half a one is what ink may spread. */
+/** Clear space on the right, in modules. It is five, and half a one is what ink may spread. */
 const CLEAR = 4.5;
+/**
+ * And on the left, where the standard asks for none, from other bars. The guard of an EAN-8 with another EAN-8 to its right makes a Limited to the hundredth of a module, one in 200,000 times, and the space inside a guard is one module.
+ */
+const BESIDE = 2;
+/** The same from the edge of the frame, where there are no other bars to be a piece of. One module, less what ink may spread. */
+const CROPPED = 0.75;
+
+/** Runs of a character and distances between its edges of the same kind, which is what {@link misfitIn} adds up. */
+const TERMS = 2 * RUNS - 1;
+/** Squared pixels that rounding an edge to one is worth, for each of those. */
+const ROUNDING = 0.3;
+/** Squared modules that the light and the print are worth, and the most that both may come to. */
+const UNEVEN = 0.06;
+const WORST = 0.09;
 
 /** The groups of data characters: modules in the first, third and so on, the widest of those, how many values the others have, and the first value. */
 const GROUPS = [
@@ -141,6 +154,20 @@ const remainderOf = (elements: readonly number[]): number | undefined => {
   return CHECKS.get(spaces * 21 + bars);
 };
 
+/**
+ * Whether the widths chosen for each character are as near to the ones in the row as they would be if it were one.
+ *
+ * Bars of another kind are not whole modules of this symbol, and stay a tenth of a squared module or more from the nearest ones, whatever size they are printed. Those of a true one are only out by what rounding, blur and ink make of them, and the first of those is less of a module the larger the symbol is. So the limit gets tighter with the size.
+ */
+const isFitting = (row: ScanRow, read: readonly Elements[]): boolean => {
+  const misfit = misfitIn(row, read);
+  return read.every((character) => {
+    const { elements, unit } = character;
+    const limit = Math.min(WORST, ROUNDING / unit ** 2 + UNEVEN);
+    return misfit(character, elements) / unit ** 2 / TERMS <= limit;
+  });
+};
+
 /** Read GS1 DataBar Limited. */
 export const databarLimited = (): Symbology => {
   const unseen = unseenChanges();
@@ -165,7 +192,8 @@ export const databarLimited = (): Symbology => {
     const { edges, widths } = row;
     const unit = (edges[at + GUARD] - edges[at + 1]) / MODULES;
     if (
-      !isApart(row, at, at + MINIMUM_RUNS, CLEAR * unit) ||
+      widths[at - 1] < (at === 1 ? CROPPED : BESIDE) * unit ||
+      widths[at + MINIMUM_RUNS] < CLEAR * unit ||
       widths[at] > 2 * unit + 1 ||
       widths[at + GUARD] > 2 * unit + 1 ||
       widths[at + GUARD + 1] > 2 * unit + 1
@@ -197,6 +225,7 @@ export const databarLimited = (): Symbology => {
     }
     if (
       checksum % 89 !== remainder ||
+      !isFitting(row, read) ||
       !isClear(row, read) ||
       !isAlone(row, read)
     ) {
