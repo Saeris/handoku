@@ -63,7 +63,7 @@ export interface FormatGuess extends Format {
   readonly isMirrored: boolean;
 }
 
-/** The most modules of the format field that may have the wrong colour. Any two formats differ in at least 7, so no more than one is this close. An M1 has next to nothing else to vouch for it, so there none may. */
+/** The most modules of the format field that may have the wrong colour. Any two formats read the same way round differ in at least 7, so no more than one is this close each way. A format and the mirror image of another may differ in as few as 3, so a field can be close to one each way, and which it is has to come out of the data. An M1 has next to nothing else to vouch for it, so there none may. */
 const maxErrorsFor = (version: MicroQrVersion): number =>
   version === `M1` ? 0 : 3;
 
@@ -127,11 +127,7 @@ const readData = (
  */
 export const decodeData = (
   soft: Float32Array,
-  {
-    shape,
-    mask,
-    errors: formatErrors
-  }: Pick<FormatGuess, "shape" | "mask" | "errors">
+  { shape, mask }: Format
 ): MicroQrDecodeResult | null => {
   const { version, number, size, level, data, checks, reserved } = shape;
   const length = data + checks;
@@ -168,19 +164,18 @@ export const decodeData = (
     if (errors < 0) continue;
     const bits = certainty(length, checks, erasures.length, errors);
     if (bits < MIN_CERTAINTY && version !== `M1`) continue;
-    if (half >= 0) {
-      if (block[half] === ODD_PADDING) block[half] = 0;
-      if ((block[half] & 0xf) !== 0) continue;
-    }
+    const isOdd = half >= 0 && block[half] === ODD_PADDING;
+    if (half >= 0 && !isOdd && (block[half] & 0xf) !== 0) continue;
 
-    const payload = readData(block, shape);
+    // The block itself stays as it was repaired, or it would no longer satisfy the check codewords of a higher level.
+    const payload = readData(isOdd ? block.with(half, 0) : block, shape);
     if (payload === null) continue;
     let stricter = stricterThan(shape);
     while (stricter && hasMoreChecks(block, checks, stricter.checks)) {
-      const isTelling = stricter.checks - checks > 1 || formatErrors > 0;
-      if (isTelling && readData(block, stricter)?.value !== payload.value) {
-        return null;
-      }
+      const other = readData(block, stricter)?.value;
+      // M2-M has only one check codeword more than M2-L, so one in 256 sound M2-L symbols satisfies it by chance. In one that is longer than M2-M has room for, the reading as M2-M then breaks off in the middle of a segment, which that of a real M2-M never does.
+      const isChance = other === undefined && stricter.checks - checks === 1;
+      if (!isChance && other !== payload.value) return null;
       stricter = stricterThan(stricter);
     }
     return {

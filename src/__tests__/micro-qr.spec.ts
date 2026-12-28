@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { decodeMicroQr } from "../microqr/decode-matrix.js";
 import { FORMATS, FORMAT_MODULES, formatOf } from "../microqr/layout.js";
-import { encode as encodeBlock } from "../qr/reed-solomon.js";
+import { encode as encodeBlock, repairBlock } from "../qr/reed-solomon.js";
 import type { BitMatrix, MicroQrVersion } from "../types.js";
 import { randoms } from "./helpers/linear.js";
 import {
@@ -58,6 +58,42 @@ const CAPACITY: Readonly<Record<Name, readonly number[]>> = {
 };
 const ALPHABETS = [DIGITS, ALPHANUMERIC, BYTES] as const;
 const MODES = [`numeric`, `alphanumeric`, `byte`] as const;
+
+/** A segment of digits, or of digits and capitals, in a version by its number. */
+const segment = (
+  kind: (typeof MODES)[number],
+  text: string,
+  number: number
+): string => {
+  const mode = MODES.indexOf(kind);
+  const codes: (readonly [number, number])[] = [
+    [mode, number - 1],
+    [text.length, number + 2 - mode]
+  ];
+  const step = 3 - mode;
+  for (let i = 0; i < text.length; i += step) {
+    const some = text.slice(i, i + step);
+    const value = Array.from(some).reduce(
+      (sum, character) =>
+        sum * [10, 45][mode] + ALPHANUMERIC.indexOf(character),
+      0
+    );
+    codes.push([
+      value,
+      [
+        [0, 4, 7, 10],
+        [0, 6, 11]
+      ][mode][some.length]
+    ]);
+  }
+  return bitsOf(...codes);
+};
+
+/** Bits as codewords, with zeros for what is left. */
+const wordsOf = (bits: string, count: number): number[] =>
+  Array.from({ length: count }, (_, i) =>
+    Number.parseInt(bits.slice(i * 8, (i + 1) * 8).padEnd(8, `0`), 2)
+  );
 
 /** Change some codewords by at least one module each. */
 const damage = (
@@ -199,6 +235,27 @@ describe(`the damage a Micro QR symbol survives`, () => {
     }
   );
 
+  it.each(NAMES.filter((name) => name !== `M1`))(
+    `is no more than three modules of the format field in a %s one, because past that it is closer to others`,
+    (name) => {
+      const random = randoms(19);
+      const { version, level } = shapeOf(name);
+      const matrix = encodeWithBwip(`42`, name, 1);
+      for (let round = 0; round < 100; round++) {
+        const places = FORMAT_MODULES.toSorted(() => random() - 0.5).slice(
+          0,
+          4
+        );
+        const symbol = decode(flipAt(matrix, places));
+        // A short text is the same in another level, whose format may well be nearer.
+        expect([
+          symbol?.version,
+          symbol?.errorCorrectionLevel
+        ]).not.toStrictEqual([version, level]);
+      }
+    }
+  );
+
   it(`is more when it is known where it is`, () => {
     const random = randoms(11);
     const text = `SPOILT`;
@@ -227,6 +284,80 @@ describe(`the damage a Micro QR symbol survives`, () => {
         expect(decode(scrambleData(matrix, random), mask)).toBeNull();
       }
     }
+  });
+
+  it.each(NAMES.filter((name) => name !== `M1`))(
+    `is never so much in a %s one that fewer than three check codewords are left to vouch for it, however much is known to be damaged`,
+    (name) => {
+      // WHY: every codeword that is made up from the others is a check codeword that no longer says anything about the rest.
+      const { checks } = shapeOf(name);
+      const matrix = encodeWithBwip(`31`, name);
+      const spoil = (count: number) => {
+        const words = codewordModules(shapeOf(name)).slice(0, count);
+        const mask = new Uint8Array(matrix.bits.length);
+        const bits = matrix.bits.slice();
+        for (const module of words.flat()) {
+          mask[module] = 1;
+          bits[module] ^= 1;
+        }
+        return decode({ ...matrix, bits }, mask);
+      };
+      expect(spoil(checks - 3)?.value).toBe(`31`);
+      expect(spoil(checks - 2)).toBeNull();
+    }
+  );
+
+  it.each([`M2-L`, `M2-M`, `M3-L`, `M4-L`] as const)(
+    `is no more in a %s one than its check codewords can tell from a wrong repair, though they would stretch to one more`,
+    (name) => {
+      // WHY: these keep some of their check codewords for finding damage. One codeword more than they repair is always noticed, and if those were spent on it as well, it would sometimes be repaired into something else.
+      const random = randoms(29);
+      const matrix = encodeWithBwip(`31`, name);
+      const words = codewordModules(shapeOf(name));
+      for (let round = 0; round < 300; round++) {
+        const { damaged, mask } = damage(
+          matrix,
+          name,
+          REPAIRS[name] + 1,
+          random
+        );
+        expect(decode(damaged)).toBeNull();
+        // The same when it is known where the first of it is.
+        const known = words.find((modules) => mask[modules[0]] === 1) ?? [];
+        const one = mask.map((_, module) => Number(known.includes(module)));
+        expect(decode(damaged, one)).toBeNull();
+      }
+    }
+  );
+
+  it(`takes in more codewords in doubt than can be made up from the others, by giving up the ones that are most in doubt`, () => {
+    const matrix = encodeWithBwip(`31`, `M2-L`);
+    const [first, second, third] = codewordModules(shapeOf(`M2-L`));
+    const bits = matrix.bits.slice();
+    for (const module of [...first, ...second]) bits[module] ^= 1;
+    const mask = bits.map((_, module) =>
+      Number([first, second, third].some((word) => word.includes(module)))
+    );
+    expect(decode({ ...matrix, bits }, mask)?.value).toBe(`31`);
+  });
+
+  it(`is repaired without giving up what is in doubt if it can be, because that leaves more to vouch for the result`, () => {
+    // WHY: between two symbols there are some that can be repaired into either. This one is five codewords from the first, wherever they are, and ten from the second, if just those ten are in doubt.
+    const near = encodeBlock(wordsOf(segment(`numeric`, `417`, 4), 10), 14);
+    // Another symbol that differs in 15 codewords, the fewest there can be: one of them changed, and 14 made up to go with it.
+    const other = Uint8Array.from(near, (word, i) =>
+      i === 1 ? word ^ 4 : word
+    );
+    const madeUp = Array.from({ length: 14 }, (_, i) => i + 10);
+    expect(repairBlock(other, 14, madeUp)).toBe(0);
+    expect(decode(withCodewords(`M4-Q`, near))?.value).toBe(`417`);
+    expect(decode(withCodewords(`M4-Q`, [...other]))?.value).toBe(`385`);
+
+    const between = near.map((word, i) => (i < 14 ? other[i] : word));
+    const words = codewordModules(shapeOf(`M4-Q`)).slice(14);
+    const mask = new Uint8Array(17 * 17);
+    for (const module of words.flat()) mask[module] = 1;
+    expect(decode(withCodewords(`M4-Q`, between), mask)?.value).toBe(`417`);
   });
 
   it(`is a few modules of the finder, but not a finder that is not there`, () => {
@@ -288,7 +419,7 @@ const rivals = (name: Name): number[] =>
   );
 
 describe(`a format that was damaged into another`, () => {
-  it.each(NAMES.filter((name) => name.startsWith(`M4`) || name === `M3-M`))(
+  it.each(NAMES.filter((name) => name !== `M1`))(
     `does not make a sound %s symbol say something else`,
     (name) => {
       // WHY: every check codeword of a lower level is one of the higher level's too. Read as M4-L, an M4-Q is a sound symbol whose last codewords of data are really checks.
@@ -321,6 +452,89 @@ describe(`a format that was damaged into another`, () => {
       if (value === text) sound++;
     }
     expect(sound).toBeGreaterThan(0);
+  });
+
+  it.each([
+    [`6971388`, `69713885`],
+    [`9794911`, `97949115`],
+    [`3655822`, `36558225`]
+  ])(
+    `does not make %s in M2-M read as %s, though nothing in the symbol looks damaged`,
+    (text) => {
+      // WHY: M2-M has one check codeword more than M2-L. Read as M2-L, that one is data, and in one full symbol of 200 it happens to say a character.
+      const matrix = encodeWithBwip(text, `M2-M`);
+      expect(decode(matrix)?.value).toBe(text);
+      const swapped = withFormat(matrix, NAMES.indexOf(`M2-L`) * 4);
+      expect(decode(swapped)).toBeNull();
+      for (const place of FORMAT_MODULES) {
+        expect(decode(flipAt(swapped, [place]))).toBeNull();
+      }
+      for (const modules of codewordModules(shapeOf(`M2-M`))) {
+        const places = modules
+          .slice(0, 3)
+          .map((module) => [module % 13, Math.trunc(module / 13)] as const);
+        expect(decode(flipAt(swapped, places))).toBeNull();
+      }
+    }
+  );
+
+  it(`does not make a full M2-M symbol say more, whatever kinds of segments fill it`, () => {
+    const random = randoms(23);
+    for (let round = 0; round < 2000; round++) {
+      const digits = 1 + below(random, 5);
+      const letters = [3, 2, 2, 1, 1][digits - 1];
+      const first = textFrom(DIGITS, digits, random);
+      const second = textFrom(ALPHANUMERIC, letters, random);
+      const text = `${first}${second}`;
+      const bits = `${segment(`numeric`, first, 2)}${segment(`alphanumeric`, second, 2)}`;
+      expect(bits.length).toBeLessThanOrEqual(32);
+      const value = decode(
+        withFormat(symbolOf(`M2-M`, bits), NAMES.indexOf(`M2-L`) * 4)
+      )?.value;
+      expect([undefined, text]).toContain(value);
+    }
+  });
+
+  it(`does not make an M4-Q symbol read as M4-L because it says the same as M4-M, when neither is what it is`, () => {
+    // WHY: its checks are data in both, and in one full symbol of several thousand they are a short segment with a terminator after it.
+    const text = `182340969458081666354`;
+    const matrix = encodeWithBwip(text, `M4-Q`);
+    expect(decode(matrix)?.value).toBe(text);
+    for (const name of [`M4-L`, `M4-M`] as const) {
+      expect(decode(withFormat(matrix, NAMES.indexOf(name) * 4))).toBeNull();
+    }
+  });
+
+  it(`does not make a full M3-M symbol say more when one of its checks looks like the odd padding of an encoder`, () => {
+    // WHY: read as M3-L, its second check codeword is the half one. Taken for padding and set to zero, it hid that the rest of the block is a sound M3-M.
+    const text = `4QRSKYR.:DE`;
+    const matrix = encodeWithBwip(text, `M3-M`);
+    const words = codewordModules(shapeOf(`M3-L`)).slice(8, 11);
+    const mask = new Uint8Array(15 * 15);
+    for (const module of words.flat()) mask[module] = 1;
+    expect(decode(matrix)?.value).toBe(text);
+    const swapped = withFormat(matrix, NAMES.indexOf(`M3-L`) * 4);
+    expect([undefined, text]).toContain(decode(swapped, mask)?.value);
+  });
+});
+
+describe(`a sound M2-L symbol`, () => {
+  it(`is read in the one case in 256 where it passes for an M2-M, because what does not end where that has to end cannot be one`, () => {
+    // WHY: to refuse whatever passes would lose one full symbol of 256 with a single module of its format damaged.
+    const random = randoms(31);
+    let passing = 0;
+    for (let round = 0; round < 3000; round++) {
+      const kind = below(random, 2);
+      const text = textFrom(ALPHABETS[kind], CAPACITY[`M2-L`][kind], random);
+      const block = encodeBlock(wordsOf(segment(MODES[kind], text, 2), 5), 5);
+      // With all of them held back, only a block that is sound as it is gets through.
+      if (repairBlock(Uint8Array.from(block), 6, [], 6) !== 0) continue;
+      const matrix = withCodewords(`M2-L`, block);
+      passing++;
+      expect(decode(matrix)?.value).toBe(text);
+      expect(decode(flipAt(matrix, [FORMAT_MODULES[3]]))?.value).toBe(text);
+    }
+    expect(passing).toBeGreaterThan(5);
   });
 });
 
