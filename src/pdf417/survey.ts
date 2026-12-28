@@ -23,6 +23,21 @@ const MAX_COLUMNS = 30;
 /** Numbers that an indicator adds to thirty times its row, a third of it. */
 const TURN = 30;
 
+/** What the codeword next to a side is in one of the rows, by `cluster * CODEWORDS + value`: the first of the row, or the last. */
+export const indicatorOf = (
+  { rows, columns, level }: Shape,
+  row: number,
+  isFirst: boolean
+): number => {
+  const cluster = row % CLUSTERS;
+  const said = [
+    Math.trunc((rows - 1) / CLUSTERS),
+    level * CLUSTERS + ((rows - 1) % CLUSTERS),
+    columns - 1
+  ][(cluster + (isFirst ? 0 : 2)) % CLUSTERS];
+  return cluster * CODEWORDS + TURN * Math.trunc(row / CLUSTERS) + said;
+};
+
 /** A codeword read next to one of the sides. */
 export interface Sighting {
   /** Where along the side, from 0 to 1. */

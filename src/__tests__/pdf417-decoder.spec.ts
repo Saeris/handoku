@@ -152,6 +152,25 @@ const cut = (
   height
 });
 
+/** The corners of the part of a symbol that is so many modules from its left, if it is `width` wide and not in perspective. */
+const partOf = (
+  [topLeft, topRight, bottomRight, bottomLeft]: Quad,
+  width: number,
+  from: number,
+  to: number
+): Quad => {
+  const along = (a: Point, b: Point, modules: number): Point => ({
+    x: a.x + ((b.x - a.x) * modules) / width,
+    y: a.y + ((b.y - a.y) * modules) / width
+  });
+  return [
+    along(topLeft, topRight, from),
+    along(topLeft, topRight, to),
+    along(bottomLeft, bottomRight, to),
+    along(bottomLeft, bottomRight, from)
+  ];
+};
+
 const only = (polarity: `dark-on-light` | `light-on-dark`) =>
   createPdf417Decoder({ polarity, timeBudgetMs: 0 });
 
@@ -284,6 +303,72 @@ describe(`symbols with only one side`, () => {
       expect(decoder.decode(image)?.value).toBe(TEXT);
     }
   );
+
+  it.each<[string, boolean, number, number, number, number]>([
+    [`of a compact one, which is made without the last pattern`, true, 0, 0, 0, 0],
+    [`of one without its first pattern`, false, 17, 0, 17, 0],
+    [`of one of whose last pattern only the first bar is left`, false, 0, 11, 0, 18],
+    [`of one that is torn through its first indicators`, false, 30, 0, 34, 0],
+    [`of one that is torn through its last indicators`, false, 0, 32, 0, 34]
+  ])(
+    `gives the corners %s where its codewords end, because a caller who cuts it out or draws round it goes by them`,
+    (_, compact, left, right, first, last) => {
+      const matrix = encode({ compact, eclevel: 4 });
+      const kept = cut(matrix, left, matrix.width - right);
+      for (const degrees of [0, 8, 90, 187]) {
+        const { image, corners } = place(kept, 3, degrees);
+        const symbol = decoder.decode(image);
+        expect(symbol?.value).toBe(TEXT);
+        const expected = partOf(
+          corners,
+          kept.width,
+          first - left,
+          matrix.width - last - left
+        );
+        expect(cornerError(symbol?.cornerPoints, expected)).toBeLessThan(7);
+      }
+    }
+  );
+
+  it(`gives the corners of a compact one where its data ends, and not where the text beside it does`, () => {
+    // WHY: bars beside it can look like one more codeword of its rows. Here they are one: those of a full symbol, of another size.
+    const matrix = encode({ compact: true });
+    const other = encode({ columns: 5, eclevel: 4 });
+    const { width, height } = matrix;
+    // The codeword, and a bar for it to end at.
+    const all = width + 24;
+    const both = {
+      bits: new Uint8Array(all * height).map((_, i) => {
+        const [x, y] = [i % all, Math.trunc(i / all)];
+        return x < width
+          ? matrix.bits[y * width + x]
+          : other.bits[y * other.width + other.width - 35 + x - width + 1];
+      }),
+      width: all,
+      height
+    };
+    const { image, corners } = place(both, 3);
+    const symbol = decoder.decode(image);
+    expect(symbol?.value).toBe(TEXT);
+    expect(
+      cornerError(
+        symbol?.cornerPoints,
+        partOf(corners, all, 0, width)
+      )
+    ).toBeLessThan(7);
+  });
+
+  it(`gives the corners of a compact one seen at a slant, whose rows are not all as long and do not run alike`, () => {
+    const { image, corners } = place(
+      encode({ compact: true, eclevel: 4 }),
+      4,
+      5,
+      [0.08, -0.08, -0.02, 0.02]
+    );
+    const symbol = decoder.decode(image);
+    expect(symbol?.value).toBe(TEXT);
+    expect(cornerError(symbol?.cornerPoints, corners)).toBeLessThan(12);
+  });
 
   it(`reads one whose first pattern is torn off, and the codewords next to it`, () => {
     const matrix = encode();

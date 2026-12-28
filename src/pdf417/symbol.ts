@@ -8,6 +8,7 @@ import type { GrayImage, Point } from "../types.js";
 import type { Place } from "./codeword.js";
 import type { Pdf417DecodeResult } from "./decode-codewords.js";
 import { createEdges, lengthOf } from "./edges.js";
+import { FarSide } from "./far-side.js";
 import { CODEWORDS } from "./field.js";
 import type { Guard } from "./finder.js";
 import { MODULES } from "./patterns.js";
@@ -41,7 +42,7 @@ import {
   matchSoft,
   readStrip
 } from "./soft.js";
-import { between, type Survey } from "./survey.js";
+import { between, indicatorOf, type Survey } from "./survey.js";
 import { Votes, decodeVotes } from "./votes.js";
 
 /** What a symbol says, and where in the image it is. */
@@ -115,6 +116,8 @@ interface Findings {
   readonly votes: Votes;
   readonly layout: Layout;
   readonly spans: Spans;
+  /** Where rows end on the side that is missing, if one is. */
+  readonly farSide: FarSide | null;
 }
 
 /** A symbol to be read, one way or the other. */
@@ -240,6 +243,8 @@ export const openSymbol = (
       }
     }
 
+    const farSide =
+      ways.length > 1 ? new FarSide(columns, startRows !== null) : null;
     const votes = new Votes(rows * columns);
     const traces = new Traces(columns);
     for (let row = -1; row <= rows; row++) {
@@ -250,7 +255,16 @@ export const openSymbol = (
             traces.add(column, from / length);
             traces.add(column + 1, to / length);
           }
-          if (column === 0 || column > columns || at < 0 || at >= rows) return;
+          if (at < 0 || at >= rows) return;
+          const isIndicator = column === 0 || column > columns;
+          if (
+            off === 0 &&
+            (!isIndicator ||
+              match.pattern === indicatorOf(survey.shape, at, column === 0))
+          ) {
+            farSide?.add(column, at, { from, to }, spans(row), length);
+          }
+          if (isIndicator) return;
           // Near the edge of a row, what was read may be half of the next.
           votes.add(
             at * columns + column - 1,
@@ -260,19 +274,21 @@ export const openSymbol = (
         });
       }
     }
-    return { votes, layout: traces.correct(layout), spans };
+    return { votes, layout: traces.correct(layout), spans, farSide };
   };
 
   /** What was read, if it decodes. */
   const settle = (
     { survey: { shape } }: Found,
-    { votes, spans }: Findings
+    { votes, spans, farSide }: Findings
   ): Reading | null => {
     const { rows, columns, level } = shape;
     const payload = decodeVotes(votes, rows * columns, level, expired);
     if (payload === null) return null;
-    const [topLeft, topRight] = spans(-0.5);
-    const [bottomLeft, bottomRight] = spans(rows - 0.5);
+    const [[topLeft, topRight], [bottomLeft, bottomRight]] = farSide?.edges(
+      spans,
+      rows
+    ) ?? [spans(-0.5), spans(rows - 0.5)];
     return {
       payload,
       rows,
