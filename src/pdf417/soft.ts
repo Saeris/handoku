@@ -161,7 +161,7 @@ export interface GuardLooks {
   readonly looks: ReadonlyArray<readonly [Blur, Float32Array]>;
 }
 
-export const guardLooks = (isStart: boolean): GuardLooks => ({
+const guardLooks = (isStart: boolean): GuardLooks => ({
   isStart,
   looks: SIGMAS.flatMap((sigma) =>
     SPREADS.map((spread) => {
@@ -170,6 +170,9 @@ export const guardLooks = (isStart: boolean): GuardLooks => ({
     })
   )
 });
+
+/** What the side that rows start with looks like, and the one they end with. */
+export const GUARD_LOOKS = /* @__PURE__ */ [true, false].map(guardLooks);
 
 const dot = (a: Float32Array, b: Float32Array, from: number): number => {
   let sum = 0;

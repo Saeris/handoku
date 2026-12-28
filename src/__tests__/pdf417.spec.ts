@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
+import { PDF417_FIELD } from "../pdf417/field.js";
 import { decodePdf417 } from "../pdf417/index.js";
 import { Votes, decodeVotes } from "../pdf417/votes.js";
+import { encode as addChecks } from "../qr/reed-solomon.js";
 import type { Pdf417Mode } from "../types.js";
 import { randoms } from "./helpers/linear.js";
 import {
@@ -57,6 +59,18 @@ const payloadOf = (
 ): ReturnType<typeof decodePdf417> => {
   const { codewords: all, level } = symbolOf(codewords);
   return decodePdf417(all, level);
+};
+
+/** So many codewords that are sound: the length, text in capitals, and as many check codewords as asked for, which need not be a number that a level has. */
+const soundOf = (length: number, checks: number): number[] => {
+  const dataLength = length - checks;
+  return addChecks(
+    Array.from({ length: dataLength }, (_, i) =>
+      i === 0 ? dataLength : (i * 31) % 780
+    ),
+    checks,
+    PDF417_FIELD
+  );
 };
 
 /** Change so many codewords to something else, or leave them out. */
@@ -216,6 +230,11 @@ describe(`ways of packing`, () => {
     expect(payloadOf(pair(0, 29), 913, 45, pair(1, 2))?.value).toBe(`A-BC`);
   });
 
+  it(`goes on in the same set of characters after an ECI, which says nothing of sets`, () => {
+    // The first goes to small letters. Read as capitals, the rest would be other text that looks as good.
+    expect(payloadOf(pair(27, 0), 927, 9, pair(1, 2))?.value).toBe(`abc`);
+  });
+
   it(`starts text again in capitals after another mode`, () => {
     expect(payloadOf(pair(27, 0), 902, 15, 900, pair(1, 2))?.value).toBe(
       `a5BC`
@@ -337,6 +356,15 @@ describe(`a message in parts`, () => {
     });
   });
 
+  it(`takes a name that is written as text, as some encoders do, for the name and not for text of the message`, () => {
+    expect(
+      payloadOf(pair(7, 8), 928, ...FIRST_PLACE, 900, pair(0, 1), pair(2, 3))
+    ).toMatchObject({
+      value: `HI`,
+      structuredAppend: { index: 0, id: `ABCD`, isLast: false }
+    });
+  });
+
   it(`is a symbol like any other even when its part of the message is empty`, () => {
     expect(payloadOf(928, ...FIRST_PLACE, 17)).toMatchObject({
       value: ``,
@@ -355,13 +383,23 @@ describe(`what no encoder would write`, () => {
     [`a byte over 255 on its own`, [913, 256]],
     [`six bytes over what six can hold`, [924, 899, 899, 899, 899, 899]],
     [`sixes of bytes with some left over`, [924, 1, 2, 3, 4, 5, 6]],
+    [
+      `five codewords for six bytes with an ECI among them, which would make other bytes of what is left`,
+      [901, 189, 97, 372, 927, 9, 55, 23, 117]
+    ],
+    [`a byte on its own among bytes`, [901, 104, 913, 105]],
     [`digits without the 1 in front`, [902, 300, 5]],
     [`an ECI without its number`, [pair(7, 8), 927, 900]],
     [`a code that means nothing after a shift`, [pair(27, 0), pair(27, 28)]],
     [`a part of a message that is not numbered`, [928, 17]],
+    [`a part of a message whose number has four digits`, [928, 11, 100, 17]],
     [`a part of a message that has no name`, [928, 111, 100, 922]],
     [`a field there is none of`, [928, 111, 100, 17, 923, 9, 5]],
-    [`text after the end of the last part`, [928, 111, 100, 17, 922, 5]]
+    [`text after the end of the last part`, [928, 111, 100, 17, 922, 5]],
+    [
+      `bytes after the name of a message, where its end belongs`,
+      [928, 111, 100, 17, 924]
+    ]
   ])(
     `returns null for %s, because error correction vouched for the codewords and so there is no such message`,
     (_, codewords) => {
@@ -409,6 +447,42 @@ describe(`error correction`, () => {
       expect(decodePdf417(damage(codewords, 2, random), 1)).toBeNull();
     }
   });
+
+  it.each([
+    [2, 3, 2, 2, 3],
+    [3, 9, 3, 10, 3]
+  ])(
+    `at level %i reads 40 codewords with %i missing and %i wrong, and refuses them with %i and %i, though those can be repaired too`,
+    (level, gaps, errors, moreGaps, moreErrors) => {
+      // WHY: the more places a repair chose from, the likelier it is that some repair fits whatever was read. Random codewords pass once in 260,000 with 18 bits, and here it is 16.5 and 17.6.
+      const checks = 2 ** (level + 1);
+      const codewords = soundOf(40, checks);
+      const spoil = (missing: number, wrong: number): number[] =>
+        codewords.map((codeword, i) => {
+          if (i > 0 && i <= missing) return -1;
+          return i > missing && i <= missing + wrong
+            ? (codeword + 7 * i) % 929
+            : codeword;
+        });
+      expect(decodePdf417(spoil(gaps, errors), level)).not.toBeNull();
+      expect(moreGaps + 2 * moreErrors).toBeLessThanOrEqual(checks);
+      expect(decodePdf417(spoil(moreGaps, moreErrors), level)).toBeNull();
+    }
+  );
+
+  it.each([929, 1e6, 3.7, Number.NaN])(
+    `takes %d for a codeword that was not read, because as a wrong one it would use up two check codewords, or come out as another`,
+    (codeword) => {
+      const codewords = soundOf(40, 8);
+      const text = decodePdf417(codewords, 2)?.value;
+      expect(text).toBeDefined();
+      const spoilt = codewords.map((one, i) =>
+        i > 0 && i <= 6 ? codeword : one
+      );
+      expect(decodePdf417(spoilt, 2)?.value).toBe(text);
+      expect(decodePdf417(codewords.fill(codeword), 2)).toBeNull();
+    }
+  );
 
   it(`reads level 0 only if nothing is wrong with it, because its two check codewords can repair or vouch and not both`, () => {
     const { codewords } = symbols[0];
@@ -474,15 +548,27 @@ describe(`what a symbol says of itself`, () => {
   });
 
   it.each([
-    [`a level there is none of`, 9, 40],
-    [`a level that is not whole`, 1.5, 40],
-    [`a level below 0`, -1, 40],
-    [`more check codewords than there are codewords`, 8, 40],
-    [`more codewords than error correction has places for`, 2, 929],
-    [`no codewords`, 0, 0]
-  ])(`returns null for %s`, (_, level, count) => {
-    const codewords = Array.from({ length: count }, () => 0);
-    expect(decodePdf417(codewords, level)).toBeNull();
+    [`a level there is none of`, 9, soundOf(1100, 1024)],
+    [`a level that is not whole`, Math.log2(3) - 1, soundOf(40, 3)],
+    [`more codewords than error correction has places for`, 2, soundOf(929, 8)],
+    [`nothing but check codewords`, 2, Array.from({ length: 8 }, () => 0)]
+  ])(
+    `returns null for %s, though the codewords fit together`,
+    (_, level, codewords) => {
+      const checks = 2 ** (level + 1);
+      expect(codewords.length).toBeGreaterThanOrEqual(checks);
+      expect(codewords[0]).toBe(codewords.length - checks);
+      expect(decodePdf417(codewords, level)).toBeNull();
+    }
+  );
+
+  it(`returns null for a level below 0, and for no codewords`, () => {
+    expect(decodePdf417(soundOf(40, 1), -1)).toBeNull();
+    expect(decodePdf417([], 0)).toBeNull();
+  });
+
+  it(`reads as many codewords as error correction does have places for`, () => {
+    expect(decodePdf417(soundOf(928, 8), 2)).not.toBeNull();
   });
 });
 
@@ -503,12 +589,25 @@ describe(`codewords that were read more than once`, () => {
   it(`leave out what is least sure, because a gap takes half of what an error does to repair`, () => {
     const random = randoms(5);
     const votes = new Votes(codewords.length);
-    // Twelve of 16 check codewords, where eight errors are already too many.
-    const spoilt = damage(codewords, 12, random);
+    // As many as can be left out of 16 check codewords, two of which have to be over. Eight errors are already too many.
+    const spoilt = damage(codewords, 14, random);
     for (const [i, value] of spoilt.entries()) {
       votes.add(i, value, value === codewords[i] ? 1 : 0.2);
     }
     expect(decodePdf417(spoilt, level)).toBeNull();
+    const read = decodeVotes(votes, codewords.length, level, never);
+    expect(read?.value).toBe(`READ OFTEN`);
+  });
+
+  it(`are the less sure the more there is to be said for another value, however surely both were read`, () => {
+    // WHY: where two rows run into each other, both are read well. The one that has a little more to it is a guess all the same.
+    const votes = new Votes(codewords.length);
+    const spoilt = damage(codewords, 12, randoms(9));
+    for (const [i, value] of spoilt.entries()) {
+      const isRight = value === codewords[i];
+      votes.add(i, value, isRight ? 0.5 : 2);
+      if (!isRight) votes.add(i, codewords[i], 1.9);
+    }
     const read = decodeVotes(votes, codewords.length, level, never);
     expect(read?.value).toBe(`READ OFTEN`);
   });

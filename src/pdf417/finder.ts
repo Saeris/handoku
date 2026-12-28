@@ -7,7 +7,7 @@
 import type { GrayImage, Point } from "../types.js";
 import { createEdges, findEdges, type Edges } from "./edges.js";
 import { MODULES } from "./patterns.js";
-import { createStrip, guardAt, guardLooks, type Strip } from "./soft.js";
+import { GUARD_LOOKS, createStrip, guardAt, type Strip } from "./soft.js";
 
 /** One side of a symbol. */
 export interface Guard {
@@ -111,12 +111,10 @@ const matchAt = (
   };
 };
 
-/** What each side looks like, for finding one whose narrow bars have run into each other. */
-const LOOKS = /* @__PURE__ */ [true, false].map(guardLooks);
-/** The least pixels to a wide bar for that, below which anything looks like anything. */
+/** The least pixels to a wide bar to go by what a side looks like, below which anything looks like anything. */
 const MIN_WIDE = 9;
 
-/** The same by what it looks like as a whole. Only the wide bar has to have edges. */
+/** The same by what it looks like as a whole, for one whose narrow bars have run into each other. Only the wide bar has to have edges. */
 const lookAt = (
   strip: Strip,
   { at }: Edges,
@@ -128,7 +126,7 @@ const lookAt = (
 ): Sight | null => {
   const wide = at[first + step] - at[first];
   if (Math.abs(wide) < MIN_WIDE) return null;
-  const looks = LOOKS[which];
+  const looks = GUARD_LOOKS[which];
   const module = guardAt(strip, at[first], wide, looks, isInverted);
   if (module === 0) return null;
   const { isStart } = looks;
@@ -270,13 +268,9 @@ const joinTrails = (trails: readonly Trail[]): Trail[] => {
       const near = other.sights[other.sights.length >> 1];
       if (Math.abs(near.module / middle.module - 1) > 0.2) return false;
       // The line through the longer one has to pass through this one.
-      const isClear = other.sights.every(
-        ({ line }) => line < sights[0].line || line > last.line
-      );
       return (
-        isClear &&
         Math.abs(fitEdge(other.sights, `outer`)(middle.line) - middle.outer) <
-          1.5 * middle.module
+        1.5 * middle.module
       );
     });
     if (same < 0) {
@@ -334,7 +328,7 @@ const search = (
     }
     const { count, isFirstDark } = edges;
     // What this line adds is seen on it already, so nothing else on it goes there.
-    const before = open.length;
+    const earlier = open.length;
     let compared = 0;
     for (let edge = 0; edge < count; edge++) {
       if (++compared > MAX_COMPARED) {
@@ -356,8 +350,8 @@ const search = (
           const kind = (step_ > 0 ? 0 : 1) + 2 * which + (isInverted ? 4 : 0);
           let best: Trail | undefined;
           let nearest = Infinity;
-          compared += before;
-          for (let i = 0; i < before; i++) {
+          compared += earlier;
+          for (let i = 0; i < earlier; i++) {
             const trail = open[i];
             if (trail.kind !== kind) continue;
             const { last } = trail;

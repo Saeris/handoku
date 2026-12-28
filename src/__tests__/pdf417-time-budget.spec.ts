@@ -186,6 +186,20 @@ const picture = (
 /** The pattern that rows start with. */
 const START = `11111111010101000`;
 
+const isBar = (x: number): boolean => START[x % 17] === `1`;
+
+/** How often the clock is looked at while sides are looked for, besides once for every row and column. */
+const looksWithinLines = (
+  width: number,
+  height: number,
+  isDark: (x: number) => boolean
+): number => {
+  const { expired, read } = makeMeter();
+  const by = { swing: 24, thickness: 1 };
+  findGuards(picture(width, height, isDark), by, expired);
+  return read().looks - width - height;
+};
+
 /**
  * A viewfinder calls the decoder between frames, so running over its budget is a frozen preview.
  *
@@ -247,22 +261,29 @@ describe(`steps of the PDF417 decoder that take long enough to overrun`, () => {
 
   it(`looking for sides along one line, which can be all there is of an image`, () => {
     // WHY: with one look to a line, an image of a million pixels by one full of first patterns took 12 seconds, because each was compared with all before it.
-    const looksWithinLines = (
-      width: number,
-      height: number,
-      isDark: (x: number) => boolean
-    ): number => {
-      const { expired, read } = makeMeter();
-      const by = { swing: 24, thickness: 1 };
-      findGuards(picture(width, height, isDark), by, expired);
-      return read().looks - width - height;
-    };
-    const isBar = (x: number): boolean => START[x % 17] === `1`;
     expect(looksWithinLines(300_000, 1, (x) => x % 2 === 0)).toBeGreaterThan(4);
     expect(looksWithinLines(100_000, 3, isBar)).toBeGreaterThan(1000);
     // On the first line there is nothing yet to compare with.
     expect(looksWithinLines(100_000, 1, isBar)).toBeLessThan(5);
   });
+
+  it.each([`both sides`, `one side`])(
+    `reading a symbol by what it looks like, which stops wherever it is when time is up, with %s`,
+    (which) => {
+      // WHY: there are up to twelve such symbols in a picture, and five ways for rows to lean in each of those with one side.
+      const sides = which === `one side` ? { ...SIDES, stop: null } : SIDES;
+      const looksFor = (stopAt: number): number => {
+        const { expired, read } = makeMeter(stopAt);
+        expect(openSymbol(SPOILT, sides, expired)?.byLooks()).toBeNull();
+        return read().looks;
+      };
+      const all = looksFor(Infinity);
+      expect(all).toBeGreaterThan(200);
+      for (let stopAt = 1; stopAt < all; stopAt += Math.ceil(all / 20)) {
+        expect(looksFor(stopAt) - stopAt).toBeLessThanOrEqual(3);
+      }
+    }
+  );
 
   it(`stop one after another as soon as time is up, whichever of them it is up in`, () => {
     const all = looksUntil(Infinity);

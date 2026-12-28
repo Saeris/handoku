@@ -155,7 +155,6 @@ const readView = (
       readers.push(reader);
     }
     for (const reader of readers) {
-      if (expired()) return null;
       const reading = reader.byLooks();
       if (reading !== null) return reading;
     }

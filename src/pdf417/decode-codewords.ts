@@ -9,9 +9,6 @@ import type { Pdf417Payload } from "../types.js";
 import { CODEWORDS, PDF417_FIELD } from "./field.js";
 import { readMessage } from "./message.js";
 
-/** The highest error correction level. */
-export const MAX_LEVEL = 8;
-
 /** How many check codewords a level has: from 2 to 512. */
 export const checksOf = (level: number): number => 2 ** (level + 1);
 
@@ -35,7 +32,7 @@ const never = (): boolean => false;
 /**
  * Decode the codewords of a symbol into what it says.
  *
- * `codewords` are all of them, row by row and without the row indicators: the length, the data, and the check codewords. Put -1 for one that could not be read. Knowing where the gaps are lets a symbol repair up to twice as many of them, short of the two check codewords that are kept to vouch for the result.
+ * `codewords` are all of them, row by row and without the row indicators: the length, the data, and the check codewords. Put -1 for one that could not be read. Whatever else is not a whole number from 0 to 928 counts as that too. Knowing where the gaps are lets a symbol repair up to twice as many of them, short of the two check codewords that are kept to vouch for the result.
  *
  * The first codeword says how many are not check codewords, and so does the level, and the two have to agree. A level that was misread shows itself there. If it is lower than the true one, nothing else would: what satisfies all the check codewords satisfies the first few of them as well, and the rest would come out as text.
  *
@@ -59,7 +56,9 @@ export const decodePdf417 = (
   const erasures: number[] = [];
   for (let i = 0; i < length; i++) {
     const codeword = codewords[i];
-    if (codeword >= 0 && codeword < CODEWORDS) block[i] = codeword;
+    const isKnown =
+      Number.isInteger(codeword) && codeword >= 0 && codeword < CODEWORDS;
+    if (isKnown) block[i] = codeword;
     else erasures.push(i);
   }
   const errors = repairBlock(block, checks, erasures, 0, PDF417_FIELD, expired);

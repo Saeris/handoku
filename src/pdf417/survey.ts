@@ -5,7 +5,7 @@
  */
 
 import type { Point } from "../types.js";
-import { MAX_LEVEL, checksOf } from "./decode-codewords.js";
+import { checksOf } from "./decode-codewords.js";
 import { CODEWORDS } from "./field.js";
 import type { Guard } from "./finder.js";
 import { CLUSTERS, MODULES } from "./patterns.js";
@@ -19,7 +19,6 @@ export interface Shape {
 
 const MIN_ROWS = 3;
 const MAX_ROWS = 90;
-const MAX_COLUMNS = 30;
 /** Numbers that an indicator adds to thirty times its row, a third of it. */
 const TURN = 30;
 
@@ -222,15 +221,13 @@ export const surveyOf = (
   const rows = thirds.winner * CLUSTERS + rest.winner + 1;
   const columns = widths.winner;
   const level = levels.winner;
+  // They cannot say that there are more than 90 rows or 30 columns, and a level over the highest has more check codewords than there can be codewords.
   if (
     thirds.winner < 0 ||
     rest.winner < 0 ||
     level < 0 ||
-    level > MAX_LEVEL ||
     columns < 1 ||
-    columns > MAX_COLUMNS ||
     rows < MIN_ROWS ||
-    rows > MAX_ROWS ||
     rows * columns >= CODEWORDS ||
     rows * columns <= checksOf(level)
   ) {

@@ -77,7 +77,11 @@ export class FarSide {
     });
     const mean = (of: (end: (typeof ends)[number]) => number): number =>
       ends.reduce((sum, end) => sum + of(end), 0) / ends.length;
-    const middle = { at: mean(({ at }) => at), x: mean(({ x }) => x), y: mean(({ y }) => y) };
+    const middle = {
+      at: mean(({ at }) => at),
+      x: mean(({ x }) => x),
+      y: mean(({ y }) => y)
+    };
     const spread = mean(({ at }) => (at - middle.at) ** 2) + STIFFNESS;
     const slope = {
       x: mean(({ at, x }) => (at - middle.at) * (x - middle.x)) / spread,
