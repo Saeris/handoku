@@ -290,6 +290,9 @@ const joinTrails = (trails: readonly Trail[]): Trail[] => {
   return joined;
 };
 
+/** How many edges and trails to go through before the clock is looked at again, on a line that has more. No photograph comes near it. An image that is one line of a million pixels does, and there every pattern would be compared with every trail. */
+const MAX_COMPARED = 50_000;
+
 /** Look along every so many rows of an image, or down its columns. */
 const search = (
   { data, width, height }: GrayImage,
@@ -330,7 +333,14 @@ const search = (
       findEdges(data, line * across, along, length, swing, edges);
     }
     const { count, isFirstDark } = edges;
+    // What this line adds is seen on it already, so nothing else on it goes there.
+    const before = open.length;
+    let compared = 0;
     for (let edge = 0; edge < count; edge++) {
+      if (++compared > MAX_COMPARED) {
+        if (expired()) return null;
+        compared = 0;
+      }
       const isFall = (edge % 2 === 0) === isFirstDark;
       for (const step_ of [1, -1] as const) {
         const left = step_ > 0 ? count - 1 - edge : edge;
@@ -346,16 +356,18 @@ const search = (
           const kind = (step_ > 0 ? 0 : 1) + 2 * which + (isInverted ? 4 : 0);
           let best: Trail | undefined;
           let nearest = Infinity;
-          for (const trail of open) {
+          compared += before;
+          for (let i = 0; i < before; i++) {
+            const trail = open[i];
             if (trail.kind !== kind) continue;
-            const before = trail.last;
-            const gap = line - before.line;
-            const off = Math.abs(sight.outer - before.outer);
+            const { last } = trail;
+            const gap = line - last.line;
+            const off = Math.abs(sight.outer - last.outer);
             if (
               gap === 0 ||
               off > 0.8 * sight.module + 1.2 * gap ||
               off >= nearest ||
-              Math.abs(sight.module - before.module) > 0.3 * before.module
+              Math.abs(sight.module - last.module) > 0.3 * last.module
             ) {
               continue;
             }

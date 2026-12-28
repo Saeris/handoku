@@ -147,14 +147,14 @@ const settleNoise = ({ watchRepairs, expired }: Meter): void => {
   });
 };
 
-/** How often the clock is looked at while an image is decoded with no budget, which is a measure of the work. */
-const looksAt = (image: GrayImage): number => {
+/** How often the clock is looked at while an image is decoded with a budget that never runs out, which is a measure of the work. */
+const looksAt = (image: GrayImage, timeBudgetMs?: number): number => {
   let looks = 0;
   const clock = vi.spyOn(performance, `now`).mockImplementation(() => {
     looks++;
     return 0;
   });
-  createPdf417Decoder().decode(image);
+  createPdf417Decoder({ timeBudgetMs }).decode(image);
   clock.mockRestore();
   return looks;
 };
@@ -182,6 +182,9 @@ const picture = (
   width,
   height
 });
+
+/** The pattern that rows start with. */
+const START = `11111111010101000`;
 
 /**
  * A viewfinder calls the decoder between frames, so running over its budget is a frozen preview.
@@ -242,6 +245,25 @@ describe(`steps of the PDF417 decoder that take long enough to overrun`, () => {
     }
   });
 
+  it(`looking for sides along one line, which can be all there is of an image`, () => {
+    // WHY: with one look to a line, an image of a million pixels by one full of first patterns took 12 seconds, because each was compared with all before it.
+    const looksWithinLines = (
+      width: number,
+      height: number,
+      isDark: (x: number) => boolean
+    ): number => {
+      const { expired, read } = makeMeter();
+      const by = { swing: 24, thickness: 1 };
+      findGuards(picture(width, height, isDark), by, expired);
+      return read().looks - width - height;
+    };
+    const isBar = (x: number): boolean => START[x % 17] === `1`;
+    expect(looksWithinLines(300_000, 1, (x) => x % 2 === 0)).toBeGreaterThan(4);
+    expect(looksWithinLines(100_000, 3, isBar)).toBeGreaterThan(1000);
+    // On the first line there is nothing yet to compare with.
+    expect(looksWithinLines(100_000, 1, isBar)).toBeLessThan(5);
+  });
+
   it(`stop one after another as soon as time is up, whichever of them it is up in`, () => {
     const all = looksUntil(Infinity);
     expect(all).toBeGreaterThan(1000);
@@ -285,22 +307,31 @@ describe(`work that is not worth starting`, () => {
       (x, y) => cells[Math.trunc(y / 6) * 60 + Math.trunc(x / 6)]
     );
     // Without any one of the ways to rule them out it is between 3,890 and 6,800.
-    expect(looksAt(blur(blur(squares, 2), 2))).toBeLessThan(3500);
+    expect(looksAt(blur(blur(squares, 2), 2), 1000)).toBeLessThan(3500);
+  });
+
+  it(`is looking for sides whose bars have run together when there is little time, because in a camera's pictures that takes longer than all else and hardly ever finds one`, () => {
+    // Nothing is found in it, so what counts is how many times it is looked through: once for every row and every column each time.
+    const side = 200;
+    const blank = picture(side, side, () => false);
+    const looks = (timeBudgetMs?: number): number =>
+      looksAt(blank, timeBudgetMs);
+    expect(looks()).toBe(looks(299));
+    expect(looks(300) - looks(299)).toBe(2 * side);
+    expect(looks(0)).toBe(looks(300) - 1);
   });
 
   it(`is every line of a large photograph, because no symbol in it is so small that one in several would miss it`, () => {
     const side = 2000;
     const data = new Uint8ClampedArray(side * side).fill(200);
     // Each way, for four searches, at two scales.
-    expect(looksAt({ data, width: side, height: side })).toBeLessThan(
+    expect(looksAt({ data, width: side, height: side }, 1000)).toBeLessThan(
       2 * 4 * 2 * 510
     );
   });
 });
 
 describe(`patterns made to waste time`, () => {
-  /** The pattern that rows start with, over and over. */
-  const START = `11111111010101000`;
   it.each<[string, (x: number, y: number) => boolean]>([
     [`a comb`, (x) => x % 2 === 0],
     [`the first pattern of rows, over and over`, (x) => START[x % 17] === `1`],

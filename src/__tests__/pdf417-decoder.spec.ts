@@ -305,9 +305,23 @@ describe(`symbols with only one side`, () => {
   );
 
   it.each<[string, boolean, number, number, number, number]>([
-    [`of a compact one, which is made without the last pattern`, true, 0, 0, 0, 0],
+    [
+      `of a compact one, which is made without the last pattern`,
+      true,
+      0,
+      0,
+      0,
+      0
+    ],
     [`of one without its first pattern`, false, 17, 0, 17, 0],
-    [`of one of whose last pattern only the first bar is left`, false, 0, 11, 0, 18],
+    [
+      `of one of whose last pattern only the first bar is left`,
+      false,
+      0,
+      11,
+      0,
+      18
+    ],
     [`of one that is torn through its first indicators`, false, 30, 0, 34, 0],
     [`of one that is torn through its last indicators`, false, 0, 32, 0, 34]
   ])(
@@ -351,10 +365,7 @@ describe(`symbols with only one side`, () => {
     const symbol = decoder.decode(image);
     expect(symbol?.value).toBe(TEXT);
     expect(
-      cornerError(
-        symbol?.cornerPoints,
-        partOf(corners, all, 0, width)
-      )
+      cornerError(symbol?.cornerPoints, partOf(corners, all, 0, width))
     ).toBeLessThan(7);
   });
 
@@ -413,6 +424,20 @@ describe(`pictures that are not what was printed`, () => {
       }
     }
   );
+
+  it(`says nothing of such a one if there is little time, and reads it from 300 milliseconds on, as the README tells whoever has a still image`, () => {
+    const { image } = place(encode({ eclevel: 5 }), 1.7, 3);
+    const blurred = blur(blur(image, 1), 1);
+    // A clock that stands still, so that only the budget that was asked for can make a difference.
+    const clock = vi.spyOn(performance, `now`).mockReturnValue(0);
+    const read = (options: Pdf417DecoderOptions): string | undefined =>
+      createPdf417Decoder(options).decode(blurred)?.value;
+    expect(read({})).toBeUndefined();
+    expect(read({ timeBudgetMs: 299 })).toBeUndefined();
+    expect(read({ timeBudgetMs: 300 })).toBe(TEXT);
+    expect(read({ timeBudgetMs: 0 })).toBe(TEXT);
+    clock.mockRestore();
+  });
 
   it(`reads through heavy grain, which averaging along the bars takes out`, () => {
     const { image } = place(encode(), 4, 2);

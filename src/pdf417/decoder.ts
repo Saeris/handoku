@@ -24,6 +24,8 @@ export interface Pdf417DecoderOptions {
    * Milliseconds to spend before giving up, or `0` for no limit.
    *
    * Defaults to 120ms. The decoder checks the time between steps, so it can overrun by the length of one step.
+   *
+   * From 300ms on, and with no limit, it also looks for symbols so blurred or so small that the narrow bars at their sides have run into each other. That takes longer than everything else together where there is no symbol, so with less time it is left out.
    */
   timeBudgetMs?: number;
 }
@@ -50,6 +52,13 @@ const SEARCHES: readonly Search[] = [
   { swing: 8, thickness: 5 },
   { swing: 16, thickness: 5, isBlurred: true }
 ];
+
+/**
+ * The least budget, in milliseconds, for the last of those.
+ *
+ * In an ordinary photograph without a symbol it finds dozens of things that could be a side, and looking into them takes longer than the other three searches together. A camera loop would pay for that on nearly every frame. Two thirds of what it adds is read within this time.
+ */
+const BLURRED_SEARCH_FROM_MS = 300;
 
 /** Pixels in the first view of a large image. A symbol that fills a good part of twelve megapixels is found in one of them, in a fraction of the time. */
 const FIRST_VIEW = 1_500_000;
@@ -129,10 +138,11 @@ const scaleCorners = (
 /** Look for a symbol in one view of a frame. */
 const readView = (
   image: GrayImage,
+  searches: readonly Search[],
   isWanted: (guard: Guard) => boolean,
   expired: () => boolean
 ): Reading | null => {
-  for (const search of SEARCHES) {
+  for (const search of searches) {
     const guards = findGuards(image, search, expired);
     if (guards === null) return null;
     const readers: SymbolReader[] = [];
@@ -156,6 +166,7 @@ const readView = (
 /** Work on one frame. Nothing outlives it, so a caller can reuse its buffer. */
 const readFrame = (
   original: GrayImage,
+  searches: readonly Search[],
   isWanted: (guard: Guard) => boolean,
   expired: () => boolean
 ): Pdf417Symbol | null => {
@@ -166,7 +177,7 @@ const readFrame = (
     views.unshift(downscale(views[0], 2));
   }
   for (const [i, view] of views.entries()) {
-    const reading = readView(view, isWanted, expired);
+    const reading = readView(view, searches, isWanted, expired);
     if (reading === null) continue;
     const { payload, rows, columns, corners } = reading;
     return {
@@ -187,15 +198,21 @@ const readFrame = (
 export const createPdf417Decoder = ({
   polarity = `both`,
   timeBudgetMs = 120
-}: Pdf417DecoderOptions = {}): Pdf417Decoder => ({
-  decode: (image) => {
-    const deadline =
-      timeBudgetMs > 0 ? performance.now() + timeBudgetMs : Infinity;
-    return readFrame(
-      image,
-      ({ isInverted }) =>
-        polarity === `both` || isInverted === (polarity === `light-on-dark`),
-      () => performance.now() >= deadline
-    );
-  }
-});
+}: Pdf417DecoderOptions = {}): Pdf417Decoder => {
+  const isPatient =
+    timeBudgetMs === 0 || timeBudgetMs >= BLURRED_SEARCH_FROM_MS;
+  const searches = SEARCHES.filter(({ isBlurred }) => isPatient || !isBlurred);
+  return {
+    decode: (image) => {
+      const deadline =
+        timeBudgetMs > 0 ? performance.now() + timeBudgetMs : Infinity;
+      return readFrame(
+        image,
+        searches,
+        ({ isInverted }) =>
+          polarity === `both` || isInverted === (polarity === `light-on-dark`),
+        () => performance.now() >= deadline
+      );
+    }
+  };
+};
