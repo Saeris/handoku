@@ -32,8 +32,13 @@ export interface Sighting {
   readonly weight: number;
 }
 
-/** Where along a side the middle of each row is. */
-export type RowMap = (row: number) => number;
+/** Where the rows are along a side. */
+export interface RowMap {
+  /** Where the middle of a row is, from 0 to 1. */
+  readonly placeOf: (row: number) => number;
+  /** Which row is at a place. A whole number is the middle of one. */
+  readonly rowOf: (at: number) => number;
+}
 
 export const between = ([a, b]: readonly [Point, Point], t: number): Point => ({
   x: a.x + (b.x - a.x) * t,
@@ -155,7 +160,10 @@ const mapRows = (sightings: readonly Sighting[]): RowMap | null => {
       (v[0] * r + v[1] * (ab * ac - aa * bc) + v[2] * (aa * bb - ab * ab)) /
       determinant;
   }
-  return (row) => (row - level) / (slope - bend * row);
+  return {
+    placeOf: (row) => (row - level) / (slope - bend * row),
+    rowOf: (at) => (level + slope * at) / (1 + bend * at)
+  };
 };
 
 /** What the codewords along the sides come to. */

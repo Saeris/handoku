@@ -8,12 +8,8 @@ import { downscale } from "../binarize.js";
 import type { DecodedSymbol, GrayImage, Point } from "../types.js";
 import type { Pdf417DecodeResult } from "./decode-codewords.js";
 import { findGuards, type Guard, type Search } from "./finder.js";
-import {
-  openSymbol,
-  type Reading,
-  type Sides,
-  type SymbolReader
-} from "./symbol.js";
+import type { Sides } from "./sides.js";
+import { openSymbol, type Reading, type SymbolReader } from "./symbol.js";
 
 /** Options for {@link createPdf417Decoder}. */
 export interface Pdf417DecoderOptions {

@@ -23,6 +23,8 @@ export interface Guard {
   readonly spread: number;
   /** How many lines of pixels it was seen on. */
   readonly sights: number;
+  /** The share that is of the lines it crosses. */
+  readonly coverage: number;
 }
 
 /** What blur does to an edge between a wide element and a narrow one, in modules: the narrow one does not reach its own grey, so halfway to it is further into the wide one. This is for blur of half to three quarters of a module. */
@@ -200,7 +202,8 @@ const guardOf = (
     inner: innerEnds,
     module: median(sights.map(({ module }) => module)) * slant,
     spread: median(sights.map(({ spread }) => spread)),
-    sights: sights.length
+    sights: sights.length,
+    coverage: (sights.length * step) / (end.line - sights[0].line + step)
   };
 };
 

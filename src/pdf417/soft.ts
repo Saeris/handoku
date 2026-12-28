@@ -177,32 +177,47 @@ const dot = (a: Float32Array, b: Float32Array, from: number): number => {
   return sum;
 };
 
-/** Find the pattern of a side near where it should be. Adds how well each kind of blur fits to `scores`, and returns how far off the pattern was, in modules, or `null` if it is not there. */
+/** How well the pattern of a side has to fit, from -1 to 1. */
+const MIN_GUARD_FIT = 0.6;
+
+/** Find the pattern of a side near where it should be, set the place to where it is, and return whether it was there. Adds how well each kind of blur fits to `scores`. */
 export const locateGuard = (
   strip: Strip,
-  from: number,
-  module: number,
+  place: Place,
   { isStart, looks }: GuardLooks,
   scores: Float64Array
-): number | null => {
+): boolean => {
   const values = new Float32Array(MODULES + (isStart ? 0 : 1));
-  let best = 0.6;
-  let found: number | null = null;
+  const module = (place.to - place.from) / values.length;
+  const middle = (place.from + place.to) / 2;
   const middling = looks[SPREADS.length * 2][1];
-  for (let off = -1.25; off <= 1.25; off += 0.125) {
-    if (!readModules(strip, from + off * module, module, values)) continue;
-    const score = dot(values, middling, 0);
-    if (score > best) {
-      best = score;
-      found = off;
+  let best = MIN_GUARD_FIT;
+  let found: Place | null = null;
+  for (const stretch of [1, 0.94, 1.06]) {
+    const half = (module * stretch * values.length) / 2;
+    for (let off = -1.25; off <= 1.25; off += 0.125) {
+      const from = middle + off * module - half;
+      if (!readModules(strip, from, module * stretch, values)) continue;
+      const score = dot(values, middling, 0);
+      if (score > best) {
+        best = score;
+        found = { from, to: from + 2 * half };
+      }
     }
   }
-  if (found === null) return null;
-  readModules(strip, from + found * module, module, values);
+  if (found === null) return false;
+  readModules(
+    strip,
+    found.from,
+    (found.to - found.from) / values.length,
+    values
+  );
   for (const [i, [, look]] of looks.entries()) {
     scores[i] += dot(values, look, 0);
   }
-  return found;
+  place.from = found.from;
+  place.to = found.to;
+  return true;
 };
 
 /** What all codewords look like when blurred, `MODULES` numbers to each. */
