@@ -8,6 +8,7 @@ import {
 import { describe, expect, it, vi } from "vite-plus/test";
 import { composeLinearDecoder } from "../linear/compose.js";
 import { createLinearDecoder } from "../linear/decoder.js";
+import { databarExpanded } from "../linear/symbologies/databar-expanded.js";
 import { databar } from "../linear/symbologies/databar.js";
 import type { DecodedSymbol, GrayImage } from "../types.js";
 import {
@@ -549,6 +550,44 @@ describe(`gS1 DataBar Expanded on several rows`, () => {
       best = Math.min(best, performance.now() - started);
     }
     expect(best).toBeLessThan(40);
+  });
+
+  it(`takes time in step with the length of such a line and no more, because with no budget nothing else stops it`, () => {
+    // WHY: a symbol has eleven pairs at the most, and following each start further than that took 38 seconds for a line of 16,000 pixels.
+    const pairs = encodeGS1DataBarExpanded(`(10)12345678901234567890`).slice(
+      22,
+      64
+    );
+    const lookedAt = (length: number): number => {
+      const runs = [10, 1, 1, ...times(length, []).flatMap(() => pairs), 10];
+      const edges = [0];
+      for (const run of runs) edges.push((edges.at(-1) ?? 0) + 2 * run);
+      const line = {
+        count: runs.length,
+        edges: Int32Array.from(edges),
+        widths: Int32Array.from(runs, (run) => 2 * run)
+      };
+      const nothing = { ...line, count: 0 };
+      let finders = 0;
+      const offer = databarExpanded().stack?.begin(
+        {
+          rows: 1,
+          length: edges.at(-1) ?? 0,
+          sideways: false,
+          blend: 1,
+          read: () => line
+        },
+        2,
+        () => {
+          finders++;
+          return false;
+        }
+      );
+      expect(offer?.(0, line, nothing)).toBeNull();
+      return finders;
+    };
+    expect(lookedAt(50)).toBeGreaterThan(100);
+    expect(lookedAt(200)).toBeLessThan(5 * lookedAt(50));
   });
 
   it(`reads it with a scratch along a row, which is then seen as two`, () => {

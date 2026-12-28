@@ -318,38 +318,44 @@ describe(`a DataBar Expanded whose check character is one of two that fit as wel
 describe(`a DataBar Limited with a module taken from some elements and given to others`, () => {
   it.each([
     [
-      `11144950278921`,
-      `18 2 3 6 2 1 4 5 5 2 6 2 1 2 2 5 3 2 2 2 2 3 2 2 1 4 3 2 2 2 2 7 1 2 4 7 3 4 3 2 4 3 2 2 2 2 8 20`
+      `12697722590824`,
+      `24 4 4 4 6 9 10 6 3 3 3 4 2 2 3 2 3 2 3 7 3 2 2 2 6 2 5 1 3 2 2 10 3 2 7 2 8 2 5 5 3 4 5 4 3 2 23`
     ],
     [
-      `01075044123724`,
-      `16 2 1 3 6 2 9 2 1 2 1 2 1 2 4 4 1 2 1 2 1 4 1 2 1 2 4 4 1 2 2 4 3 2 1 6 1 5 2 2 4 2 1 5 1 2 7 20`
+      `18380984145478`,
+      `18 2 2 4 1 2 7 3 2 3 2 9 2 2 4 4 3 1 2 4 2 1 3 1 4 1 4 3 3 1 2 2 9 1 12 3 2 2 4 1 3 1 2 3 2 2 17`
     ]
   ])(`is refused where the checksum cannot see it: %s`, (code, label) => {
-    // WHY: the weights of some elements add up to those of others modulo 89, so a single character can be wrong and the check still agree. These rows came back as 05312742555973 and 01075042058905.
+    // WHY: the weights of some elements add up to those of others modulo 89, so a single character can be wrong and the check still agree. These rows came back as 14703219171112 and 12850590579715.
     const row = rowOf(label.split(` `).map(Number));
     expect([code, undefined]).toContain(databarLimited().read(row)?.value);
   });
 });
 
 describe(`a DataBar Limited whose edges are out by different amounts`, () => {
-  it.each([
-    [
-      `01914422786703`,
-      `27 2 5 3 8 6 7 2 2 3 3 3 11 6 6 3 5 2 3 2 3 2 3 3 3 4 5 5 3 3 2 2 4 2 3 3 9 5 6 2 16 2 5 5 4 2 13 20`
-    ],
-    [
-      `08812931649430`,
-      `18 2 2 2 6 7 4 1 2 2 4 4 4 2 2 3 2 3 2 3 2 2 1 2 2 2 4 3 2 2 6 3 8 1 4 2 2 1 4 5 3 2 2 2 2 1 9 20`
-    ]
-  ])(
-    `is refused when two characters are nearly as good another way: %s`,
-    (code, label) => {
-      // WHY: two wrong characters pass the check one time in 89. These came back as 07214383287221 and 09555858269662.
-      const row = rowOf(label.split(` `).map(Number));
-      expect([code, undefined]).toContain(databarLimited().read(row)?.value);
-    }
-  );
+  it(`is refused when two characters are nearly as good another way`, () => {
+    // WHY: two wrong characters pass the check one time in 89. This one came back as 03113942893320.
+    const row = rowOf(
+      `19 2 6 2 4 2 5 2 2 1 4 3 7 2 1 4 3 1 2 2 1 2 3 4 3 2 4 2 2 2 1 6 1 8 3 2 1 6 1 2 6 3 1 4 3 1 17`
+        .split(` `)
+        .map(Number)
+    );
+    expect([`03113935523272`, undefined]).toContain(
+      databarLimited().read(row)?.value
+    );
+  });
+});
+
+describe(`an ITF two pixels to the module`, () => {
+  it(`is not found to hold a DataBar Limited, because there is an end to what rounding explains`, () => {
+    // WHY: a pixel is half a module here, so nearly any bars would fit if all of it were allowed. In this whole one of 22 digits the row read as 14055337246037.
+    const row = rowOf(
+      `23 2 2 7 7 2 2 3 7 6 3 6 3 2 2 2 3 7 2 2 7 2 7 7 2 3 7 2 2 2 7 7 2 7 2 3 7 2 7 2 2 7 2 7 3 2 2 2 7 7 2 2 7 7 3 6 7 2 3 2 2 7 7 2 7 2 3 2 2 7 2 7 7 2 3 2 7 6 7 7 3 2 2 2 7 7 7 7 2 2 3 2 2 2 3 2 2 7 7 2 3 2 7 6 7 2 7 3 2 2 3 6 3 6 3 2 2 2 24`
+        .split(` `)
+        .map(Number)
+    );
+    expect(databarLimited().read(row)).toBeNull();
+  });
 });
 
 describe(`a Code 93 of more than fourteen characters`, () => {
