@@ -228,10 +228,9 @@ describe(`reading a Micro QR symbol from an image`, () => {
   });
 
   it(`reads one among more finder patterns than are looked at first, as on a sheet of ordinary QR codes`, () => {
-    const module = 6;
-    const pitch = 14 * module;
-    const side = 6 * pitch;
-    const { image } = place(encode(`M4-M`), 4);
+    const module = 4;
+    const side = 4 * 14 * module;
+    const { image } = place(encode(`M4-M`), 4, 20);
     const data = new Uint8ClampedArray(side * (side + image.height)).map(
       (_, i) => {
         const x = Math.trunc((i % side) / module) % 14;
