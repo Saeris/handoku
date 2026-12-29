@@ -17,35 +17,30 @@ export interface Layout extends Plan {
 /** A way from one module to another, and its reverse, as columns and rows. */
 type Way = readonly [across: number, down: number];
 
+/** To the modules round about, which show the most. */
+const ROUND_ABOUT: readonly Way[] = [
+  [1, 0],
+  [-1, 1],
+  [0, 1],
+  [1, 1]
+];
+/** To those above and below. */
+const UP_AND_DOWN: readonly Way[] = [
+  [0, 1],
+  [0, 2],
+  [0, 3]
+];
+
 /**
- * Which modules to compare, and the evidence of two labels, in bits, that it takes there for a symbol not to be believed. It takes both.
+ * The most evidence of two labels, in bits, that a symbol is still believed with.
  *
- * The four ways to the modules round about show the most. But codewords of QR stand in columns, two modules wide, all the way down the symbol, and a strip down it can happen to fit those. So it has to show among modules that are above and below each other as well, where no such strip makes a difference. Bands across the symbol do there, and make none round about, because codewords do not start in the same rows.
+ * It takes more than that both round about and up and down. Codewords of QR stand in columns, two modules wide, all the way down the symbol, and a strip down it can happen to fit those. That makes no difference between modules above and below each other. Bands across the symbol do there, and make none round about, because codewords do not start in the same rows.
  *
  * If every module were damaged by itself, 10 bits would come up by chance once in some thousands. Damage comes in patches, and then both do in one to five of a thousand symbols that are damaged badly.
+ *
+ * After a guess at what lies over the symbol, 6 bits round about are too many by themselves. The guess has been chosen out of hundreds because the blocks came out sound with it, so that they are sound says less.
  */
-const LIMITS: ReadonlyArray<{
-  readonly ways: readonly Way[];
-  readonly most: number;
-}> = [
-  {
-    ways: [
-      [1, 0],
-      [-1, 1],
-      [0, 1],
-      [1, 1]
-    ],
-    most: 10
-  },
-  {
-    ways: [
-      [0, 1],
-      [0, 2],
-      [0, 3]
-    ],
-    most: 5
-  }
-];
+const MOST = { roundAbout: 10, upAndDown: 5, afterGuess: 6 } as const;
 
 /** Which modules were read wrongly, going by what the blocks were repaired to. */
 const wrongModules = (
@@ -113,19 +108,23 @@ const evidenceOfTwo = (
 /**
  * Whether all blocks of a symbol were repaired to the same label, going by what was wrong in each.
  *
- * `read` has the blocks as they were read, all in one reading, and `repaired` as they were after that. A symbol with little wrong is always believed, because so few modules cannot show enough. So is one with mistakes in a single block: with two labels, whatever belongs to the one is wrong in the blocks that went to the other, and the other way round.
+ * `read` has the blocks as they were read, all in one reading, and `repaired` as they were after that. `isGuessed` tells whether that took a guess at which codewords to do without. A symbol with little wrong is always believed, because so few modules cannot show enough. So is one with mistakes in a single block: with two labels, whatever belongs to the one is wrong in the blocks that went to the other, and the other way round.
  */
 export const agree = (
   read: readonly Block[],
   repaired: readonly Block[],
-  layout: Layout
+  layout: Layout,
+  isGuessed = false
 ): boolean => {
   const damaged = read.filter((block, i) =>
     block.some((value, at) => value !== repaired[i][at])
   );
   if (damaged.length < 2) return true;
   const isWrong = wrongModules(read, repaired, layout);
-  return LIMITS.some(
-    ({ ways, most }) => evidenceOfTwo(isWrong, layout, ways) <= most
+  const roundAbout = evidenceOfTwo(isWrong, layout, ROUND_ABOUT);
+  if (isGuessed) return roundAbout <= MOST.afterGuess;
+  return (
+    roundAbout <= MOST.roundAbout ||
+    evidenceOfTwo(isWrong, layout, UP_AND_DOWN) <= MOST.upAndDown
   );
 };

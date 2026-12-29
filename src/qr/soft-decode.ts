@@ -257,7 +257,8 @@ export const decodeSoft = (
     // Not by this reading, if there was a better one. Under a grid that fits badly everything looks wrong everywhere.
     const closest = closestOf([...solved.readings, read], blocks);
     solved.readings = [closest];
-    if (!agree(closest, blocks, plan)) continue;
+    const isGuessed = whole.some((block) => block.isGuessed);
+    if (!agree(closest, blocks, plan, isGuessed)) continue;
     const evidence = whole.reduce((total, { bits }) => total + bits, 0);
     if (evidence < AMPLE_EVIDENCE && score < MIN_FORMAT) continue;
 

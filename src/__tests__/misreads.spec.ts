@@ -1,6 +1,7 @@
 import { encodeQR } from "etiket/qr";
 import { describe, expect, it } from "vite-plus/test";
 import { decodeModules } from "../datamatrix/decode-matrix.js";
+import { placement } from "../datamatrix/placement.js";
 import { symbolSize } from "../datamatrix/sizes.js";
 import { GUESSING, Attempts } from "../patches.js";
 import { decodeMatrix } from "../qr/decode-matrix.js";
@@ -288,6 +289,25 @@ describe(`never returning the wrong text`, () => {
       expect(reads).toStrictEqual(new Set(LOTS));
     });
 
+    it(`wants less evidence of two labels after a guess, because the guess was chosen for making all blocks sound`, () => {
+      // Found by trying labels at random. With as much allowed as without a guess, four of these sixteen say what the one label does in two places and what the other does in the third.
+      const labels = [
+        `93DYKW20QB4H1V6ARLHBVPW651NG0VA1G4GQN2QYUAER2H30TCERJAEZBKXC1BC203942CM24B5WC9G0UHPAHV99U5MX0UHYK1J7B6Q8B63D4PV8T85FGK4M19F1DEN8FH5HJBTXLAZKBPRQR`,
+        `93DYKW20QB4H1V6ARLHBVPW651NG0VARG4GQN2QYUAER2H38TCERJAEZBKXC1BC203942CM24B5WC9G0UHPAHV99U5MX0UHYK1J7B6Q8B63D4PV8T85FGK4M19F1DEN8FH5HZBTXLAZKBPRQR`
+      ] as const;
+      const [one, other] = qrPair(labels, 6, `M`);
+      for (let from = 0; from < 16; from++) {
+        const modules = one.map((module, i) =>
+          Math.trunc((Math.trunc(i / 41) + from) / 8) % 2 === 0
+            ? module
+            : other[i]
+        );
+        expect([undefined, ...labels]).toContain(
+          decodeWhole(softly(modules), 41)?.payload.value
+        );
+      }
+    });
+
     it(`goes on refusing when the next grid is laid badly, because blocks stay repaired and under such a grid everything is wrong everywhere`, () => {
       const labels = qrPair(LOTS, 6, `M`);
       const random = mulberry(5);
@@ -436,13 +456,30 @@ describe(`never returning the wrong text`, () => {
       );
       const size = symbolSize(72, 72);
       if (size === null) throw new Error(`No such size`);
-      const reads = readsOf(
-        [one, other],
-        (modules) =>
-          decodeModules(modules, size, { attempts: new Attempts() })?.value
-      );
+      const read = (modules: Uint8Array): string | undefined =>
+        decodeModules(modules, size, { attempts: new Attempts() })?.value;
+      const reads = readsOf([one, other], read);
       reads.delete(undefined);
       expect(new Set(reads.keys())).toStrictEqual(new Set(texts));
+
+      // Cuts are repaired to one label nearly always. With each codeword from either at random, half of what is repaired is on neither.
+      const random = mulberry(8);
+      const modulesOf = placement(size);
+      const mixed = new Set<string | undefined>();
+      for (let trial = 0; trial < 60; trial++) {
+        const modules = one.slice();
+        for (let i = 0; i < modulesOf.length; i += 8) {
+          if (random() < 0.5) continue;
+          for (const module of modulesOf.slice(i, i + 8)) {
+            modules[module] = other[module];
+          }
+        }
+        mixed.add(read(modules));
+      }
+      mixed.delete(undefined);
+      expect(
+        mixed.difference(new Set<string | undefined>(texts))
+      ).toStrictEqual(new Set());
     });
   });
 

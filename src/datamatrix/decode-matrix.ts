@@ -157,7 +157,8 @@ export const decodeModules = (
     if (!isRepaired) continue;
     const whole = repairs.filter((block) => block !== undefined);
     const repaired = whole.map((block) => block.codewords);
-    if (!agree(blocks, repaired, plan)) continue;
+    const isGuessed = whole.some((block) => block.isGuessed);
+    if (!agree(blocks, repaired, plan, isGuessed)) continue;
 
     const data = new Uint8Array(dataCodewords);
     for (const [i, { codewords: block }] of whole.entries()) {

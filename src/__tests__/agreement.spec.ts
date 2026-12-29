@@ -30,12 +30,13 @@ type Damage = (x: number, y: number, block: number, codeword: number) => number;
 interface Symbol {
   readonly blocks?: number;
   readonly seed?: number;
+  readonly isGuessed?: boolean;
 }
 
 /** Whether the blocks of a symbol agree in which each module was wrong with some chance. */
 const agreeAfter = (
   damage: Damage,
-  { blocks = 4, seed = 1 }: Symbol = {}
+  { blocks = 4, seed = 1, isGuessed }: Symbol = {}
 ): boolean => {
   const random = randoms(seed);
   const layout = layoutOf(blocks);
@@ -52,7 +53,7 @@ const agreeAfter = (
       read[block][position] |= 0x80 >> (i & 7);
     }
   }
-  return agree(read, sound, layout);
+  return agree(read, sound, layout, isGuessed);
 };
 
 /** How many of a hundred symbols with the same damage are doubted. */
@@ -124,19 +125,22 @@ describe(`whether the blocks of a symbol went to the same label`, () => {
     (_, damage) => {
       for (const blocks of [2, 4, 8]) {
         expect(doubted(damage, { blocks })).toBeLessThanOrEqual(1);
+        // After a guess less is enough, and so it comes up more often by chance.
+        expect(doubted(damage, { blocks, isGuessed: true })).toBeLessThan(10);
       }
     }
   );
 
   it.each([
     [`10 bits round about`, 99, 142],
-    [`5 bits up and down`, 387, 98]
+    [`5 bits up and down`, 387, 98],
+    [`6 bits round about after a guess`, 184, 379, true]
   ])(
     `is doubted from %s, and no sooner, because less comes up in symbols that are only damaged and more lets two labels through`,
-    (_, believed, refused) => {
-      // WHY: these come as close to the limit as a tenth or two of a bit, below it and above, and are past the other one. Found by trying a thousand.
-      expect(agreeAfter(faint, { seed: believed })).toBe(true);
-      expect(agreeAfter(faint, { seed: refused })).toBe(false);
+    (_, believed, refused, isGuessed = false) => {
+      // WHY: these come as close to the limit as a tenth or two of a bit, below it and above, and are past the other one where it takes both. Found by trying a thousand.
+      expect(agreeAfter(faint, { seed: believed, isGuessed })).toBe(true);
+      expect(agreeAfter(faint, { seed: refused, isGuessed })).toBe(false);
     }
   );
 

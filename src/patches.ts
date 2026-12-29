@@ -282,6 +282,8 @@ export type Block = Uint8Array | Uint16Array;
 export interface Repair {
   readonly codewords: Block;
   readonly bits: number;
+  /** Whether that took a guess at which codewords to do without. */
+  readonly isGuessed?: boolean;
 }
 
 /** Which codewords touch one that was wrong in a block that has been repaired, by block, with those that touch the most first. */
@@ -432,7 +434,7 @@ const createRepairer = (
       errors,
       field
     );
-    return bits < least ? undefined : { codewords, bits };
+    return bits < least ? undefined : { codewords, bits, isGuessed: true };
   };
 };
 
