@@ -29,11 +29,15 @@ import {
   encodeCode93,
   encodeEAN13,
   encodeEAN8,
+  encodeGS1DataBarExpanded,
+  encodeGS1DataBarLimited,
   encodeGS1DataBarOmni,
   encodeITF,
   encodeUPCA,
   encodeUPCE
 } from "etiket";
+
+import { elementsFrom, runTogether, written } from "./gs1.mjs";
 
 const QUIET = 10;
 const CODE_39 = `0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-. $/+%`;
@@ -95,7 +99,16 @@ const sourcesFor = (next, checkDigit) => {
     code_93: () => make(encodeCode93, pick(CODE_39, 2 + below(10))),
     codabar: () => make(encodeCodabar, digits(3 + below(12))),
     itf: () => make(encodeITF, checked(digits(13))),
-    databar: () => make(encodeGS1DataBarOmni, checked(`0${digits(12)}`))
+    databar: () => make(encodeGS1DataBarOmni, checked(`0${digits(12)}`)),
+    databar_expanded: () => {
+      const elements = elementsFrom(below, digits, checked);
+      return [
+        encodeGS1DataBarExpanded(written(elements)),
+        runTogether(elements)
+      ];
+    },
+    databar_limited: () =>
+      make(encodeGS1DataBarLimited, checked(below(2) + digits(12)))
   };
 };
 
@@ -175,7 +188,7 @@ if (isMainThread) {
   const dist = path.resolve(
     option(`--dist`, fileURLToPath(new URL(`../dist`, import.meta.url)))
   );
-  const shards = Math.min(availableParallelism(), 32);
+  const shards = Math.min(availableParallelism(), 16);
 
   for (const cut of Object.keys(CUTS)) {
     const parts = await Promise.all(
@@ -230,7 +243,9 @@ if (isMainThread) {
     linear.code93(),
     linear.codabar(),
     linear.itf(),
-    linear.databar()
+    linear.databar(),
+    linear.databarExpanded(),
+    linear.databarLimited()
   ];
 
   const wrong = [];

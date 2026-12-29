@@ -7,6 +7,7 @@
  */
 
 import type { BarcodeFormat } from "../types.js";
+import type { RowSource } from "./rows.js";
 
 /**
  * One line across the image, as alternating light and dark widths.
@@ -48,10 +49,35 @@ export interface SymbologyMatch {
   readonly wanted: boolean;
 }
 
+/** A symbol put together from several printed rows, with the first and the last line of the image that crossed it. */
+export interface StackedMatch {
+  readonly match: SymbologyMatch;
+  readonly first: { readonly match: SymbologyMatch; readonly index: number };
+  readonly last: { readonly match: SymbologyMatch; readonly index: number };
+}
+
+/** What reads the symbols of a symbology that are printed on several rows. `stackOf` in `stack.ts` makes one. */
+export interface StackReader {
+  /** The fewest runs one of the rows can have. */
+  readonly minimumRuns: number;
+  /**
+   * Start on one pass over the image.
+   *
+   * What it returns is given the lines that no whole symbol was read in, forwards and backwards, and answers with a symbol once it has seen all of one. It reads more lines by itself, so it is told when time is up.
+   */
+  readonly begin: (
+    source: RowSource,
+    agreement: number,
+    spent: () => boolean
+  ) => (index: number, row: ScanRow, reversed: ScanRow) => StackedMatch | null;
+}
+
 /** One symbology, ready to be handed to `composeLinearDecoder`. */
 export interface Symbology {
   /** The fewest runs a symbol can have, quiet zones left out. A row with fewer is not offered. */
   readonly minimumRuns: number;
   /** The best reading in this row, left to right. The decoder offers the row reversed as well. */
   readonly read: (row: ScanRow) => SymbologyMatch | null;
+  /** For a symbology whose symbols can be printed on several rows. */
+  readonly stack?: StackReader;
 }

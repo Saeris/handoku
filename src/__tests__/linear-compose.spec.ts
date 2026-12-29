@@ -3,6 +3,8 @@ import {
   encodeCode128,
   encodeCode39,
   encodeCode93,
+  encodeGS1DataBarExpanded,
+  encodeGS1DataBarLimited,
   encodeGS1DataBarOmni,
   encodeITF
 } from "etiket";
@@ -18,7 +20,7 @@ import {
 } from "../linear/patterns.js";
 import { code128 } from "../linear/symbologies/code-128.js";
 import { eanUpc } from "../linear/symbologies/ean-upc.js";
-import type { Symbology } from "../linear/symbology.js";
+import type { Symbology, SymbologyMatch } from "../linear/symbology.js";
 import type { BarcodeFormat, GrayImage } from "../types.js";
 import {
   noise,
@@ -66,7 +68,9 @@ const SAMPLES: readonly (readonly [BarcodeFormat, readonly number[]])[] = [
   [`code_39`, encodeCode39(`WHERE`)],
   [`codabar`, encodeCodabar(`12345`)],
   [`code_93`, encodeCode93(`WHERE`)],
-  [`databar`, encodeGS1DataBarOmni(`2001234567890`)]
+  [`databar`, encodeGS1DataBarOmni(`2001234567890`)],
+  [`databar_expanded`, encodeGS1DataBarExpanded(`(10)WHERE`)],
+  [`databar_limited`, encodeGS1DataBarLimited(`0950110153000`).slice(0, 45)]
 ];
 
 /** The fastest of several attempts, so that a machine busy with something else does not fail a timing test. */
@@ -134,6 +138,35 @@ describe(`composing a decoder`, () => {
     expect(parcels.decode(product)).toBeNull();
   });
 
+  it(`offers a line to what joins several rows only where no whole symbol was read in it, so that formats on one row see what they saw before`, () => {
+    const product = renderWidths(ean13(`5901234123457`), { height: 8 });
+    const match: SymbologyMatch = {
+      value: `joined`,
+      format: `databar`,
+      start: 0,
+      end: 1,
+      error: 0,
+      caution: 1,
+      wanted: true
+    };
+    const stacking = (symbology: Symbology): Symbology => ({
+      ...symbology,
+      stack: {
+        minimumRuns: 1,
+        begin: () => (index) => ({
+          match,
+          first: { match, index },
+          last: { match, index }
+        })
+      }
+    });
+    const decoder = composeLinearDecoder({ symbologies: [stacking(eanUpc())] });
+    expect(decoder.decode(product)?.value).toBe(`5901234123457`);
+    // It is there, and what it says is taken as soon as nothing else is read.
+    const parcel = renderWidths(encodeCode128(`PARCEL-1`), { height: 8 });
+    expect(decoder.decode(parcel)?.value).toBe(`joined`);
+  });
+
   it(`refuses an image whose size does not match its data, as every entry point does`, () => {
     const decoder = composeLinearDecoder({ symbologies: [code128()] });
     expect(() =>
@@ -158,6 +191,8 @@ describe(`agreement`, () => {
     [`code_128`, 2],
     [`code_93`, 2],
     [`databar`, 2],
+    [`databar_expanded`, 2],
+    [`databar_limited`, 2],
     [`itf`, 4],
     [`code_39`, 4],
     [`codabar`, 4]

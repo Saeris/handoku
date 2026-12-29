@@ -3,6 +3,8 @@ import {
   encodeCode128,
   encodeCode39,
   encodeCode93,
+  encodeGS1DataBarExpanded,
+  encodeGS1DataBarLimited,
   encodeGS1DataBarOmni,
   encodeITF
 } from "etiket";
@@ -131,6 +133,15 @@ const SOURCES: Readonly<
   databar: (next) => {
     const text = withCheck([0, ...numbers(next, 12)]).join(``);
     return [encodeGS1DataBarOmni(text), text];
+  },
+  databar_expanded: (next) => {
+    const batch = letters(next, 1 + Math.floor(next() * 12), 26, 65);
+    return [encodeGS1DataBarExpanded(`(10)${batch}`), `10${batch}`];
+  },
+  databar_limited: (next) => {
+    const digits = withCheck([Math.floor(next() * 2), ...numbers(next, 12)]);
+    const text = digits.join(``);
+    return [encodeGS1DataBarLimited(text).slice(0, 45), text];
   }
 };
 
@@ -152,7 +163,7 @@ const DECODERS = [
 /**
  * Each picked because the decoder got a frame of it wrong when the edge of the frame still counted as clear space.
  *
- * All but `upc_e`: in a hundred seeds nothing read a piece of one as something else, being the shortest symbol there is.
+ * All but `upc_e`: in a hundred seeds nothing read a piece of one as something else, being the shortest symbol there is. The two after `databar` are later than that, and theirs are any.
  */
 const SEEDS: Readonly<Record<keyof typeof SOURCES, number>> = {
   ean_13: 2,
@@ -164,7 +175,9 @@ const SEEDS: Readonly<Record<keyof typeof SOURCES, number>> = {
   code_93: 122,
   codabar: 16,
   itf: 212,
-  databar: 42
+  databar: 42,
+  databar_expanded: 1,
+  databar_limited: 1
 };
 
 describe(`a symbol held too close to fit the frame`, () => {
@@ -201,7 +214,11 @@ describe(`a symbol held too close to fit the frame`, () => {
     expect([...wrong]).toEqual([]);
   });
 
-  it.each(FORMATS.filter((format) => format !== `databar`))(
+  it.each(
+    FORMATS.filter(
+      (format) => format !== `databar` && format !== `databar_expanded`
+    )
+  )(
     `is not read when either end is at the edge of the frame, because the rest may be behind it: %s`,
     (format) => {
       const [widths, value] = SOURCES[format](randoms(3));
@@ -213,7 +230,10 @@ describe(`a symbol held too close to fit the frame`, () => {
       });
       const cut = (QUIET - 1) * scale;
       expect(decoder.decode(whole)?.value).toBe(value);
-      expect(decoder.decode(frame(whole, cut, whole.width - cut))).toBeNull();
+      if (format !== `databar_limited`) {
+        // That one has its clear space on the right alone, and does with a module of paper on its left.
+        expect(decoder.decode(frame(whole, cut, whole.width - cut))).toBeNull();
+      }
       expect(decoder.decode(frame(whole, 0, whole.width - cut))).toBeNull();
     }
   );

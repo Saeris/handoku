@@ -11,6 +11,8 @@ import { code128 } from "./symbologies/code-128.js";
 import { code39, type Code39Options } from "./symbologies/code-39.js";
 import { code93 } from "./symbologies/code-93.js";
 import { databar } from "./symbologies/databar.js";
+import { databarExpanded } from "./symbologies/databar-expanded.js";
+import { databarLimited } from "./symbologies/databar-limited.js";
 import { eanUpc, type EanUpcFormat } from "./symbologies/ean-upc.js";
 import { itf, type ItfOptions } from "./symbologies/itf.js";
 import type { Symbology } from "./symbology.js";
@@ -22,7 +24,7 @@ export interface LinearDecoderOptions extends SweepOptions {
    *
    * Defaults to the three printed on nearly everything sold — `ean_13`, `upc_a` and `ean_8`. The rest are asked for by name, because each one added is another way for a picture of something else to be read as a number, and because a caller that looks products up has no use for the text on a shipping label.
    *
-   * `plan/linear-coverage.md` has what each one was measured to cost. In short: `code_128`, `code_93` and `databar` carry checks of their own and are safe to add. `code_39` and `codabar` carry none, so ask for them where those codes are expected. `itf` reads only fourteen-digit shipping codes until told otherwise. `upc_e` is six digits and a parity pattern, thin enough evidence to be worth asking for only where the packaging warrants it: a bottle neck, a small carton, anywhere a full UPC-A does not fit.
+   * `plan/linear-coverage.md` has what each one was measured to cost. In short: `code_128`, `code_93`, `databar` and `databar_expanded` carry checks of their own and are safe to add. The two DataBars are also read where they are stacked, that is, printed on several rows. `databar_limited` has less: one check character in 89, paper on its right, and bars that have to fit, because it has no finder to tell it from other barcodes. That has been proven mostly on made-up symbols, so ask for it where it is expected. `code_39` and `codabar` carry none, so ask for them where those codes are expected. `itf` reads only fourteen-digit shipping codes until told otherwise. `upc_e` is six digits and a parity pattern, thin enough evidence to be worth asking for only where the packaging warrants it: a bottle neck, a small carton, anywhere a full UPC-A does not fit.
    */
   formats?: readonly BarcodeFormat[];
   /** How to read `itf`: which lengths, and whether the check digit is required. */
@@ -61,6 +63,8 @@ export const createLinearDecoder = ({
   const others = new Map<BarcodeFormat, () => Symbology>([
     [`code_128`, code128],
     [`databar`, databar],
+    [`databar_expanded`, databarExpanded],
+    [`databar_limited`, databarLimited],
     [`code_93`, code93],
     [`itf`, () => itf(itfOptions)],
     [`code_39`, () => code39(code39Options)],

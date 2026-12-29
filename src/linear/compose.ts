@@ -29,7 +29,7 @@ export interface SweepOptions {
   /**
    * Milliseconds to spend before giving up, or `0` for no limit.
    *
-   * Honoured to within about ten milliseconds: it is checked after every row read and every eight rows of pixels prepared, so it can only be overrun by one of those. A budget therefore bounds the time taken, not just the work started.
+   * It is checked after every row read and every eight rows of pixels prepared, so it can only be overrun by one of those, and a budget bounds the time taken, not just the work started. How long one takes depends on how wide the image is. On a desktop, pictures of twelve megapixels made up to be slow ran over by up to 4 milliseconds and lines of 120,000 pixels by up to 16. The first images a program decodes can take longer, by 14 in the worst case seen, and one run in 1,400 ran over by 56 for no reason that was found.
    */
   timeBudgetMs?: number;
 
@@ -162,7 +162,10 @@ export const composeLinearDecoder = ({
   }
 
   const minimumRuns = Math.min(
-    ...symbologies.map((symbology) => symbology.minimumRuns)
+    ...symbologies.flatMap((symbology) => [
+      symbology.minimumRuns,
+      symbology.stack?.minimumRuns ?? Infinity
+    ])
   );
 
   /**
@@ -216,6 +219,9 @@ export const composeLinearDecoder = ({
     //
     // Asked again of other pixels, that is. Averaged rows closer together than what was averaged are one observation seen twice, so only rows that share nothing count.
     const seen = new Map<string, number[]>();
+    const stacks = symbologies.map((symbology) =>
+      symbology.stack?.begin(source, agreement, spent)
+    );
 
     const middle = Math.floor(source.rows / 2);
     // From the middle outwards: a label photographed deliberately sits near the centre of frame, so the rows most likely to decode are tried first.
@@ -232,10 +238,17 @@ export const composeLinearDecoder = ({
         if (row.count < minimumRuns) continue;
         reverseRow(row, reversed);
 
-        for (const symbology of symbologies) {
-          if (row.count < symbology.minimumRuns) continue;
-          const match = readRow(symbology, row, reversed);
-          if (match === null) continue;
+        for (const [i, symbology] of symbologies.entries()) {
+          const match =
+            row.count < symbology.minimumRuns
+              ? null
+              : readRow(symbology, row, reversed);
+          if (match === null) {
+            // One row of several is not a match, and what it is part of settles the agreement by itself.
+            const stacked = stacks[i]?.(index, row, reversed);
+            if (stacked) return stacked;
+            continue;
+          }
 
           const key = `${match.format} ${match.value}`;
           const rowsAgreeing = seen.get(key) ?? [];

@@ -6,6 +6,8 @@ import {
   encodeCode93,
   encodeCode93Extended,
   encodeGS1128,
+  encodeGS1DataBarExpanded,
+  encodeGS1DataBarLimited,
   encodeGS1DataBarOmni,
   encodeITF,
   encodeITF14
@@ -15,6 +17,7 @@ import {
   createLinearDecoder,
   type LinearDecoderOptions
 } from "../linear/decoder.js";
+import { rankOf } from "../linear/symbologies/databar-characters.js";
 import type { DecodedSymbol, GrayImage } from "../types.js";
 import {
   crop,
@@ -364,6 +367,51 @@ describe(`gS1 DataBar`, () => {
       )?.value
     ).toBe(`20012345678909`);
   });
+
+  it(`reads the same number when a 2D component is announced, which is added to it in the bars`, () => {
+    const linked = encodeGS1DataBarOmni(`0950110153000`, { linkage: true });
+    expect(linked).not.toEqual(encodeGS1DataBarOmni(`0950110153000`));
+    expect(read(linked, { formats })?.value).toBe(`09501101530003`);
+  });
+
+  it(`refuses a number that no GTIN has, though the finders spell its checksum`, () => {
+    // WHY: the characters can hold twice ten trillion and a little more. Without the limit this is 105832514333725, fifteen digits.
+    const widths = Array.from(
+      `118121111157112212241112122232115531231113411`,
+      Number
+    );
+    expect(read(widths, { formats })).toBeNull();
+  });
+
+  it(`refuses a guard as wide as a bar of data, because with no clear space to ask for it is all that marks the ends`, () => {
+    const widths = encodeGS1DataBarOmni(`0950110153000`);
+    // The left guard bar, and the right one after its space.
+    for (const guard of [0, 43]) {
+      expect(read(widths.with(guard, 2), { formats })).not.toBeNull();
+      expect(read(widths.with(guard, 4), { formats })).toBeNull();
+    }
+  });
+
+  it(`lets one edge of a finder be out by less than half a module and not by more, because the next finder is an edge or two away`, () => {
+    // WHY: the two finders spell the checksum, and are the only part of the symbol that nothing else checks.
+    const widths = encodeGS1DataBarOmni(`0950110153000`).map((w) => w * 10);
+    const moved = (by: number): number[] =>
+      widths.with(10, widths[10] + by).with(11, widths[11] - by);
+    const options = { scale: 1, quiet: 100, height: 8 };
+    for (const by of [-4, 4]) {
+      expect(read(moved(by), { formats }, options)?.value).toBe(
+        `09501101530003`
+      );
+    }
+    for (const by of [-6, 6]) {
+      expect(read(moved(by), { formats }, options)).toBeNull();
+    }
+  });
+
+  it(`gives no value to widths that are no character, because the number that comes out belongs to another one`, () => {
+    expect(rankOf([8, 2, 1, 1], 8, false)).not.toBeNull();
+    expect(rankOf([9, 1, 1, 1], 8, false)).toBeNull();
+  });
 });
 
 describe(`asking for formats`, () => {
@@ -373,7 +421,9 @@ describe(`asking for formats`, () => {
     code_39: encodeCode39(`HELLO39`),
     codabar: encodeCodabar(`1234567`),
     code_93: encodeCode93(`HELLO93`),
-    databar: encodeGS1DataBarOmni(`2001234567890`)
+    databar: encodeGS1DataBarOmni(`2001234567890`),
+    databar_expanded: encodeGS1DataBarExpanded(`(01)20012345678909(10)AB1`),
+    databar_limited: encodeGS1DataBarLimited(`0950110153000`).slice(0, 45)
   } as const;
   const names = Object.keys(samples) as (keyof typeof samples)[];
 

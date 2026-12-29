@@ -53,7 +53,7 @@ export interface Point {
  * lookup against a product database wants to know it has a GTIN-12 rather than
  * a GTIN-13.
  *
- * `databar` and `micro_qr_code` are not in the BarcodeDetector specification, which has no names for them. They are what the ZXing-based polyfills of that API use.
+ * The three `databar` names are this package's own, because the BarcodeDetector specification has none for them. There are no others for the stacked kinds: a symbol printed on several rows has the name of the same symbol on one. `micro_qr_code` is not in the specification either, and is what the ZXing-based polyfills of that API use.
  */
 export type BarcodeFormat =
   | `qr_code`
@@ -70,7 +70,9 @@ export type BarcodeFormat =
   | `code_93`
   | `codabar`
   | `itf`
-  | `databar`;
+  | `databar`
+  | `databar_expanded`
+  | `databar_limited`;
 
 /** The data modes a QR symbol's payload is built from: the four of ISO/IEC 18004, and the Chinese mode of GB/T 18284. */
 export type QrMode = `numeric` | `alphanumeric` | `byte` | `kanji` | `hanzi`;

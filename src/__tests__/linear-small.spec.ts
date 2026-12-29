@@ -2,6 +2,8 @@ import {
   encodeCode128,
   encodeCode39,
   encodeCode93,
+  encodeGS1DataBarExpanded,
+  encodeGS1DataBarLimited,
   encodeGS1DataBarOmni
 } from "etiket";
 import { describe, expect, it } from "vite-plus/test";
@@ -17,6 +19,8 @@ import { code128 } from "../linear/symbologies/code-128.js";
 import { code39 } from "../linear/symbologies/code-39.js";
 import { code93 } from "../linear/symbologies/code-93.js";
 import { databar } from "../linear/symbologies/databar.js";
+import { databarExpanded } from "../linear/symbologies/databar-expanded.js";
+import { databarLimited } from "../linear/symbologies/databar-limited.js";
 import { eanUpc } from "../linear/symbologies/ean-upc.js";
 import { itf } from "../linear/symbologies/itf.js";
 import type { ScanRow } from "../linear/symbology.js";
@@ -164,7 +168,16 @@ const OPTED_INTO = {
   code_128: { encode: encodeCode128, reader: code128() },
   code_39: { encode: encodeCode39, reader: code39() },
   code_93: { encode: encodeCode93, reader: code93() },
-  databar: { encode: encodeGS1DataBarOmni, reader: databar() }
+  databar: { encode: encodeGS1DataBarOmni, reader: databar() },
+  databar_expanded: {
+    // A weighed article, whose identifiers are always the same two.
+    encode: (text: string) =>
+      encodeGS1DataBarExpanded(
+        `(01)${text.slice(2, 16)}(3103)${text.slice(20)}`
+      ),
+    reader: databarExpanded()
+  },
+  databar_limited: { encode: encodeGS1DataBarLimited, reader: databarLimited() }
 };
 type OptedInto = keyof typeof OPTED_INTO;
 
@@ -188,7 +201,23 @@ describe(`a symbol of another format too small to be sure of`, () => {
     [`code_93`, `+1RU`, 1.08, -0.02, `+2RU`],
     [`code_93`, `CXG-`, 1.09, 0, `BXJY`],
     [`databar`, `04398307274627`, 1.16, 0.06, `39303038792568`],
-    [`databar`, `07467823033791`, 1.32, -0.24, `09134336786664`]
+    [`databar`, `07467823033791`, 1.32, -0.24, `09134336786664`],
+    [
+      `databar_expanded`,
+      `01964640980033863103021574`,
+      1.62,
+      -0.15,
+      `01964313931246653103013382`
+    ],
+    [
+      `databar_expanded`,
+      `01992655458797483103001132`,
+      1.24,
+      -0.22,
+      `01992443174397483103001132`
+    ],
+    [`databar_limited`, `19722051676543`, 1.21, -0.17, `19300942096481`],
+    [`databar_limited`, `00579777373841`, 1.12, 0.02, `07710748635107`]
   ] as const)(
     `is not another one that passes the check: %s %s`,
     (format, text, scale, growth, mistaken) => {
@@ -222,6 +251,15 @@ describe(`a symbol of another format too small to be sure of`, () => {
     [`code_128`, `FDGE`, 1.54, 0.24],
     [`code_93`, `J2TO`, 1.79, -0.15],
     [`databar`, `05556405911380`, 1.65, 0.19],
+    [`databar_expanded`, `01964640980033863103021574`, 1.9, 0],
+    [`databar_limited`, `19722051676543`, 1.9, -0.17],
+    // The next three are lost when the ink is not measured and taken off.
+    [`databar`, `09959702311628`, 1.77, -0.22],
+    [`databar_expanded`, `01919061481912233103021486`, 1.9, -0.23],
+    [`databar_limited`, `17939779032243`, 2.1, 0.23],
+    // And these when a finder may not be out by a module, which is a pixel here.
+    [`databar`, `00422472924040`, 1.95, -0.18],
+    [`databar_expanded`, `01955677230695573103020147`, 2.2, -0.15],
     [`code_39`, `XVS`, 1.01, -0.02],
     [`code_39`, `C C`, 1.53, 0.11]
   ] as const)(
@@ -235,7 +273,9 @@ describe(`a symbol of another format too small to be sure of`, () => {
     [`code_128`, 1500],
     [`code_39`, 1500],
     [`code_93`, 1500],
-    [`databar`, 500]
+    [`databar`, 500],
+    [`databar_expanded`, 500],
+    [`databar_limited`, 500]
   ] as const)(
     `is read as what it says or not at all, down to a pixel to the module: %s`,
     (format, least) => {
@@ -248,10 +288,14 @@ describe(`a symbol of another format too small to be sure of`, () => {
           Math.floor(next() * 10)
         );
         digits[0] = 0;
+        if (format === `databar_expanded`) digits[0] = 9;
+        const gtin = [...digits, checkDigit(digits)].join(``);
         const text =
-          format === `databar`
-            ? [...digits, checkDigit(digits)].join(``)
-            : digits.slice(0, 6).join(``);
+          format === `databar` || format === `databar_limited`
+            ? gtin
+            : format === `databar_expanded`
+              ? `01${gtin}31030${trial + 10_000}`
+              : digits.slice(0, 6).join(``);
         const scale = 1 + next() * 1.5;
         const value = readSmall(format, text, scale, (next() - 0.5) / 2);
         if (value === text) right++;
@@ -261,6 +305,57 @@ describe(`a symbol of another format too small to be sure of`, () => {
       expect(right).toBeGreaterThan(least);
     }
   );
+});
+
+describe(`a DataBar Expanded whose check character is one of two that fit as well`, () => {
+  it(`is refused though it would be right this time, because the check character says how the others are to be read`, () => {
+    expect(
+      readSmall(`databar_expanded`, `01921502921583903103025801`, 1.65, 0.01)
+    ).toBeUndefined();
+  });
+});
+
+describe(`a DataBar Limited with a module taken from some elements and given to others`, () => {
+  it.each([
+    [
+      `12697722590824`,
+      `24 4 4 4 6 9 10 6 3 3 3 4 2 2 3 2 3 2 3 7 3 2 2 2 6 2 5 1 3 2 2 10 3 2 7 2 8 2 5 5 3 4 5 4 3 2 23`
+    ],
+    [
+      `18380984145478`,
+      `18 2 2 4 1 2 7 3 2 3 2 9 2 2 4 4 3 1 2 4 2 1 3 1 4 1 4 3 3 1 2 2 9 1 12 3 2 2 4 1 3 1 2 3 2 2 17`
+    ]
+  ])(`is refused where the checksum cannot see it: %s`, (code, label) => {
+    // WHY: the weights of some elements add up to those of others modulo 89, so a single character can be wrong and the check still agree. These rows came back as 14703219171112 and 12850590579715.
+    const row = rowOf(label.split(` `).map(Number));
+    expect([code, undefined]).toContain(databarLimited().read(row)?.value);
+  });
+});
+
+describe(`a DataBar Limited whose edges are out by different amounts`, () => {
+  it(`is refused when two characters are nearly as good another way`, () => {
+    // WHY: two wrong characters pass the check one time in 89. This one came back as 03113942893320.
+    const row = rowOf(
+      `19 2 6 2 4 2 5 2 2 1 4 3 7 2 1 4 3 1 2 2 1 2 3 4 3 2 4 2 2 2 1 6 1 8 3 2 1 6 1 2 6 3 1 4 3 1 17`
+        .split(` `)
+        .map(Number)
+    );
+    expect([`03113935523272`, undefined]).toContain(
+      databarLimited().read(row)?.value
+    );
+  });
+});
+
+describe(`an ITF two pixels to the module`, () => {
+  it(`is not found to hold a DataBar Limited, because there is an end to what rounding explains`, () => {
+    // WHY: a pixel is half a module here, so nearly any bars would fit if all of it were allowed. In this whole one of 22 digits the row read as 14055337246037.
+    const row = rowOf(
+      `23 2 2 7 7 2 2 3 7 6 3 6 3 2 2 2 3 7 2 2 7 2 7 7 2 3 7 2 2 2 7 7 2 7 2 3 7 2 7 2 2 7 2 7 3 2 2 2 7 7 2 2 7 7 3 6 7 2 3 2 2 7 7 2 7 2 3 2 2 7 2 7 7 2 3 2 7 6 7 7 3 2 2 2 7 7 7 7 2 2 3 2 2 2 3 2 2 7 7 2 3 2 7 6 7 2 7 3 2 2 3 6 3 6 3 2 2 2 24`
+        .split(` `)
+        .map(Number)
+    );
+    expect(databarLimited().read(row)).toBeNull();
+  });
 });
 
 describe(`a Code 93 of more than fourteen characters`, () => {

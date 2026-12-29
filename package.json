@@ -114,6 +114,7 @@
     "bench:linear": "node bench/symbologies.mjs",
     "bench:linear-cost": "node bench/linear-cost.mjs",
     "bench:microqr": "node bench/microqr.mjs",
+    "bench:stacked": "node bench/stacked.mjs",
     "bench:independent": "node bench/independent.mjs",
     "bench:independent-report": "node bench/independent-report.mjs",
     "bench:pdf417": "node bench/pdf417.mjs",

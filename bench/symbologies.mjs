@@ -17,13 +17,16 @@
  *   node bench/symbologies.mjs --budget 120          with a time budget
  *   node bench/symbologies.mjs --own                 skip the false-positive images
  *   node bench/symbologies.mjs --verbose             list the images missed as well
+ *   node bench/symbologies.mjs --held-out            only the sets kept for checking, see HELD_OUT
+ *   node bench/symbologies.mjs --sample 500          only so many images, the same ones every time
+ *   node bench/symbologies.mjs --workers 4           on so many threads, 16 at most
  *
  * `yarn corpus:blackbox` fetches the per-symbology sets. The QR and ArTe-Lab corpora are used as well when they are there.
  */
 
 import { existsSync } from "node:fs";
 import { readFile, readdir } from "node:fs/promises";
-import { availableParallelism } from "node:os";
+import { availableParallelism, constants, setPriority } from "node:os";
 import { extname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -52,7 +55,9 @@ const FORMATS = [
   `code_39:ascii`,
   `codabar`,
   `code_93`,
-  `databar`
+  `databar`,
+  `databar_expanded`,
+  `databar_limited`
 ];
 
 /** The EAN/UPC names are one symbology, so an image of one legitimately answers a request for another. */
@@ -94,9 +99,28 @@ const FOLDERS = [
   [/^code39/, `code_39`],
   [/^codabar-/, `codabar`],
   [/^code93-/, `code_93`],
-  // Stacked variants are scored apart: a different layout, not this decoder's.
-  [/^(?:rss14-|databarOmni-)/, `databar`]
+  [/^(?:rss14-|databar(?:Omni|Stk)-)/, `databar`],
+  [/^databarltd-/, `databar_limited`],
+  [/^(?:rssexpanded(?:stacked)?-|databarExp(?:Stk)?-)/, `databar_expanded`]
 ];
+
+/**
+ * Sets that were not looked at while the reader of a format was written, by format. No run of it touches them unless `--held-out` says so, and then it touches nothing else.
+ *
+ * Whole folders, chosen by name before any was opened. Both projects have many of the same pictures. One here for `databar` and nine for `databar_expanded` turned out to be in a set that is worked on as well, and 61 of the 64 in `databarExpStk-1` are in the others here.
+ */
+const HELD_OUT = {
+  // Held out for the symbols on two rows. The reader for one row was there before, and had been scored on the first of these.
+  databar: [`zxing/rss14-2`, `zxing-cpp/databarStk-1`],
+  databar_expanded: [
+    `zxing/rssexpanded-2`,
+    `zxing-cpp/databarExp-2`,
+    `zxing/rssexpandedstacked-1`,
+    `zxing-cpp/databarExpStk-1`
+  ],
+  // All there is of it. The reader was written against encoders.
+  databar_limited: [`zxing-cpp/databarltd-1`]
+};
 
 /**
  * Symbols that are in a picture without its corpus saying so, each checked by eye.
@@ -146,7 +170,13 @@ const normalise = (format, text) => {
   }
   // One project reports the start and stop letters and the other does not.
   if (format === `codabar`) return text.replaceAll(/^[A-D]|[A-D]$/g, ``);
-  if (format === `databar`) return text.replace(/^01(?=\d{14}$)/, ``);
+  if (format === `databar` || format === `databar_limited`) {
+    return text.replace(/^01(?=\d{14}$)/, ``);
+  }
+  // One project puts the identifiers in parentheses, the other runs everything together, and neither writes the separators.
+  if (format === `databar_expanded`) {
+    return text.replaceAll(/[()]/g, ``).replaceAll(`\u001D`, ``);
+  }
   return text;
 };
 
@@ -235,7 +265,11 @@ const collect = async () => {
   return entries;
 };
 
+const isHeldOut = (set, run) =>
+  run.some((name) => HELD_OUT[baseOf(name)]?.includes(set));
+
 if (isMainThread) {
+  setPriority(constants.priority.PRIORITY_LOW);
   const args = process.argv.slice(2);
   const option = (name, fallback) => {
     const index = args.indexOf(`--${name}`);
@@ -245,6 +279,8 @@ if (isMainThread) {
   const together = args.includes(`--together`);
   const budget = Number(option(`budget`, `0`));
   const verbose = args.includes(`--verbose`);
+  const heldOut = args.includes(`--held-out`);
+  const sample = Number(option(`sample`, `0`));
 
   let entries = await collect();
   if (args.includes(`--own`)) {
@@ -257,7 +293,23 @@ if (isMainThread) {
   }
 
   const runs = together ? [formats] : formats.map((format) => [format]);
-  const count = Math.min(availableParallelism(), 16);
+  if (heldOut) {
+    entries = entries.filter(({ set }) =>
+      runs.some((run) => isHeldOut(set, run))
+    );
+  }
+  if (sample > 0 && sample < entries.length) {
+    const every = entries.length / sample;
+    entries = Array.from(
+      { length: sample },
+      (_, i) => entries[Math.floor(i * every)]
+    );
+  }
+  const count = Math.min(
+    availableParallelism(),
+    16,
+    Number(option(`workers`, `16`))
+  );
   const shards = Array.from({ length: count }, () => []);
   // Interleaved, so no worker is handed a slice made entirely of one expensive set.
   for (const [index, entry] of entries.entries()) {
@@ -265,15 +317,21 @@ if (isMainThread) {
   }
 
   const started = Date.now();
+  let done = 0;
   const results = (
     await Promise.all(
       shards.map(
         (files) =>
           new Promise((resolve, reject) => {
             const worker = new Worker(import.meta.filename, {
-              workerData: { files, runs, budget }
+              workerData: { files, runs, budget, heldOut }
             });
-            worker.on(`message`, resolve);
+            worker.on(`message`, (message) => {
+              if (Array.isArray(message)) resolve(message);
+              else if (++done % 500 === 0) {
+                console.error(`${done} of ${entries.length}`);
+              }
+            });
             worker.on(`error`, reject);
           })
       )
@@ -294,6 +352,7 @@ if (isMainThread) {
 
     for (const [index, run] of runs.entries()) {
       const read = reads[index];
+      if (isHeldOut(entry.set, run) !== heldOut) continue;
       const formatsAsked = run.map(baseOf);
       // With one format to a decoder, results go under the name it was asked for by. Together, under what came back.
       const nameOf = (format) =>
@@ -384,7 +443,7 @@ if (isMainThread) {
     for (const line of list.toSorted()) console.log(`  ${line}`);
   }
 } else {
-  const { files, runs, budget } = workerData;
+  const { files, runs, budget, heldOut } = workerData;
   const decoders = runs.map((run) =>
     createLinearDecoder({
       ...Object.assign({}, ...run.map((name) => VARIANTS[name])),
@@ -405,11 +464,13 @@ if (isMainThread) {
     const image = toGray(new Uint8ClampedArray(data), info.width, info.height);
     results.push({
       entry,
-      reads: decoders.map((decoder) => {
+      reads: decoders.map((decoder, index) => {
+        if (isHeldOut(entry.set, runs[index]) !== heldOut) return null;
         const symbol = decoder.decode(image);
         return symbol && { format: symbol.format, value: symbol.value };
       })
     });
+    parentPort.postMessage(`done`);
   }
 
   parentPort.postMessage(results);

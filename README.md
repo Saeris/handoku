@@ -244,28 +244,48 @@ symbol?.cornerPoints; // the bars' outline in your image, clockwise from its top
 
 Three formats are on by default. The rest are asked for by name, because each one is another way for a picture of something else to be read as a code.
 
-| Format     | Where it is printed                                    | Default | What vouches for a read                            |
-| ---------- | ------------------------------------------------------ | ------- | -------------------------------------------------- |
-| `ean_13`   | groceries, books (ISBN), magazines (ISSN), Japan (JAN) | on      | a check digit                                      |
-| `upc_a`    | US and Canadian retail                                 | on      | a check digit                                      |
-| `ean_8`    | small items                                            | on      | a check digit                                      |
-| `upc_e`    | bottle necks, small cans                               | opt in  | a check digit, but only six digits                 |
-| `code_128` | shipping labels, and GS1-128 on cartons                | opt in  | a check character, one in 103                      |
-| `itf`      | shipping cases (ITF-14)                                | opt in  | a check digit, and only fourteen digits accepted   |
-| `databar`  | fresh food, coupons, healthcare                        | opt in  | a checksum, one in 79                              |
-| `code_93`  | logistics, electronics                                 | opt in  | two check characters, one in 47 each               |
-| `code_39`  | asset tags, automotive, defence                        | opt in  | nothing, unless you say there is a check character |
-| `codabar`  | libraries, blood banks, airbills                       | opt in  | nothing                                            |
+| Format             | Where it is printed                                                               | Default | What vouches for a read                                                                  |
+| ------------------ | --------------------------------------------------------------------------------- | ------- | ---------------------------------------------------------------------------------------- |
+| `ean_13`           | groceries, books (ISBN), magazines (ISSN), Japan (JAN)                            | on      | a check digit                                                                            |
+| `upc_a`            | US and Canadian retail                                                            | on      | a check digit                                                                            |
+| `ean_8`            | small items                                                                       | on      | a check digit                                                                            |
+| `upc_e`            | bottle necks, small cans                                                          | opt in  | a check digit, but only six digits                                                       |
+| `code_128`         | shipping labels, and GS1-128 on cartons                                           | opt in  | a check character, one in 103                                                            |
+| `itf`              | shipping cases (ITF-14)                                                           | opt in  | a check digit, and only fourteen digits accepted                                         |
+| `databar`          | loose fruit, small packages                                                       | opt in  | a checksum, one in 79                                                                    |
+| `databar_expanded` | food sold by weight, coupons, medicine: with a weight, a price, a date or a batch | opt in  | a checksum, one in 211, a length, and text that has to parse                             |
+| `databar_limited`  | very small items, medicine                                                        | opt in  | a checksum, one in 89, and bars that fit; tried on made-up symbols and two pictures only |
+| `code_93`          | logistics, electronics                                                            | opt in  | two check characters, one in 47 each                                                     |
+| `code_39`          | asset tags, automotive, defence                                                   | opt in  | nothing, unless you say there is a check character                                       |
+| `codabar`          | libraries, blood banks, airbills                                                  | opt in  | nothing                                                                                  |
 
 ```ts
 createLinearDecoder({ formats: ["ean_13", "upc_a", "code_128"] });
 ```
 
-Not read: DataBar Stacked, Limited and Expanded, and the two- and five-digit supplements beside magazine and book codes. A UPC-E comes back as the twelve digits it stands for rather than the ones printed. `databar` comes back as a fourteen-digit GTIN; the W3C `BarcodeDetector` has no name for it, so this is the one name that is not from there.
+Not read: the two- and five-digit supplements beside magazine and book codes. A UPC-E comes back as the twelve digits it stands for rather than the ones printed. `databar` and `databar_limited` come back as a fourteen-digit GTIN. The W3C `BarcodeDetector` has no names for the DataBars. The three here are this library's own choice, and a symbol printed on several rows has the name of the same symbol on one.
 
-**The whole symbol has to be in the picture, with some clear space at both ends.** Less than its specification asks for is enough, from two and a half times the narrowest bar for an EAN-13 to about six for an ITF. The edge of the frame does not count as clear space: the middle of a UPC-A held too close is a valid EAN-8, so a symbol that touches the edge is not read. If you crop to a guide box before decoding, leave a margin. DataBar has no clear space by design and is the exception.
+**The whole symbol has to be in the picture, with some clear space at both ends.** Less than its specification asks for is enough, from two and a half times the narrowest bar for an EAN-13 to about six for an ITF. The edge of the frame does not count as clear space: the middle of a UPC-A held too close is a valid EAN-8, so a symbol that touches the edge is not read. If you crop to a guide box before decoding, leave a margin. `databar` and `databar_expanded` have no clear space by design and are the exception. `databar_limited` needs four and a half modules of it on its right, and on its left two from other print or one from the edge of the picture. The bars have to fit it closely as well, because it has no pattern of its own to be known by.
 
 **A product code has to be at least one and a half pixels per module**, which makes an EAN-13 about 145 pixels wide. Below that a 1 and a 7 are the same few pixels, and nothing is returned. Most symbols read from two pixels up.
+
+### DataBar on several rows
+
+A label that is too narrow for a DataBar has it stacked, in two rows or up to eleven. `databar` reads Stacked and Stacked Omnidirectional and `databar_expanded` reads Expanded Stacked, under the same names and without being asked, because they say the same thing. Every row has to be crossed by at least four rows of pixels from end to end, so a leaning Stacked, whose rows are only five and seven modules high, is soon lost. Each row needs three modules of paper on both sides, or the edge of the picture.
+
+**A decoder that already asked for `databar` finds these too now, and takes longer over a picture that has none.** With no time budget it took between 1.2 and 1.6 times as long as before, depending on the pictures. The budget holds as it did.
+
+`databar_expanded` holds application identifiers, like a GS1-128, and its `value` is written the same way:
+
+```ts
+symbol.format; // "databar_expanded"
+symbol.symbologyIdentifier; // "]e0"
+symbol.value; // "01900123456789083103001750": GTIN 90012345678908, 1.750 kg
+```
+
+A price with letters in it, such as `(3932)040EUR`, is not read: the amount has to be digits, and the whole symbol is refused. Labels like that exist, and some of the test pictures are of them.
+
+A 2D component printed above a DataBar is not read, and nothing says that there is one.
 
 ### GS1-128
 
@@ -294,7 +314,7 @@ ITF has no way to notice that it read half of a longer code, which is why it tak
 
 ### Shipping only what you use
 
-`createLinearDecoder` takes names, so every symbology comes with it: 24 kB minified, 10.6 kB gzipped. If you know the formats when you build, pass the symbologies themselves and a bundler leaves out the others:
+`createLinearDecoder` takes names, so every symbology comes with it: 36 kB minified, 15.5 kB gzipped. If you know the formats when you build, pass the symbologies themselves and a bundler leaves out the others:
 
 ```ts
 import { code128, composeLinearDecoder, eanUpc } from "@saeris/handoku/linear";
@@ -302,7 +322,7 @@ import { code128, composeLinearDecoder, eanUpc } from "@saeris/handoku/linear";
 const decoder = composeLinearDecoder({ symbologies: [eanUpc(), code128()] });
 ```
 
-Product barcodes alone are 10.6 kB minified, 4.8 kB gzipped.
+Product barcodes alone are 10.8 kB minified, 5 kB gzipped.
 
 ### What a product code says
 
@@ -334,25 +354,29 @@ The corpus has 430 photographs. Three have an empty truth file, so nothing can b
 
 The other formats are measured on the test images of [ZXing][zxing] and [zxing-cpp][zxing-cpp]. Many are easy and some sets are small, so read these as "works", not as a rate to expect from a phone:
 
-| Format     | Images | Correct | Misread |
-| ---------- | ------ | ------- | ------- |
-| `upc_a`    | 243    | 165     | 0       |
-| `ean_8`    | 17     | 10      | 0       |
-| `upc_e`    | 84     | 73      | 0       |
-| `code_128` | 71     | 58      | 0       |
-| `itf`      | 48     | 44      | 0       |
-| `code_39`  | 31     | 29      | 0       |
-| `codabar`  | 26     | 16      | 0       |
-| `code_93`  | 6      | 4       | 0       |
-| `databar`  | 42     | 20      | 0       |
+| Format             | Images | Correct | Misread |
+| ------------------ | ------ | ------- | ------- |
+| `upc_a`            | 243    | 165     | 0       |
+| `ean_8`            | 17     | 10      | 0       |
+| `upc_e`            | 84     | 73      | 0       |
+| `code_128`         | 71     | 58      | 0       |
+| `itf`              | 48     | 44      | 0       |
+| `code_39`          | 31     | 29      | 0       |
+| `codabar`          | 26     | 16      | 0       |
+| `code_93`          | 6      | 4       | 0       |
+| `databar`          | 49     | 31      | 0       |
+| `databar_expanded` | 440    | 422     | 0       |
+| `databar_limited`  | 2      | 2       | 0       |
 
-The `itf` row accepts every even length from 6 to 20. Only a few of those images have fourteen digits, so the default reads 5 of them. Most of the misses among `ean_8`, `code_128`, `code_39`, `codabar` and `code_93` are pictures cropped to the bars, which are not read on purpose. About half the `databar` images are blurred or are the stacked kind.
+The `itf` row accepts every even length from 6 to 20. Only a few of those images have fourteen digits, so the default reads 5 of them. Most of the misses among `ean_8`, `code_128`, `code_39`, `codabar` and `code_93` are pictures cropped to the bars, which are not read on purpose. Most of the `databar` misses are out of focus, or lean and are the stacked kind.
+
+The DataBar rows mix pictures that were worked on with pictures kept apart. Of pictures not used while writing the reader, counted once, 14 of 29 `databar` and 85 of 89 `databar_expanded` were read and none wrongly; many of the others were. Most of those 29 are of one set, `rss14-2`, that an earlier reader had been scored on before. The two pictures of a `databar_limited` are no test of that kind. Both were refused at first, the reason was known when the rule behind it was changed, and what else is known about that format comes from symbols that were made up.
 
 Every format was also run over all 2,984 images in the three collections, QR photographs and other barcodes included. **None of them reported a code that was not there.**
 
-Symbols cut by the edge of the frame were tested apart, because hardly any photograph has one. Of 40 million made up in every format and cut at one end or both, none was read as something it was not. A symbol whose two ends are covered by something light is another matter: what is left can be another valid symbol, exactly, and a UPC-A came back as an `ean_8` once in 7,500 of those.
+Symbols cut by the edge of the frame were tested apart, because hardly any photograph has one. Of 40 million made up in the formats other than `databar_expanded` and `databar_limited`, and cut at one end or both, none was read as something it was not. Nor was any of 14 million in all twelve formats, 1.2 million of each. A symbol whose two ends are covered by something light is another matter: what is left can be another valid symbol, exactly, and a UPC-A came back as an `ean_8` once in 7,500 of those. With `databar_limited` asked for, an EAN-13 or a UPC-A came back as one 3 times in 1.2 million.
 
-Small symbols are where a barcode comes back with the wrong digits. Of two million made up in each format, from one to six pixels per module, none did. The price is that small ones are refused: a product code under one and a half pixels per module, and most `code_128`, `code_93` and `databar` symbols under about the same.
+Small symbols are where a barcode comes back with the wrong digits. Of two million made up in each format, from one to six pixels per module, none did. The price is that small ones are refused: a product code under one and a half pixels per module, and most `code_128`, `code_93` and `databar` symbols under about the same. `databar_expanded`, `databar_limited` and the stacked kinds were tested on their own, with 170,000 or more read of each at one to 2.2 pixels per module, and none was wrong either.
 
 **That holds for a symbol in focus. A small one that is also out of focus can still come back wrong.** Of 300,000 made up in each format, at one and a half to five pixels per module and blurred by a tenth of a module to a whole one, with every product format asked for:
 
@@ -369,7 +393,7 @@ Small symbols are where a barcode comes back with the wrong digits. Of two milli
 
 That is about one blurred product code in 1,200 of those read. The wrong digits are a 1 for a 7 or a 2 for an 8, two at a time, so the check digit passes. A number made only of those four digits came back wrong between once in 50 and once in 150. One `databar` in 300,000 came back as a `upc_e`. A blur moves the edges the same way in every row, so the rows agree on the wrong digits.
 
-No photograph in the collections does any of this, the half of ArTe-Lab without autofocus included, so these figures are for made-up symbols and say how often it can happen, not how often it does. `yarn bench:blurred` reproduces them.
+No photograph in the collections does any of this, the half of ArTe-Lab without autofocus included, so these figures are for made-up symbols and say how often it can happen, not how often it does. `yarn bench:blurred` reproduces them. The two newer DataBars are not in the table: 19,144 `databar_expanded` and 14,436 `databar_limited` were read in a smaller run, and none was wrong.
 
 A misread is the number to watch. A QR symbol reconstructs or it does not. A barcode has no error correction, so it can come back wrong, and a confident wrong answer is far worse than none.
 
@@ -381,11 +405,11 @@ A check digit passes one wrong reading in ten. A real barcode is many pixels tal
 
 It is two and not more because each row now has to vouch for itself first: every digit has to fit, and to fit clearly better than the next number that could be meant. Rows are no substitute for that. In a small or compressed picture neighbouring rows are alike to the pixel, and agree on a wrong number as readily as on a right one.
 
-`ean_8`, `upc_e`, `code_128`, `code_93` and `databar` need twice as many rows, and `itf`, `code_39` and `codabar` four times as many: they have less to vouch for them, or have not been shown to do with fewer. Lower `agreement` only where a wrong answer costs nothing.
+`ean_8`, `upc_e`, `code_128`, `code_93` and the DataBars need twice as many rows, and `itf`, `code_39` and `codabar` four times as many: they have less to vouch for them, or have not been shown to do with fewer. Lower `agreement` only where a wrong answer costs nothing.
 
 ### Time
 
-`timeBudgetMs` is 120 by default and is a limit: the decoder checks it on every row and while it prepares a pass, and stops within 10 ms of it on a desktop, whatever is in the frame. `0` means no limit. A frame with no barcode in it takes about 40 ms on a desktop, with all the formats or with three.
+`timeBudgetMs` is 120 by default and is a limit: the decoder checks it on every row and while it prepares a pass. On a desktop it stopped within 4 ms of it on pictures of twelve megapixels made up to be slow, and within 16 ms on lines of 120,000 pixels. The first pictures a program decodes can take longer, by 14 ms at the most that was seen, and one run in 1,400 ran over by 56. `0` means no limit. A frame with no barcode in it takes about 40 ms on a desktop, with all the formats or with three.
 
 At 120 ms on that desktop nothing is lost from the table above. A phone is several times slower, so in a worker, where a slow frame does not stall the preview, give it 500.
 
@@ -397,6 +421,7 @@ yarn bench:linear      # every format over everything fetched
 yarn bench:linear-cost # time per frame
 yarn bench:cropped     # cut, covered and very small symbols, made up
 yarn bench:blurred     # small symbols out of focus, made up
+yarn bench:stacked     # sheets of stacked DataBars, made up
 yarn corpus:deal       # fetch the DEAL photographs, for a check nothing is tuned on
 yarn bench:deal        # score them
 ```
