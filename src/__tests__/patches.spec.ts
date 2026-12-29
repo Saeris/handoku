@@ -60,10 +60,12 @@ interface Setting {
   /** The blocks that need nothing more. */
   readonly repairs?: (Repair | undefined)[];
   readonly attempts?: Attempts;
+  readonly reserved?: number;
 }
 
-const meansOf = (field: CountingField) => ({
+const meansOf = (field: CountingField, reserved = 0) => ({
   checks: CHECKS,
+  reserved,
   field,
   least: LEAST
 });
@@ -74,11 +76,13 @@ const repair = (
     field = newField(),
     expired = never,
     repairs = [],
-    attempts = new Attempts()
+    attempts = new Attempts(),
+    reserved
   }: Setting = {}
 ): (Repair | undefined)[] => {
   const plan = planOf(blocks.length);
-  repairCovered(blocks, repairs, plan, meansOf(field), attempts, expired);
+  const means = meansOf(field, reserved);
+  repairCovered(blocks, repairs, plan, means, attempts, expired);
   return repairs;
 };
 
@@ -106,6 +110,23 @@ describe.skipIf(!GUESSING.isOn)(
     it(`finds what lies over one side of it, without being told where that is`, () => {
       const [found] = repair([covered()]);
       expect(found?.codewords).toStrictEqual(SOUND);
+    });
+
+    it(`lets a guess out over what holds no codewords, because next to a finder there is little else under it`, () => {
+      // Six columns of the finder, and then the codewords, of which the first three columns are covered.
+      const width = COLUMNS + 6;
+      const plan: Plan = {
+        ...planOf(1),
+        columns: width,
+        codewordOf: Array.from({ length: width * ROWS }, (_, i) => {
+          const column = (i % width) - 6;
+          return column < 0 ? -1 : Math.trunc(i / width) * COLUMNS + column;
+        })
+      };
+      const repairs: (Repair | undefined)[] = [];
+      const means = meansOf(newField());
+      repairCovered([covered()], repairs, plan, means, new Attempts(), never);
+      expect(repairs[0]?.codewords).toStrictEqual(SOUND);
     });
 
     it(`tries smaller guesses as well, because a symbol with something over it may be damaged elsewhere too`, () => {
@@ -136,6 +157,35 @@ describe.skipIf(!GUESSING.isOn)(
       expect(
         repair([covered(), covered()]).map((block) => block?.codewords)
       ).toStrictEqual([SOUND, SOUND]);
+    });
+
+    it(`repairs each block by what was read of it, though they share the guess`, () => {
+      const other = Uint8Array.from(
+        encode(
+          Array.from({ length: COLUMNS * ROWS - CHECKS }, (_, i) => 3 * i + 90),
+          CHECKS
+        )
+      );
+      const under = other.map((value, i) =>
+        i % COLUMNS < 3 ? value ^ 0xa1 : value
+      );
+      expect(
+        repair([covered(), under]).map((block) => block?.codewords)
+      ).toStrictEqual([SOUND, other]);
+    });
+
+    it(`does not spend check codewords that are held back, because the smallest QR codes are not to be repaired of more, whatever vouches for the result`, () => {
+      const two = SOUND.map((value, i) =>
+        i % COLUMNS < 2 ? value ^ 0x5a : value
+      );
+      const three = two.map((value, i) => (i === 25 ? value ^ 0x5a : value));
+      // Eight left out, and then an error besides, which takes two more.
+      expect(repair([two], { reserved: 8 })[0]?.codewords).toStrictEqual(SOUND);
+      expect(repair([three], { reserved: 6 })[0]?.codewords).toStrictEqual(
+        SOUND
+      );
+      expect(repair([three], { reserved: 8 })).toStrictEqual([]);
+      expect(repair([covered()], { reserved: 8 })).toStrictEqual([]);
     });
 
     it(`wants as much left over in every block, whichever of them comes to a guess last`, () => {
@@ -214,6 +264,15 @@ describe.skipIf(!GUESSING.isOn)(
           SOUND,
           SOUND
         ]);
+      });
+
+      it(`does without those that touch the most of what was wrong, if more touch it than can be spared`, () => {
+        // Twenty touch these, and the twelve in the middle touch two or three of them.
+        const first = wrongAt(12, 13, 14, 32, 33, 34);
+        const second = SOUND.map((value, i) =>
+          i % COLUMNS > 1 && i % COLUMNS < 5 ? value ^ 0x5a : value
+        );
+        expect(follow([first, second])[1]?.codewords).toStrictEqual(SOUND);
       });
 
       it(`wants as much left over as for the most guesses, because it is one more of them`, () => {

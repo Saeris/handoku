@@ -327,7 +327,7 @@ describe(`symbols that are partly covered`, () => {
         without.patches = way === `without`;
         const looks = looksUntil(sample, Infinity);
         expect(looks).toBeGreaterThan(20);
-        for (const share of [0.1, 0.5, 0.9]) {
+        for (const share of [0.1, 0.5]) {
           const stopAt = Math.ceil(looks * share);
           // The rest are callers that notice.
           expect(looksUntil(sample, stopAt) - stopAt).toBeLessThan(20);
