@@ -20,7 +20,7 @@ import type {
 import { decodeText, eciCharset, guessCharset, latin1 } from "./charset.js";
 
 /** Mode indicators, from ISO/IEC 18004 Table 2. */
-const MODE = {
+export const MODE = {
   terminator: 0x0,
   numeric: 0x1,
   alphanumeric: 0x2,
@@ -279,16 +279,32 @@ export const readSegment = (
   );
 };
 
+/** How long the headers of a symbology are that has the segments of QR and other headers. */
+export interface HeaderSizes {
+  /** Bits of a mode indicator. */
+  readonly modeBits: number;
+  /** What QR's indicator is for each, in order. */
+  readonly modes: readonly number[];
+  /** Bits of a character count, for a mode by QR's indicator. */
+  readonly countBits: (mode: number) => number;
+}
+
 /** Walk the bitstream, collecting segments and headers. `null` if any of it is malformed. */
-const parse = (reader: BitReader, version: number): Parsed | null => {
+const parse = (
+  reader: BitReader,
+  version: number,
+  headers?: HeaderSizes
+): Parsed | null => {
+  const modeBits = headers?.modeBits ?? 4;
   const segments: RawSegment[] = [];
   let fnc1: QrFnc1 | undefined;
   let structuredAppend: QrStructuredAppend | undefined;
   let eci: number | undefined;
 
-  // Fewer than 4 bits left cannot hold a mode indicator. That is the normal way a stream ends when the terminator was shortened or omitted, which is legal.
-  while (reader.remaining >= 4) {
-    const mode = reader.read(4) ?? MODE.terminator;
+  // Fewer bits left than a mode indicator has cannot hold one. That is the normal way a stream ends when the terminator was shortened or omitted, which is legal.
+  while (reader.remaining >= modeBits) {
+    const indicator = reader.read(modeBits) ?? MODE.terminator;
+    const mode = headers === undefined ? indicator : headers.modes[indicator];
     if (mode === MODE.terminator) break;
 
     if (mode === MODE.eci) {
@@ -322,7 +338,9 @@ const parse = (reader: BitReader, version: number): Parsed | null => {
       // Hanzi mode names a character subset ahead of its count, and only one (GB 2312) is defined.
       if (name === `hanzi` && reader.read(4) !== 1) return null;
 
-      const count = reader.read(countBits(mode, version));
+      const count = reader.read(
+        headers?.countBits(mode) ?? countBits(mode, version)
+      );
       if (count === null) return null;
 
       const bytes = readSegment(reader, name, count, fnc1 !== undefined);
@@ -457,11 +475,14 @@ export const readSegments = (parsed: Parsed): BitstreamResult | null => {
  * partial decode is not a partial success.
  *
  * A character set the runtime cannot decode is different: the symbol was read correctly and its bytes are good, so it is returned with `textComplete: false`.
+ *
+ * `headers` are QR's for the version unless given.
  */
 export const readBitstream = (
   bits: Uint8Array,
-  version: number
+  version: number,
+  headers?: HeaderSizes
 ): BitstreamResult | null => {
-  const parsed = parse(new BitReader(bits), version);
+  const parsed = parse(new BitReader(bits), version, headers);
   return parsed === null ? null : readSegments(parsed);
 };
