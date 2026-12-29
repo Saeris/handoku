@@ -302,8 +302,8 @@ describe(`never returning the wrong text`, () => {
       const { codewordOf, placeOf } = planOf(41, `M`);
       const modules = Array.from(codewordOf);
       const starts = placeOf.map((_, i) => modules.indexOf(i));
-      type Side = `left` | `right` | `all` | `none`;
-      /** The symbol with eight codewords wrong at one side of each block, which is as many as can be repaired, or all of them. */
+      type Side = `left` | `right` | `more right` | `all` | `none`;
+      /** The symbol with eight codewords wrong at one side of each block, which is as many as can be repaired, or more, or all of them. */
       const read = (
         repaired: RepairedBlocks,
         ...sides: readonly Side[]
@@ -316,6 +316,7 @@ describe(`never returning the wrong text`, () => {
           const wrong = {
             left: across.slice(0, 8),
             right: across.slice(-8),
+            "more right": across.slice(-14),
             all: across,
             none: []
           }[side];
@@ -335,7 +336,9 @@ describe(`never returning the wrong text`, () => {
       it(`does so for blocks that were repaired while others could not be, because by the time those are the grid is another`, () => {
         const repaired: RepairedBlocks = new Map();
         expect(read(repaired, `left`, `left`, `all`, `all`)).toBeUndefined();
-        expect(read(repaired, `all`, `all`, `right`, `right`)).toBeUndefined();
+        expect(
+          read(repaired, `more right`, `more right`, `right`, `right`)
+        ).toBeUndefined();
       });
     });
 
