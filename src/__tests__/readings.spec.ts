@@ -90,6 +90,21 @@ describe(`readings that came to nothing`, () => {
     expect(later).toBeNull();
     expect(leftovers.ofOne<string>(() => `now`, shout)).toBe(`now!`);
     expect(leftovers.retry(never)).toBe(`later!`);
+
+    const all = new Set<Attempts>();
+    const note = (attempts: Attempts): null => {
+      all.add(attempts);
+      return null;
+    };
+    for (let symbol = 0; symbol < 2; symbol++) {
+      leftovers.ofOne<string>((some) => {
+        some.leave(0, note);
+        return some.retry(never);
+      }, shout);
+    }
+    leftovers.leave(0, note);
+    leftovers.retry(never);
+    expect(all.size).toBe(1);
   });
 });
 

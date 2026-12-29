@@ -366,6 +366,43 @@ describe(`symbols that are partly covered`, () => {
     }
   );
 
+  it.skipIf(!GUESSING.isOn)(
+    `makes its guesses first for the QR code whose format is the clearest, because those for one that is ruined come to nothing and take as long`,
+    () => {
+      const matrix = encodeQR(`HANDOKU`, { ecLevel: `H`, version: 5 });
+      const size = matrix.length;
+      const ruined = (seed: number): Uint8Array => {
+        const bits = Uint8Array.from(
+          scramble(matrix, noise(seed)).flat(),
+          Number
+        );
+        // One module of the format is wrong as well.
+        bits[8 * size] ^= 1;
+        return bits;
+      };
+      const drawn = [
+        ruined(4),
+        coveredBy([15, 15, 20, 20], matrix.flat(), size),
+        ruined(5)
+      ].map((bits) => draw({ bits, width: size, height: size }));
+      const { width, height } = drawn[0];
+      const data = new Uint8ClampedArray(3 * width * height);
+      for (const [i, image] of drawn.entries()) {
+        for (let y = 0; y < height; y++) {
+          const row = image.data.subarray(y * width, (y + 1) * width);
+          data.set(row, (3 * y + i) * width);
+        }
+      }
+      // Each look at the clock takes a millisecond. This takes 1,900 of them, or 7,700 starting with the others.
+      let looks = 0;
+      vi.spyOn(performance, `now`).mockImplementation(() => looks++);
+      const decoder = createQrDecoder({ timeBudgetMs: 3800 });
+      expect(decoder.decode({ data, width: 3 * width, height })?.value).toBe(
+        `HANDOKU`
+      );
+    }
+  );
+
   describe(`the time that a covered symbol takes`, () => {
     it.each(
       SAMPLES.flatMap(([name, sample]) => [
