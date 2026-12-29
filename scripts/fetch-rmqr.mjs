@@ -5,10 +5,13 @@
  *
  * - `rmqr/zxing-cpp`: the 3 test images that zxing-cpp keeps for rMQR. Apache-2.0, https://github.com/zxing-cpp/zxing-cpp
  * - `rmqr/zxing-cpp-894`: 2 drawings from its issue 894, about a symbol it could not read. No licence is stated, so they are only for measuring and are never to be passed on.
+ * - `rmqr/bins`: a photograph of 25 labelled storage bins, from the images that zxing-cpp keeps for pictures with many symbols. Apache-2.0
  * - `rmqr/commons`: 7 drawings from Wikimedia Commons. CC0, and one in the public domain, https://commons.wikimedia.org
  *
  * Held out, which `bench/rmqr.mjs` scores and nothing is to be tuned on:
  *
+ * - `rmqr/more-bins`: another one of 8. Apache-2.0
+ * - `rmqr/zxing-cpp-1136`: the 6 pictures in the pull request that both came from. No licence is stated and no labels are given, so what they read as has to be checked by eye against the numbers printed beside the symbols, and they are never to be passed on.
  * - `rmqr/rrmqr`: drawings of 63 formats, 5 distorted ones and one photograph of two symbols, the test images of rrmqr. Apache-2.0, MIT or ISC, https://github.com/Safari77/rrmqr
  * - `rmqr/libqrean`: one photograph, stored in three orientations, from the tests of libqrean. MIT, https://github.com/kikuchan/libqrean
  * - `rmqr/payloads`: every tenth of 4,017 small drawings that hold strings used to attack web sites, from malicious-rMQR-Codes. The strings are only ever compared. MIT, https://github.com/edoardottt/malicious-rMQR-Codes
@@ -24,7 +27,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 const INTO = join(import.meta.dirname, `..`, `.corpus`, `rmqr`);
-const SAFE_NAME = /^[\w-]+\.(?:png|jpg|svg)$/;
+const SAFE_NAME = /^[\w-]+\.(?:png|jpg|svg|webp)$/;
 const AT_ONCE = 8;
 
 const raw = (repository, commit, path) =>
@@ -110,6 +113,43 @@ await fetchSource(`zxing-cpp-894`, `v1`, () =>
     }
   ].map(({ id, ...image }) => ({
     ...image,
+    url: `https://github.com/user-attachments/assets/${id}`
+  }))
+);
+
+const BINS = `fae0f9009a7b5bf8fc7e082ddf7e7802246b6830`;
+for (const [name, number, count] of [
+  [`bins`, 2, 25],
+  [`more-bins`, 1, 8]
+]) {
+  const at = (type) =>
+    raw(
+      `zxing-cpp/zxing-cpp`,
+      BINS,
+      `test/samples/multi-1/%231136-${number}.${type}`
+    );
+  await fetchSource(name, BINS, async () => {
+    const texts = Array.from(
+      (await textOf(at(`toml`))).matchAll(/^TextPlain = (?<text>".*")\r?$/gm),
+      ({ groups }) => JSON.parse(groups.text)
+    );
+    if (texts.length !== count) {
+      throw new Error(`${name}: ${texts.length} labels, expected ${count}`);
+    }
+    return [{ file: `${name}.webp`, url: at(`webp`), texts }];
+  });
+}
+
+await fetchSource(`zxing-cpp-1136`, `v1`, () =>
+  [
+    `11b9861d-a969-4877-b167-94b349f4b9bd`,
+    `ddea161f-d96a-4d25-8951-ffd023f4d13c`,
+    `bfc4b37c-e2f1-4148-b5ad-551b7b62f474`,
+    `82b68869-e4b2-4985-8954-e46ef13c2f23`,
+    `4bdc531c-cd15-4e1b-9357-4bf36779847c`,
+    `5d6ecc65-b08d-4bcb-8513-557564bd4ffc`
+  ].map((id, i) => ({
+    file: `${i + 1}.png`,
     url: `https://github.com/user-attachments/assets/${id}`
   }))
 );

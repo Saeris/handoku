@@ -1,7 +1,7 @@
 /**
  * Recognition and wrong text on images of rMQR symbols, and with `--false-reads` on everything that holds none.
  *
- * There are few images and next to no photographs, so what this says about a camera is little. `plan/rmqr.md` has what was measured on made-up pictures instead.
+ * There are few images and only a handful of photographs, so what this says about a camera is little. `plan/rmqr.md` has what was measured on made-up pictures instead.
  *
  * A symbol counts as read when its text is one the image is labelled with and has not been read already. To count more than one to an image, each symbol found is painted over and the image decoded again, until nothing more is found. Text that is not on the label counts as wrong, and is always listed. A further copy of a text that is on it counts as neither and is listed too. What an image without a label reads as is only listed.
  *
@@ -44,8 +44,17 @@ sharp.concurrency(1);
 const CORPUS = fileURLToPath(new URL(`../.corpus`, import.meta.url));
 const IMAGE = /\.(?:png|jpe?g|webp|gif)$/i;
 
-const DEVELOPMENT = [`zxing-cpp`, `zxing-cpp-894`, `commons`];
-const HELD_OUT = [`rrmqr`, `libqrean`, `payloads`];
+const DEVELOPMENT = [`zxing-cpp`, `zxing-cpp-894`, `bins`, `commons`];
+const HELD_OUT = [
+  `more-bins`,
+  `zxing-cpp-1136`,
+  `rrmqr`,
+  `libqrean`,
+  `payloads`
+];
+
+/** Images that do hold some: the sets above, and two that came with another. */
+const HOLDS_RMQR = /^(?:rmqr|zxing-cpp[\\/]multi-1[\\/]#1136)/;
 
 /** The images of a set with what each says, by the file that was written when they were fetched. */
 const labelled = async (name) => {
@@ -125,7 +134,7 @@ if (isMainThread) {
     for (const file of await readdir(CORPUS, { recursive: true })) {
       if (!IMAGE.test(file)) continue;
       const [set] = file.split(/[\\/]/);
-      if (set === `rmqr`) continue;
+      if (HOLDS_RMQR.test(file)) continue;
       if (option(`set`) && !process.argv.includes(set)) continue;
       jobs.push({
         set,
@@ -273,7 +282,7 @@ if (isMainThread) {
       result.isUnopened = true;
       continue;
     }
-    for (let round = 0; round <= expected + 5; round++) {
+    for (let round = 0; round <= expected + (isUnlabelled ? 100 : 5); round++) {
       const started = performance.now();
       const symbol = decoder.decode(image);
       if (round === 0) result.ms = performance.now() - started;
