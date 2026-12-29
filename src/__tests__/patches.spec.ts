@@ -67,6 +67,14 @@ const repair = (
   return repairs;
 };
 
+/** The block with these codewords read wrongly. Rows of the symbol belong to the blocks in turn, so what is above and below a codeword is of another block. */
+const wrongAt = (...positions: readonly number[]): Uint8Array =>
+  SOUND.map((value, i) => (positions.includes(i) ? value ^ 0x5a : value));
+
+/** Repair blocks when the first of them has been repaired already. */
+const follow = (...blocks: readonly Uint8Array[]): (Repair | undefined)[] =>
+  repair(blocks, newField(), never, [REPAIRED]);
+
 describe(`repairing blocks as if something lay over the symbol`, () => {
   it(`finds what lies over one side of it, without being told where that is`, () => {
     const [found] = repair([covered()]);
@@ -89,7 +97,12 @@ describe(`repairing blocks as if something lay over the symbol`, () => {
   it(`tries on the other blocks what helped with one, instead of guessing again for each`, () => {
     const blocks = Array.from({ length: 4 }, () => covered());
     const one = newField();
-    repair(blocks, one, never, [undefined, REPAIRED, REPAIRED, REPAIRED]);
+    repair([covered(), SOUND, SOUND, SOUND], one, never, [
+      undefined,
+      REPAIRED,
+      REPAIRED,
+      REPAIRED
+    ]);
     const four = newField();
     const found = repair(blocks, four);
     expect(found.map((block) => block?.codewords)).toStrictEqual(
@@ -97,6 +110,37 @@ describe(`repairing blocks as if something lay over the symbol`, () => {
     );
     // The last three take one try each.
     expect(four.steps).toBeLessThan(2 * one.steps);
+  });
+
+  describe(`going by a block that error correction could repair by itself`, () => {
+    const FIRST = wrongAt(0, 9, 29, 30);
+    const BESIDE = [0, 1, 8, 9, 18, 19, 20, 21, 28, 29, 30, 31];
+
+    it(`finds damage that no square or strip fits, because what was wrong there runs on into what lies beside it in print`, () => {
+      const second = wrongAt(...BESIDE);
+      expect(follow(FIRST, second)[1]?.codewords).toStrictEqual(SOUND);
+      // The same without a mistake in the first block to go by.
+      expect(follow(SOUND, second)[1]).toBeUndefined();
+    });
+
+    it(`goes on from the blocks that this repairs, because damage runs from one to the next`, () => {
+      const found = follow(
+        wrongAt(5, 8, 29),
+        wrongAt(4, 5, 6, 7, 8, 9, 28, 29),
+        // Only two of these touch what was wrong in the first block.
+        wrongAt(3, 4, 5, 6, 7, 8, 9, 18, 19, 27, 28, 29)
+      );
+      expect(found.map((block) => block?.codewords)).toStrictEqual([
+        SOUND,
+        SOUND,
+        SOUND
+      ]);
+    });
+
+    it(`wants as much left over as for the most guesses, because it is one more of them`, () => {
+      // Twelve left out and one repaired leave 19 bits, over the 18 of a repair without a guess.
+      expect(follow(FIRST, wrongAt(...BESIDE, 14))[1]).toBeUndefined();
+    });
   });
 
   it(`leaves alone the blocks that were repaired already`, () => {
@@ -118,7 +162,7 @@ describe(`repairing blocks as if something lay over the symbol`, () => {
     const ruined = SOUND.map((value) => value ^ 0x33);
     expect(repair([ruined, ruined], field)).toStrictEqual([]);
     const alone = newField();
-    repair([ruined, ruined], alone, never, [undefined, REPAIRED]);
+    repair([ruined, SOUND], alone, never, [undefined, REPAIRED]);
     expect(field.steps).toBe(alone.steps);
   });
 

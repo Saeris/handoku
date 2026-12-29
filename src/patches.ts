@@ -3,6 +3,8 @@
  *
  * A label, a fingertip or a glint takes out one compact part of a symbol, and error correction repairs about twice as much of it when told which codewords to do without. Nothing here looks at the image to find that part. It is guessed: a square is laid over one place of the symbol after another, as large as error correction can spare, and the codewords under it are left out. A guess that misses leaves more damage than can be repaired and so comes to nothing, and one that has nearly all of the damage under it gives a block that adds up. Error correction does the looking.
  *
+ * Larger symbols are dealt out to several blocks, whose codewords lie between each other. One that can be repaired by itself shows which of its codewords were wrong, and then what touches those in print is the first guess for the other blocks. That follows damage of any shape, a scratch as well as a label.
+ *
  * Every guess is also a chance for a block to add up that should not, so the more there are, the more a repair has to have left over to be believed.
  *
  * All of that is in this file, and {@link repairCovered} is all that the readers know of it, with {@link unreadOf} for the codewords that PDF417 may have found no trace of. If one did nothing but return `false`, and the other but return nothing, they would go by error correction alone.
@@ -203,15 +205,25 @@ const mostErrors = (
   return errors;
 };
 
+/** What guessing may cost, in bits, and how many codewords of a block can be done without if it does. */
+const limitsOf = ({
+  checks,
+  reserved = 0,
+  field,
+  least
+}: Means): { cost: number; spare: number } => {
+  const cost = checks < FEW_CHECKS ? COST.few : COST.more;
+  const held = Math.ceil((least + cost) / Math.log2(field.size));
+  return { cost, spare: Math.max(0, checks - Math.max(reserved, held)) };
+};
+
 const makeGuesses = (
   plan: Plan,
   means: Means,
   expired: () => boolean
 ): Guesses | null => {
-  const { checks, reserved = 0, field, least } = means;
-  const cost = checks < FEW_CHECKS ? COST.few : COST.more;
-  const held = Math.ceil((least + cost) / Math.log2(field.size));
-  const spare = checks - Math.max(reserved, held);
+  const { least } = means;
+  const { cost, spare } = limitsOf(means);
   const length = 1 + Math.max(...plan.placeOf.map(([, position]) => position));
   // In the smallest symbols a guess could do without no more than error correction finds by itself.
   if (spare <= mostErrors(length, means)) return NONE;
@@ -276,6 +288,40 @@ export interface Repair {
   readonly bits: number;
 }
 
+/** Which codewords touch one that was wrong in a block that has been repaired, by block, with those that touch the most first. */
+const besideDamage = (
+  blocks: readonly Block[],
+  repairs: ReadonlyArray<Repair | undefined>,
+  { columns, codewordOf, placeOf }: Plan
+): Patch => {
+  const isWrong = placeOf.map(([block, position]) => {
+    const repaired = repairs[block]?.codewords;
+    return (
+      repaired !== undefined && repaired[position] !== blocks[block][position]
+    );
+  });
+  const touches = new Uint16Array(placeOf.length);
+  for (let i = 0; i < codewordOf.length; i++) {
+    if (codewordOf[i] < 0 || !isWrong[codewordOf[i]]) continue;
+    const x = i % columns;
+    for (let row = i - x - columns; row <= i - x + columns; row += columns) {
+      for (let to = Math.max(0, x - 1); to <= x + 1 && to < columns; to++) {
+        const beside = codewordOf[row + to] ?? -1;
+        if (beside >= 0) touches[beside]++;
+      }
+    }
+  }
+  const patch = blocks.map((): number[] => []);
+  const most = Array.from(touches.keys())
+    .filter((codeword) => touches[codeword] > 0)
+    .toSorted((a, b) => touches[b] - touches[a]);
+  for (const codeword of most) {
+    const [block, position] = placeOf[codeword];
+    patch[block].push(position);
+  }
+  return patch;
+};
+
 /**
  * Repair the blocks of a symbol that error correction could not repair by itself, as if something lay over the symbol.
  *
@@ -289,8 +335,9 @@ export const repairCovered = (
   expired: () => boolean
 ): boolean => {
   const { checks, reserved = 0, field } = means;
-  const guesses = guessPatches(plan, means, expired);
-  if (guesses === null) return false;
+  const { cost, spare } = limitsOf(means);
+  const isWhole = (): boolean =>
+    blocks.every((_, block) => repairs[block] !== undefined);
   const repair = (block: number, patch: Patch, bits: number): boolean => {
     const codewords = blocks[block].slice();
     const erased = patch[block];
@@ -315,6 +362,26 @@ export const repairCovered = (
     return true;
   };
 
+  /** Go by the blocks that were repaired, for as long as that repairs another. It is one more guess, or a few, so it has to leave as much as the most guesses would. */
+  const follow = (): void => {
+    let isFurther = repairs.some((block) => block !== undefined);
+    while (isFurther && !isWhole()) {
+      isFurther = false;
+      const beside = besideDamage(blocks, repairs, plan).map((positions) =>
+        positions.slice(0, spare)
+      );
+      for (const [block, positions] of beside.entries()) {
+        if (repairs[block] !== undefined || positions.length === 0) continue;
+        if (expired()) return;
+        if (repair(block, beside, means.least + cost)) isFurther = true;
+      }
+    }
+  };
+
+  follow();
+  if (isWhole()) return true;
+  const guesses = guessPatches(plan, means, expired);
+  if (guesses === null) return false;
   for (const block of blocks.keys()) {
     if (repairs[block] !== undefined) continue;
     let patch: Patch | undefined;
@@ -329,6 +396,7 @@ export const repairCovered = (
     for (const other of blocks.keys()) {
       if (repairs[other] === undefined) repair(other, patch, means.least);
     }
+    follow();
   }
   return true;
 };
