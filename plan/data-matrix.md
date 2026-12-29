@@ -35,6 +35,8 @@ Random modules, with nothing marked unreliable:
 
 Real symbols damaged past what they can repair, which is what a bad sample looks like, had up to 3 × checks − 1 modules flipped, with and without the damage marked and with sound modules marked too. A 10x10 gave the wrong text 9 times in 8,000,000. The other five small sizes never did in 14,000,000 between them.
 
+All of that is error correction alone, which is what `decodeDataMatrix` does. The reader of pictures also guesses at [what lies over a symbol](qr-decoder.md#what-lies-over-a-symbol), and that can go wrong where error correction alone would have refused. Modules at random gave a wrong text once in 1,312,000 grids of 8x18 and never in 868,000 of 14x14, and the reader as it was before guesses gave none in either. A square of another symbol's modules over a 14x14 gave none in 1,714,000. Texts of the other symbol came out 19 times there, for 17 before.
+
 ## What the detector had to know
 
 - **Orientation.** `decodeDataMatrix` wants the solid edges of the finder on the left and at the bottom, `width` columns by `height` rows, no quiet zone. It does not look at the finder or the timing edges, so checking those is the detector's to do, and is evidence the decoder does not have.

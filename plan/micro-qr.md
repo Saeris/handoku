@@ -42,6 +42,8 @@ Rates of wrong text, with M1 asked for. Each row was made up from random numbers
 
 A row with half a million symbols to a kind and none wrong says that the rate is below about six in a million, and not that it is zero. All of the rows were run again after the review, and only the one with the swapped format came out differently.
 
+These are `decodeMicroQr`, which repairs on errors alone or leaves out what the caller marks. The reader of pictures also guesses at [what lies over a symbol](qr-decoder.md#what-lies-over-a-symbol). With that, data at random gave a wrong text once in 1,314,000 grids of M4-L, and a square of another symbol's modules over an M4-M once in 1,589,000, where the reader as it was before guesses gave none.
+
 **The swapped formats were measured twice.** The first time 77 of the 800,000 in that row read wrongly, all of them M2-M as M2-L, and this page said that they had to be let through: to refuse whatever passes for an M2-M would refuse one in 256 full M2-L symbols too. A review showed that the two can be told apart, by the rule above. It costs almost nothing:
 
 - Of 120,000 full M2-L symbols with one module of the format wrong, none is refused. Before, 456 were.
