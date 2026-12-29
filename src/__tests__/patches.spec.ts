@@ -141,6 +141,13 @@ describe(`repairing blocks as if something lay over the symbol`, () => {
       // Twelve left out and one repaired leave 19 bits, over the 18 of a repair without a guess.
       expect(follow(FIRST, wrongAt(...BESIDE, 14))[1]).toBeUndefined();
     });
+
+    it(`does not begin once time is up, because a large symbol has dozens of blocks to try`, () => {
+      const field = newField();
+      const blocks = [FIRST, wrongAt(...BESIDE)];
+      repair(blocks, field, () => true, [REPAIRED]);
+      expect(field.steps).toBe(0);
+    });
   });
 
   it(`leaves alone the blocks that were repaired already`, () => {
