@@ -53,7 +53,7 @@ import {
   type Trio
 } from "./pose.js";
 import { decodeSoft, rankFormats, type RepairedBlocks } from "./soft-decode.js";
-import { equalize, softModules, transpose } from "./soft-modules.js";
+import { equalize, evenShade, softModules, transpose } from "./soft-modules.js";
 import { completePairs, rankTrios } from "./trios.js";
 
 /** Options for {@link createQrDecoder}. */
@@ -262,7 +262,8 @@ const readGrid = (
     !expired()
   ) {
     let soft = equalize(first, size, expired);
-    if (!expired()) symbol = attempt(soft);
+    if (!expired()) symbol = attempt(softModules(evenShade(grays), size));
+    symbol ??= attempt(soft);
 
     const improve = (window?: number): void => {
       for (let i = 0; i < REALIGNMENTS; i++) {
