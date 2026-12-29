@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { decodeMatrix } from "../qr/decode-matrix.js";
 import { createQrDecoder } from "../qr/decoder.js";
 import { certainty, encode, repairBlock } from "../qr/reed-solomon.js";
-import { decodeSoft, isCredible } from "../qr/soft-decode.js";
+import { decodeSoft } from "../qr/soft-decode.js";
 import type { ErrorCorrectionLevel } from "../qr/format.js";
 import type { BitMatrix } from "../types.js";
 import { noise, render, scramble } from "./render.js";
@@ -22,6 +22,15 @@ const mulberry = (seed: number): (() => number) => {
     z ^= z + Math.imul(z ^ (z >>> 7), z | 61);
     return ((z ^ (z >>> 14)) >>> 0) / 2 ** 32;
   };
+};
+
+/** Make the format field of a symbol so many times as sure. */
+const fade = (soft: Float32Array, size: number, strength: number): void => {
+  for (let i = 0; i < size; i++) {
+    if (i === 6 || (i > 8 && i < size - 8)) continue;
+    soft[8 * size + i] *= strength;
+    if (i !== 8) soft[i * size + 8] *= strength;
+  }
 };
 
 /** A symbol with a square of it replaced by random modules, as a sticker or another symbol would. The finders, timing and format stay. */
@@ -93,13 +102,14 @@ describe(`never returning the wrong text`, () => {
   });
 
   it.each<[number, ErrorCorrectionLevel, number]>([
-    // Each is a grid that some weakening of the guard reads as other text, found by trying millions.
-    [2, `L`, 1_113_923],
-    [2, `L`, 2_269_102]
+    // Each is read as other text if a guess at what lies over the symbol needs no more to vouch for it than a repair without one. Found by trying millions.
+    [1, `M`, 3_165_527],
+    [2, `L`, 5_388_579],
+    [2, `M`, 3_255_143]
   ])(
     `returns the right text or nothing under a sticker over version %i-%s, seed %i`,
     (version, ecLevel, seed) => {
-      // WHY: scattered damage does not test the guard. A patch of confident nonsense over part of a small symbol is what lands near another valid block, about once in ten million grids with the guard and several times that without.
+      // WHY: scattered damage does not test the guard. A patch of confident nonsense over part of a small symbol is what lands near another valid block, about once in ten million grids with the guard and dozens of times that without.
       const text = `HANDOKU`;
       const matrix = encodeQR(text, { ecLevel, version });
       const soft = stickered(matrix, seed);
@@ -111,16 +121,15 @@ describe(`never returning the wrong text`, () => {
     // WHY: ISO/IEC 18004 reserves them against exactly this. A third error can be repaired, and the result cannot be told from a different message.
     const matrix = encodeQR(`HANDOKU`, { ecLevel: `L`, version: 1 });
     const size = matrix.length;
-    // Codewords run up the right edge two modules wide, so four rows are one.
+    // One module in each of three codewords that are far apart, so that nothing laid over the symbol has two of them under it. Only the reserve is left to refuse the third.
+    const apart = [
+      [size - 1, size - 1],
+      [12, 0],
+      [0, 9]
+    ];
     const wrong = (codewords: number): Float32Array => {
-      // One module of each is wrong, which is too little for the image to object to, and the whole codeword looks surest, so that guessing where the damage is does not help. Only the reserve is left to refuse the third.
-      const soft = softOf(matrix).map((value) => value * 0.9);
-      for (let i = 0; i < codewords; i++) {
-        for (let bit = 0; bit < 8; bit++) {
-          const row = size - 1 - 4 * i - Math.trunc(bit / 2);
-          soft[row * size + size - 1 - (bit % 2)] /= bit === 0 ? -0.9 : 0.9;
-        }
-      }
+      const soft = softOf(matrix);
+      for (const [x, y] of apart.slice(0, codewords)) soft[y * size + x] *= -1;
       return soft;
     };
     expect(decodeSoft(wrong(2), size)?.payload.value).toBe(`HANDOKU`);
@@ -142,41 +151,29 @@ describe(`never returning the wrong text`, () => {
     const fading = (strength: number): Float32Array => {
       const soft = softOf(matrix);
       for (const row of [size - 1, size - 5]) soft[row * size + size - 1] *= -1;
-      for (let i = 0; i < size; i++) {
-        if (i === 6 || (i > 8 && i < size - 8)) continue;
-        soft[8 * size + i] *= strength;
-        if (i !== 8) soft[i * size + 8] *= strength;
-      }
+      fade(soft, size, strength);
       return soft;
     };
     expect(decodeSoft(fading(0.5), size)?.payload.value).toBe(`HANDOKU`);
     expect(decodeSoft(fading(0.4), size)).toBeNull();
   });
 
-  describe(`what a repair needs to be believed`, () => {
-    const checks = 16;
-    const codewords = new Uint8Array(44);
-    const weights = new Float32Array(44 * 8).fill(1);
-    /** A repair that overturned `bits` modules, each as sure as any other. */
-    const repaired = (bits: number): Uint8Array =>
-      codewords.map(
-        (_, i) => 0xff & ~(0xff >> Math.max(0, Math.min(8, bits - 8 * i)))
-      );
-    // A quarter of the share of the block that is check codewords: 352 * 0.25 * 16 / 44.
-    const most = 32;
-
-    it.each([
-      [`refuses one of under 18 bits, however well it agrees`, 17.9, 0, false],
-      [`accepts one of 18 bits that agrees with the image`, 18, 0, true],
-      [`accepts one that overturns as much as true repairs do`, 18, most, true],
-      [`refuses one that overturns more`, 18, most + 1, false],
-      [`refuses it just short of certain, too`, 27.9, most + 1, false],
-      [`accepts one of 28 bits whatever it overturns`, 28, 352, true]
-    ])(`%s`, (_, bits, overturned, credible) => {
-      expect(
-        isCredible({ codewords, weights }, repaired(overturned), checks, bits)
-      ).toBe(credible);
-    });
+  it(`does not guess at what lies over a symbol whose format it can hardly see`, () => {
+    // WHY: guessing takes the longest of all, and it would be done for each of the grids laid over photographs without a symbol that get that far.
+    const matrix = encodeQR(`HANDOKU`, { ecLevel: `Q`, version: 5 });
+    const size = matrix.length;
+    const reads = (side: number, strength: number): boolean => {
+      const soft = softOf(matrix);
+      for (let y = size - side; y < size; y++) {
+        soft.fill(1, y * size + size - side, (y + 1) * size);
+      }
+      fade(soft, size, strength);
+      return decodeSoft(soft, size)?.payload.value === `HANDOKU`;
+    };
+    expect(reads(17, 0.5)).toBe(true);
+    expect(reads(17, 0.4)).toBe(false);
+    // With no need to guess, sound blocks are enough.
+    expect(reads(4, 0.4)).toBe(true);
   });
 
   it(`refuses a repair that spent every check codeword, since any block at all can be repaired that way`, () => {

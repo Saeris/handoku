@@ -1,11 +1,17 @@
 /**
  * From modules with a confidence each to a payload.
  *
- * Reed-Solomon repairs twice as much damage when it is told where the damage is, and the modules it cannot trust are the ones nearest their threshold. So each block is tried as read, and then again with its least certain codewords given up as erasures, a few more each time.
+ * Each block is repaired as it was read, and what that leaves over is tried again as if something lay across the symbol. See `patches.ts`.
  *
- * That makes many more attempts than reading a symbol once, and each is a chance to land on a valid block that is not the one printed. Every repair therefore has to leave enough of the error correction unspent to vouch for itself. See {@link isCredible}.
+ * That makes many more attempts than reading a symbol once, and each is a chance to land on a valid block that is not the one printed. Every repair therefore has to leave enough of the error correction unspent to vouch for itself.
  */
 
+import {
+  keepPlans,
+  repairCovered,
+  type Block,
+  type Repair
+} from "../patches.js";
 import type { QrPayload } from "../types.js";
 import { readBitstream } from "./bitstream.js";
 import {
@@ -15,6 +21,7 @@ import {
   type BlockStructure
 } from "./blocks.js";
 import { formatSequence, type ErrorCorrectionLevel } from "./format.js";
+import { QR_FIELD } from "./galois.js";
 import { knownModules } from "./known-modules.js";
 import { dataBitOrigins, shouldFlip } from "./mask.js";
 import { certainty, repairBlock } from "./reed-solomon.js";
@@ -55,91 +62,28 @@ export const rankFormats = (
   }).toSorted((a, b) => b.score - a.score);
 };
 
-/** A block that was repaired, and the {@link certainty} of it. */
-interface Repair {
-  readonly codewords: Uint8Array;
-  readonly bits: number;
-}
-
 /** Repairs already made on one symbol, by format. Attempts that place the grid differently fail on different blocks, and a block that has been repaired stays repaired. */
 export type RepairedBlocks = Map<number, Array<Repair | undefined>>;
 
-/** Certainty no repair is accepted without. Repairs of errors alone never come this low, but giving up nearly every check codeword to erasures does. */
+/** Certainty, in bits, that no repair is accepted without. Repairs of errors alone never come this low, but doing without nearly every check codeword does. */
 const MIN_CERTAINTY = 18;
-/** Certainty past which a repair needs no second opinion. */
-const AMPLE_CERTAINTY = 28;
-/** The most a doubtful repair may contradict the image, as a share of the block's evidence relative to its share of check codewords. True repairs at this certainty come to about 0.16, and chance ones to about 0.3. */
-const MAX_DISSENT = 0.25;
 /** Format agreement needed when the blocks alone are not {@link AMPLE_EVIDENCE}. A weak filter on top of the blocks: a quarter of the grids laid over photographs without a symbol reach this against their best format. */
 const MIN_FORMAT = 0.45;
 const AMPLE_EVIDENCE = 40;
 /** Format agreement below which there is no format to speak of. */
 const FORMAT_FLOOR = 0.2;
 
-/** One block as it was read. */
-interface ReadBlock {
-  readonly codewords: Uint8Array;
-  /** Per codeword, the confidence of its least certain bit. */
-  readonly trust: Float32Array;
-  /** Per bit, how much it counts as evidence. */
-  readonly weights: Float32Array;
-}
-
-/**
- * Whether a repair can be believed.
- *
- * Certainty comes first. Where it is short, the repair also has to agree with the image: a true one overturns the modules that were doubtful anyway, and a chance one overturns confident ones too.
- */
-export const isCredible = (
-  { codewords, weights }: Pick<ReadBlock, "codewords" | "weights">,
-  repaired: Uint8Array,
-  checks: number,
-  bits: number
-): boolean => {
-  if (bits < MIN_CERTAINTY) return false;
-  if (bits >= AMPLE_CERTAINTY) return true;
-
-  let against = 0;
-  let total = 0;
-  for (let i = 0; i < weights.length; i++) {
-    const codeword = Math.trunc(i / 8);
-    const changed = codewords[codeword] ^ repaired[codeword];
-    total += weights[i];
-    if (((changed >> (7 - (i % 8))) & 1) === 1) against += weights[i];
-  }
-  return against / total <= (MAX_DISSENT * checks) / codewords.length;
-};
-
-/** Repair a block, giving up more of its least certain codewords until one attempt is credible. */
+/** Repair a block as it was read, or return `undefined`. */
 const repair = (
-  read: ReadBlock,
+  read: Uint8Array,
   checks: number,
   reserved: number
-): Repair | null => {
-  const { codewords, trust } = read;
-  const doubtful = Array.from(codewords.keys()).toSorted(
-    (a, b) => trust[a] - trust[b]
-  );
-  const stride = checks > 20 ? 2 : 1;
-  for (
-    let erased = 0;
-    erased <= checks - Math.max(2, reserved);
-    erased += erased === 0 ? 2 : stride
-  ) {
-    const attempt = codewords.slice();
-    const errors = repairBlock(
-      attempt,
-      checks,
-      doubtful.slice(0, erased),
-      reserved
-    );
-    if (errors < 0) continue;
-    const bits = certainty(codewords.length, checks, erased, errors);
-    if (isCredible(read, attempt, checks, bits)) {
-      return { codewords: attempt, bits };
-    }
-  }
-  return null;
+): Repair | undefined => {
+  const codewords = read.slice();
+  const errors = repairBlock(codewords, checks, [], reserved);
+  if (errors < 0) return undefined;
+  const bits = certainty(codewords.length, checks, 0, errors);
+  return bits < MIN_CERTAINTY ? undefined : { codewords, bits };
 };
 
 const ORIGINS = new Map<number, ReturnType<typeof dataBitOrigins>>();
@@ -151,13 +95,25 @@ const originsFor = (size: number): ReturnType<typeof dataBitOrigins> => {
   return origins;
 };
 
-/** Undo the mask and the interleaving, keeping each bit's confidence. */
+/** Where the codewords of a symbol are. */
+const planOf = keepPlans((size: number, level: ErrorCorrectionLevel) => {
+  const structure = blockStructure((size - 17) / 4, level);
+  const placeOf = structure === null ? [] : interleaveMap(structure);
+  const codewordOf = new Int16Array(size * size).fill(-1);
+  for (const [i, [x, y]] of originsFor(size).entries()) {
+    // The last few bits of some sizes belong to no codeword.
+    if (i < placeOf.length * 8) codewordOf[y * size + x] = i >> 3;
+  }
+  return { columns: size, codewordOf, placeOf };
+});
+
+/** Undo the mask and the interleaving. */
 const readBlocks = (
   soft: Float32Array,
   size: number,
   mask: number,
   structure: BlockStructure
-): ReadBlock[] => {
+): Uint8Array[] => {
   const { group1, group2, errorCodewordsPerBlock } = structure;
   const lengths = [
     ...Array.from({ length: group1.blocks }, () => group1.dataCodewords),
@@ -166,31 +122,22 @@ const readBlocks = (
       () => group2?.dataCodewords ?? 0
     )
   ].map((data) => data + errorCodewordsPerBlock);
-  const blocks = lengths.map((length) => ({
-    codewords: new Uint8Array(length),
-    trust: new Float32Array(length).fill(Infinity),
-    weights: new Float32Array(length * 8)
-  }));
+  const blocks = lengths.map((length) => new Uint8Array(length));
 
   const origins = originsFor(size);
   for (const [i, [block, position]] of interleaveMap(structure).entries()) {
-    const { codewords, trust, weights } = blocks[block];
     for (let bit = 0; bit < 8; bit++) {
       const [x, y] = origins[i * 8 + bit];
-      const value = soft[y * size + x];
-      const isDark = value > 0;
+      const isDark = soft[y * size + x] > 0;
       if (isDark !== shouldFlip(mask, x, y)) {
-        codewords[position] |= 0x80 >> bit;
+        blocks[block][position] |= 0x80 >> bit;
       }
-      const confidence = Math.abs(value);
-      trust[position] = Math.min(trust[position], confidence);
-      weights[position * 8 + bit] = Math.min(1, confidence);
     }
   }
   return blocks;
 };
 
-const toBits = (blocks: readonly Uint8Array[], checks: number): Uint8Array => {
+const toBits = (blocks: readonly Block[], checks: number): Uint8Array => {
   const data = blocks.flatMap((block) => [
     ...block.subarray(0, block.length - checks)
   ]);
@@ -217,7 +164,7 @@ export interface SoftReading {
 
 /** Lay repaired blocks back out as modules. */
 const printedModules = (
-  blocks: readonly Uint8Array[],
+  blocks: readonly Block[],
   size: number,
   mask: number,
   structure: BlockStructure
@@ -250,30 +197,35 @@ export const decodeSoft = (
     if (structure === null) continue;
 
     const checks = structure.errorCodewordsPerBlock;
+    const reserved = reservedChecks(version, level);
     const solved = repaired.get(index) ?? [];
     repaired.set(index, solved);
-    let evidence = 0;
-    const blocks: Uint8Array[] = [];
-    for (const [i, read] of readBlocks(
-      soft,
-      size,
-      index & 7,
-      structure
-    ).entries()) {
-      const result =
-        solved[i] ?? repair(read, checks, reservedChecks(version, level));
-      if (result === null) {
-        // Failing is the slow part, and one failed block is enough to know the symbol will not read this time.
-        if (expired()) return null;
-        continue;
-      }
-      solved[i] = result;
-      blocks.push(result.codewords);
-      evidence += result.bits;
+    const read = readBlocks(soft, size, index & 7, structure);
+    let missing = 0;
+    for (const [i, codewords] of read.entries()) {
+      solved[i] ??= repair(codewords, checks, reserved);
+      if (solved[i] !== undefined) continue;
+      // Failing is the slow part, and one failed block is enough to know the symbol will not read this time.
+      if (expired()) return null;
+      missing++;
+    }
+    if (
+      missing > 0 &&
+      (score < MIN_FORMAT ||
+        !repairCovered(
+          read,
+          solved,
+          planOf(size, level),
+          { checks, reserved, field: QR_FIELD, least: MIN_CERTAINTY },
+          expired
+        ))
+    ) {
+      continue;
     }
 
-    const count = structure.group1.blocks + (structure.group2?.blocks ?? 0);
-    if (blocks.length < count) continue;
+    const whole = solved.filter((block) => block !== undefined);
+    const blocks = whole.map(({ codewords }) => codewords);
+    const evidence = whole.reduce((total, { bits }) => total + bits, 0);
     if (evidence < AMPLE_EVIDENCE && score < MIN_FORMAT) continue;
 
     const payload = readBitstream(toBits(blocks, checks), version);

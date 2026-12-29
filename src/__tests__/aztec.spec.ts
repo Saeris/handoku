@@ -521,7 +521,7 @@ describe(`decodeAztec`, () => {
   );
 
   it(`does not let a mark on a good module cost anything`, () => {
-    // WHY: the imaging layer marks whatever looks doubtful, and most of it was read correctly.
+    // WHY: whoever sampled the modules marks whatever looks doubtful, and most of it was read correctly.
     const symbol = encodeWithBwip(`HI`);
     const everything = new Uint8Array(symbol.bits.length).fill(1);
     expect(decodeAztec(symbol, everything)?.value).toBe(`HI`);

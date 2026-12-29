@@ -252,7 +252,11 @@ describe(`steps of the Aztec decoder that take long enough to overrun`, () => {
     ],
     // The largest share is to find out whether there is any damage, which is quick for what it counts.
     [`looking for errors in codewords`, 1 / 4, repairNoise(0)],
-    [`leaving out the codewords that are doubtful`, 1 / 4, repairNoise(450)],
+    [
+      `repairing codewords when it is known where most of the damage is`,
+      1 / 4,
+      repairNoise(450)
+    ],
     [
       `trying to repair the data of a symbol, again each time the grid is bent to it`,
       1 / 100,
@@ -275,7 +279,7 @@ describe(`steps of the Aztec decoder that take long enough to overrun`, () => {
     }
   });
 
-  it(`does nothing more to codewords once time is up, whether that is in the first try at them or before the second`, () => {
+  it(`does nothing more to codewords once time is up, whether that is in the first try at them or in one of the many after it`, () => {
     const doubt = randoms(3);
     const mask = SPOILT_MODULES.bits.map(() => (doubt() < 0.05 ? 1 : 0));
     const repairUntil = (stopAt: number): ReturnType<Meter["read"]> => {
@@ -286,7 +290,9 @@ describe(`steps of the Aztec decoder that take long enough to overrun`, () => {
           dataWords: 10,
           isRepaired: false
         };
-        expect(decodeData(SPOILT_MODULES, mask, format, expired)).toBeNull();
+        const aid = { unreliable: mask, isCovered: true };
+        const { bits } = SPOILT_MODULES;
+        expect(decodeData(bits, format, aid, expired)).toBeNull();
       });
       return read();
     };

@@ -18,6 +18,7 @@ import { brightness, project, type Corners } from "../datamatrix/grid.js";
 import { sharpen } from "../datamatrix/sharpen.js";
 import { bendToModules, flatWarp, sampleWarped } from "../datamatrix/warp.js";
 import { softModules } from "../qr/soft-modules.js";
+import { readEachWay } from "../readings.js";
 import type { GrayImage, MicroQrVersion } from "../types.js";
 import {
   decodeData,
@@ -245,14 +246,29 @@ const readFormat = (
     const plain = softModules(grays, side);
     const sharp = sharpen(plain, known, side);
     if (!isAlone(plain, side) && !isAlone(sharp, side)) return null;
-    for (const soft of [plain, sharp]) {
-      const payload = decodeData(inner(soft, side), format);
-      if (payload === null) continue;
+    const read = readEachWay(
+      [grays],
+      {
+        judge: (seen) => softModules(seen, side),
+        sharpen: (soft) => sharpen(soft, known, side),
+        decode: (soft, isCovered) => {
+          const payload = decodeData(
+            inner(soft, side),
+            format,
+            { isCovered },
+            expired
+          );
+          return payload && { payload, soft };
+        }
+      },
+      expired
+    );
+    if (read !== null) {
       // A grid that had to be bent was not laid well, and now it is known what should be under it.
       const corners = cornersFor(
-        round === 0 ? fit : layAgain(fit, known, soft)
+        round === 0 ? fit : layAgain(fit, known, read.soft)
       );
-      return { payload, corners };
+      return { payload: read.payload, corners };
     }
     if (round > MAX_BENDS || expired()) return null;
     if (round === 0) {

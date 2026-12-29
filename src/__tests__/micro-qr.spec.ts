@@ -330,7 +330,7 @@ describe(`the damage a Micro QR symbol survives`, () => {
     }
   );
 
-  it(`takes in more codewords in doubt than can be made up from the others, by giving up the ones that are most in doubt`, () => {
+  it(`takes in more codewords in doubt than can be made up from the others, by giving up only the first of them`, () => {
     const matrix = encodeWithBwip(`31`, `M2-L`);
     const [first, second, third] = codewordModules(shapeOf(`M2-L`));
     const bits = matrix.bits.slice();

@@ -252,15 +252,17 @@ const readGrid = (
     };
   };
 
-  const first = softModules(sampleMesh(image, mesh), size);
+  const grays = sampleMesh(image, mesh);
+  const first = softModules(grays, size);
   let symbol = attempt(first);
   if (
     symbol === null &&
     format > PROMISING.format &&
-    timing > PROMISING.timing
+    timing > PROMISING.timing &&
+    !expired()
   ) {
     let soft = equalize(first, size, expired);
-    symbol = attempt(soft);
+    if (!expired()) symbol = attempt(soft);
 
     const improve = (window?: number): void => {
       for (let i = 0; i < REALIGNMENTS; i++) {

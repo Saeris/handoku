@@ -335,7 +335,7 @@ describe(`decodeDataMatrix`, () => {
   );
 
   it(`does not let a mark on a good module cost anything`, () => {
-    // WHY: the imaging layer marks whatever looks doubtful, and most of it was read correctly. With every module marked there is still nothing wrong with the symbol.
+    // WHY: whoever sampled the modules marks whatever looks doubtful, and most of it was read correctly. With every module marked there is still nothing wrong with the symbol.
     const symbol = encodeWithBwip(`HI`);
     const everything = new Uint8Array(symbol.bits.length).fill(1);
     expect(decodeDataMatrix(symbol, everything)?.value).toBe(`HI`);

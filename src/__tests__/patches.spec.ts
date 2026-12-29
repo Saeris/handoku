@@ -1,0 +1,170 @@
+import { describe, expect, it } from "vite-plus/test";
+import {
+  keepPlans,
+  repairCovered,
+  unreadOf,
+  type Plan,
+  type Repair
+} from "../patches.js";
+import { BinaryField } from "../qr/galois.js";
+import { encode } from "../qr/reed-solomon.js";
+
+const COLUMNS = 10;
+const ROWS = 4;
+const CHECKS = 16;
+const LEAST = 18;
+
+const never = (): boolean => false;
+
+/** A field that counts what is multiplied in it, which is nearly all there is to error correction. */
+class CountingField extends BinaryField {
+  steps = 0;
+  override multiply(a: number, b: number): number {
+    this.steps++;
+    return super.multiply(a, b);
+  }
+}
+const newField = (): CountingField => new CountingField(0x11d, 0);
+
+/** Codewords of one module each, dealt out to blocks a row at a time so that every block is as far under a patch as the others. */
+const planOf = (blocks: number): Plan => ({
+  columns: COLUMNS,
+  codewordOf: Array.from({ length: COLUMNS * ROWS * blocks }, (_, i) => i),
+  placeOf: Array.from({ length: COLUMNS * ROWS * blocks }, (_, i) => {
+    const row = Math.trunc(i / COLUMNS);
+    const block = row % blocks;
+    return [block, Math.trunc(row / blocks) * COLUMNS + (i % COLUMNS)] as const;
+  })
+});
+
+const SOUND = Uint8Array.from(
+  encode(
+    Array.from({ length: COLUMNS * ROWS - CHECKS }, (_, i) => 7 * i + 1),
+    CHECKS
+  )
+);
+/** The three columns on the left are twelve codewords, which is as many as can be left out: the last four check codewords have to vouch for one guess of so many. */
+const covered = (...others: readonly number[]): Uint8Array =>
+  SOUND.map((value, i) =>
+    i % COLUMNS < 3 || others.includes(i) ? value ^ 0x5a : value
+  );
+
+const REPAIRED: Repair = { codewords: SOUND, bits: 99 };
+
+const repair = (
+  blocks: readonly Uint8Array[],
+  field = newField(),
+  expired = never,
+  repairs: (Repair | undefined)[] = []
+): (Repair | undefined)[] => {
+  repairCovered(
+    blocks,
+    repairs,
+    planOf(blocks.length),
+    { checks: CHECKS, field, least: LEAST },
+    expired
+  );
+  return repairs;
+};
+
+describe(`repairing blocks as if something lay over the symbol`, () => {
+  it(`finds what lies over one side of it, without being told where that is`, () => {
+    const [found] = repair([covered()]);
+    expect(found?.codewords).toStrictEqual(SOUND);
+  });
+
+  it(`tries smaller guesses as well, because a symbol with something over it may be damaged elsewhere too`, () => {
+    // With as much left out as can be spared, nothing is left to repair the other three with.
+    const spoilt = SOUND.map((value, i) =>
+      i % COLUMNS < 2 || [6, 18, 39].includes(i) ? value ^ 0x5a : value
+    );
+    expect(repair([spoilt])[0]?.codewords).toStrictEqual(SOUND);
+  });
+
+  it(`refuses a repair that would do if it were the only one tried, because every guess is another chance to be wrong`, () => {
+    // One more error than the patch accounts for leaves 19 bits. That is over the 18 that a single repair needs, and short of what one out of many guesses does.
+    expect(repair([covered(25)])).toStrictEqual([]);
+  });
+
+  it(`tries on the other blocks what helped with one, instead of guessing again for each`, () => {
+    const blocks = Array.from({ length: 4 }, () => covered());
+    const one = newField();
+    repair(blocks, one, never, [undefined, REPAIRED, REPAIRED, REPAIRED]);
+    const four = newField();
+    const found = repair(blocks, four);
+    expect(found.map((block) => block?.codewords)).toStrictEqual(
+      Array.from({ length: 4 }, () => SOUND)
+    );
+    // The last three take one try each.
+    expect(four.steps).toBeLessThan(2 * one.steps);
+  });
+
+  it(`leaves alone the blocks that were repaired already`, () => {
+    const repairs: (Repair | undefined)[] = [REPAIRED];
+    const isWhole = repairCovered(
+      [covered(25), covered()],
+      repairs,
+      planOf(2),
+      { checks: CHECKS, field: newField(), least: LEAST },
+      never
+    );
+    expect(isWhole).toBe(true);
+    expect(repairs[0]).toBe(REPAIRED);
+    expect(repairs[1]?.codewords).toStrictEqual(SOUND);
+  });
+
+  it(`says so if a block is past repair, and does not go on to the next`, () => {
+    const field = newField();
+    const ruined = SOUND.map((value) => value ^ 0x33);
+    expect(repair([ruined, ruined], field)).toStrictEqual([]);
+    const alone = newField();
+    repair([ruined, ruined], alone, never, [undefined, REPAIRED]);
+    expect(field.steps).toBe(alone.steps);
+  });
+
+  it(`does no more once time is up, whether that is while guesses are made or while they are tried`, () => {
+    const ruined = SOUND.map((value, i) => value ^ (i + 1));
+    const run = (stopAt: number) => {
+      const field = newField();
+      let looks = 0;
+      let making = 0;
+      let before = 0;
+      repair([ruined], field, () => {
+        if (field.steps === 0) making++;
+        if (++looks === stopAt) before = field.steps;
+        return looks >= stopAt;
+      });
+      return { looks, making, late: field.steps - before };
+    };
+    const { looks, making } = run(Infinity);
+    expect(making).toBeGreaterThan(10);
+    expect(looks - making).toBeGreaterThan(10);
+    for (let stopAt = 1; stopAt < looks; stopAt += 7) {
+      const hurried = run(stopAt);
+      expect(hurried.late).toBe(0);
+      // One more is whoever called the error correction.
+      expect(hurried.looks - stopAt).toBeLessThanOrEqual(1);
+    }
+  });
+});
+
+describe(`codewords that nothing was read of`, () => {
+  it(`are the ones without a value, and 0 is one`, () => {
+    expect(unreadOf([4, -1, 0, -1])).toStrictEqual([1, 3]);
+  });
+});
+
+describe(`plans that were drawn`, () => {
+  it(`are kept for the next attempt, but only the last two, because the guesses for a large symbol are a megabyte`, () => {
+    let drawn = 0;
+    const draw = keepPlans((blocks: number) => {
+      drawn++;
+      return planOf(blocks);
+    });
+    for (const blocks of [1, 2, 1, 2]) draw(blocks);
+    expect(drawn).toBe(2);
+    expect(draw(3)).toBe(draw(3));
+    draw(1);
+    expect(drawn).toBe(4);
+  });
+});

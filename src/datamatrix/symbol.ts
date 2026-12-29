@@ -5,11 +5,9 @@
  */
 
 import { softModules } from "../qr/soft-modules.js";
+import { readEachWay } from "../readings.js";
 import type { GrayImage, Point } from "../types.js";
-import {
-  decodeDataMatrix,
-  type DataMatrixDecodeResult
-} from "./decode-matrix.js";
+import { decodeModules, type DataMatrixDecodeResult } from "./decode-matrix.js";
 import type { Legs } from "./finder.js";
 import {
   brightness,
@@ -42,8 +40,6 @@ const MIN_FIT = 0.38;
 const MOST_GAIN = 0.15;
 /** The share of the finder's modules, solid and alternating, that may read as the wrong colour: 4 of the 36 in a 10x10, 11 of the 92 in a 24x24. */
 const MAX_WRONG = 0.12;
-/** How sure a module has to be of its colour, where 1 is as dark or as light as its neighbourhood gets, not to be passed on as doubtful. */
-const DOUBTFUL = 0.3;
 
 const distance = (a: Point, b: Point): number =>
   Math.hypot(b.x - a.x, b.y - a.y);
@@ -242,17 +238,17 @@ const flip = (soft: Float32Array, side: number): Float32Array => {
   return out;
 };
 
+/** Read modules by their colours, or, if `isCovered`, as if something lay over the symbol. */
 const decodeSoft = (
   soft: Float32Array,
-  { rows, columns }: SymbolSize
+  size: SymbolSize,
+  isCovered: boolean,
+  expired: () => boolean
 ): DataMatrixDecodeResult | null =>
-  decodeDataMatrix(
-    {
-      bits: Uint8Array.from(soft, (value) => (value > 0 ? 1 : 0)),
-      width: columns,
-      height: rows
-    },
-    Uint8Array.from(soft, (value) => (Math.abs(value) < DOUBTFUL ? 1 : 0))
+  decodeModules(
+    Uint8Array.from(soft, (value) => (value > 0 ? 1 : 0)),
+    size,
+    { isCovered, expired }
   );
 
 /** A size with the grid that suits it, and the edges that led to it. */
@@ -346,23 +342,26 @@ export const readSymbol = (
   const [topLeft, topRight, bottomRight, bottomLeft] = fit.corners;
   const known = knownModules(size);
 
-  /** Read the modules as they look and again with blur taken out, keeping the better of the two for later. */
+  /** Read the modules under a grid, keeping what came nearest to a symbol for later. */
   let likeliest: Attempt | null = null;
-  const attempt = (grays: Float32Array): DataMatrixDecodeResult | null => {
-    const plain = judgeModules(grays, size);
-    for (const sharpened of [false, true]) {
-      if (expired()) return null;
-      const soft = sharpened ? sharpen(plain, known, size.columns) : plain;
-      const wrong = shareWrong(soft, known);
-      if (likeliest === null || wrong < likeliest.wrong) {
-        likeliest = { soft, wrong };
-      }
-      if (wrong > MAX_WRONG) continue;
-      const payload = decodeSoft(soft, size);
-      if (payload !== null) return payload;
-    }
-    return null;
-  };
+  const attempt = (grays: Float32Array): DataMatrixDecodeResult | null =>
+    readEachWay(
+      [grays],
+      {
+        judge: (seen) => judgeModules(seen, size),
+        sharpen: (plain) => sharpen(plain, known, size.columns),
+        decode: (soft, isCovered) => {
+          const wrong = shareWrong(soft, known);
+          if (likeliest === null || wrong < likeliest.wrong) {
+            likeliest = { soft, wrong };
+          }
+          return wrong > MAX_WRONG
+            ? null
+            : decodeSoft(soft, size, isCovered, expired);
+        }
+      },
+      expired
+    );
 
   let warp = flatWarp(size);
   let payload = attempt(sampleWarped(image, size, fit.grid, warp));
@@ -410,7 +409,10 @@ export const readSymbol = (
   const best = likeliest as Attempt | null;
   if (best === null || best.wrong > MAX_WRONG) return null;
   if (size.rows !== size.columns) return null;
-  const mirrored = decodeSoft(flip(best.soft, size.rows), size);
+  const flipped = flip(best.soft, size.rows);
+  const mirrored =
+    decodeSoft(flipped, size, false, expired) ??
+    decodeSoft(flipped, size, true, expired);
   return mirrored === null
     ? null
     : {

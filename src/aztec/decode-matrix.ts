@@ -4,6 +4,12 @@
  * The counterpart of `qr/decode-matrix.ts`, and pure in the same way: given the modules of a symbol it produces what was encoded, with no pixels involved, which is what lets it be tested against encoders.
  */
 
+import {
+  keepPlans,
+  repairCovered,
+  type Block,
+  type Repair
+} from "../patches.js";
 import type { Field } from "../qr/galois.js";
 import { certainty, repairBlock } from "../qr/reed-solomon.js";
 import type { AztecKind, AztecPayload, BitMatrix } from "../types.js";
@@ -142,7 +148,7 @@ export const formatOf = (
  * A message that claims one word too many leaves only the next root to show it, so after one that had to be repaired that root alone is enough to refuse. It is zero by chance as well, which costs one good symbol with a damaged ring in 64 if it has 1 or 2 layers, and in 256 or more if it is larger. A message that needed no repair is hardly ever wrong: it takes six damaged words out of seven, or seven out of ten, that happen to spell another. So there it takes as many roots to refuse as to accept.
  */
 const hasMoreChecks = (
-  block: Uint8Array | Uint16Array,
+  block: Block,
   checks: number,
   isRepaired: boolean,
   field: Field
@@ -161,20 +167,19 @@ const hasMoreChecks = (
   return true;
 };
 
-/** Repair the codewords, or return `null`, which it also does when time runs out. */
+/** Repair the codewords, or return `undefined`, which it also does when time runs out. */
 const repair = (
-  words: Uint8Array | Uint16Array,
+  words: Block,
   checks: number,
   doubtful: readonly number[],
-  isRepaired: boolean,
   field: Field,
   expired: () => boolean
-): Uint8Array | Uint16Array | null => {
+): Repair | undefined => {
   // Without the erasures first. They are guesses, and a block that can do without them has more left to vouch for it.
   for (const erasures of doubtful.length === 0 ? [[]] : [[], doubtful]) {
-    if (expired()) return null;
-    const attempt = words.slice();
-    const errors = repairBlock(attempt, checks, erasures, 0, field, expired);
+    if (expired()) return undefined;
+    const codewords = words.slice();
+    const errors = repairBlock(codewords, checks, erasures, 0, field, expired);
     if (errors < 0) continue;
     const bits = certainty(
       words.length,
@@ -183,21 +188,34 @@ const repair = (
       errors,
       field
     );
-    if (bits < MIN_CERTAINTY) continue;
-    return hasMoreChecks(attempt, checks, isRepaired, field) ? null : attempt;
+    if (bits >= MIN_CERTAINTY) return { codewords, bits };
   }
-  return null;
+  return undefined;
 };
+
+/** Where the codewords of a symbol are. */
+const planOf = keepPlans((shape: AztecShape) => {
+  const { size, wordBits, words, bits } = shape;
+  const spare = bits - words * wordBits;
+  const codewordOf = new Int16Array(size * size).fill(-1);
+  for (const [bit, module] of dataModules(shape).entries()) {
+    if (bit >= spare) {
+      codewordOf[module] = Math.trunc((bit - spare) / wordBits);
+    }
+  }
+  return {
+    columns: size,
+    codewordOf,
+    placeOf: Array.from({ length: words }, (_, word) => [0, word] as const)
+  };
+});
 
 /**
  * Undo the stuffing that keeps a codeword from being all dark or all light, and return the bits of the message.
  *
  * Where all bits but the last are alike, the last one is their opposite and means nothing. So no codeword of data has all its bits alike, and one that does shows that this is not data, for which this returns `null`.
  */
-const unstuff = (
-  words: Uint8Array | Uint16Array,
-  wordBits: number
-): Uint8Array | null => {
+const unstuff = (words: Block, wordBits: number): Uint8Array | null => {
   const ones = 2 ** wordBits - 1;
   const bits = new Uint8Array(words.length * wordBits);
   let count = 0;
@@ -211,11 +229,19 @@ const unstuff = (
   return bits.subarray(0, count);
 };
 
+/** What to go by if the codewords cannot be repaired as they were read. */
+interface Aid {
+  /** Modules not to trust, as for {@link decodeAztec}. */
+  readonly unreliable?: Uint8Array;
+  /** Whether to try them as if something lay over the symbol. */
+  readonly isCovered?: boolean;
+}
+
 /** Read the data of an upright symbol whose mode message is known. If time runs out, it is given up as unreadable. */
 export const decodeData = (
-  { bits: modules }: BitMatrix,
-  unreliable: Uint8Array | undefined,
+  modules: Uint8Array,
   { shape, dataWords, isRepaired }: Format,
+  { unreliable, isCovered = false }: Aid,
   expired: () => boolean
 ): AztecDecodeResult | null => {
   const { kind, layers, size, wordBits, words: count, bits } = shape;
@@ -231,15 +257,28 @@ export const decodeData = (
     if (unreliable?.[module] === 1) isDoubtful[word] = 1;
   }
 
-  const repaired = repair(
-    words,
-    count - dataWords,
-    Array.from(isDoubtful.keys()).filter((i) => isDoubtful[i] === 1),
-    isRepaired,
-    fieldOf(wordBits),
-    expired
+  const checks = count - dataWords;
+  const field = fieldOf(wordBits);
+  const doubtful = Array.from(isDoubtful.keys()).filter(
+    (i) => isDoubtful[i] === 1
   );
-  if (repaired === null) return null;
+  const repairs = [repair(words, checks, doubtful, field, expired)];
+  if (isCovered && repairs[0] === undefined) {
+    repairCovered(
+      [words],
+      repairs,
+      planOf(shape),
+      { checks, field, least: MIN_CERTAINTY },
+      expired
+    );
+  }
+  const repaired = repairs[0]?.codewords;
+  if (
+    repaired === undefined ||
+    hasMoreChecks(repaired, checks, isRepaired, field)
+  ) {
+    return null;
+  }
   const message = unstuff(repaired.subarray(0, dataWords), wordBits);
   const payload = message && readMessage(message);
   if (payload === null) return null;
@@ -293,7 +332,7 @@ const turnUpright = (
  *
  * `matrix` is the whole symbol without a quiet zone, either way round and any way up: its orientation marks say which. The bullseye is not looked at: whoever found the symbol has done that.
  *
- * `unreliable` marks modules the imaging layer could not read confidently, as a mask the same shape as `matrix` where 1 marks "do not trust this". Knowing where the damage is lets a symbol repair up to twice as much of it, short of the two or three check codewords that are kept to vouch for the result.
+ * `unreliable` marks modules that whoever sampled them could not read confidently, as a mask the same shape as `matrix` where 1 marks "do not trust this". Knowing where the damage is lets a symbol repair up to twice as much of it, short of the two or three check codewords that are kept to vouch for the result.
  *
  * `kinds` are the ones to accept, as for `createAztecDecoder`. Runes have to be asked for here too, because a square of 11 modules that came from somewhere else can be taken for one.
  *
@@ -326,9 +365,11 @@ export const decodeAztec = (
       const format = mode === null ? null : formatOf(kind, mode);
       if (format?.shape.layers !== layers) continue;
       const result = decodeData(
-        { ...matrix, bits: turnUpright(bits, size, pose) },
-        unreliable && turnUpright(unreliable, size, pose),
+        turnUpright(bits, size, pose),
         format,
+        {
+          unreliable: unreliable && turnUpright(unreliable, size, pose)
+        },
         () => false
       );
       if (result !== null) return result;
