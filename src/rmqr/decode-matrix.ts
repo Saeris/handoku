@@ -62,15 +62,14 @@ export interface FormatGuess {
   readonly errors: number;
 }
 
-/** The most modules of the field beside the finder that may have the wrong colour for a format to be tried at all. The rest of the symbol still has to go with it. */
-const MAX_GUESS_ERRORS = 5;
-
-/** The formats that the field beside the finder could be. */
-export const readNearField = (field: ArrayLike<number>): FormatGuess[] =>
-  Array.from({ length: FORMATS }, (_, index) => ({
-    format: formatOf(index),
-    errors: errorsIn(field, index, 0)
-  })).filter(({ errors }) => errors <= MAX_GUESS_ERRORS);
+/** What the field beside the finder says, or `null` if it is not close to any format. */
+export const readNearField = (field: ArrayLike<number>): FormatGuess | null => {
+  for (let index = 0; index < FORMATS; index++) {
+    const errors = errorsIn(field, index, 0);
+    if (errors <= MAX_FIELD_ERRORS) return { format: formatOf(index), errors };
+  }
+  return null;
+};
 
 /** The modules of a symbol at these places. */
 export const pick = (

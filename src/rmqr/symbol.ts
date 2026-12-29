@@ -96,8 +96,6 @@ interface Way {
 /** What the surroundings of a finder say, and which way round. */
 interface Found extends FormatGuess, Way {}
 
-/** The most ways to read what stands round a finder that are gone into. */
-const MAX_FOUND = 6;
 /** The most of the paper beside a symbol that may look dark. In the middle of something else half of it does. */
 const MAX_DARK = 1 / 3;
 /** Modules of the alternating edge that are looked at, and how many of them may have the wrong colour. */
@@ -142,14 +140,12 @@ const readAround = (soft: Float32Array): { found: Found[]; ways: Way[] } => {
       if (at(i, 0) > 0 !== (i % 2 === 0)) edgeErrors++;
     }
     if (edgeErrors > MAX_EDGE_ERRORS) continue;
-    const field = FIELD_MODULES.map(([x, y]) => at(x, y));
-    for (const guess of readNearField(field)) {
-      const errors = guess.errors + edgeErrors;
-      found.push({ format: guess.format, errors, quarters, isMirrored });
-    }
+    const guess = readNearField(FIELD_MODULES.map(([x, y]) => at(x, y)));
+    if (guess === null) continue;
+    const errors = guess.errors + edgeErrors;
+    found.push({ format: guess.format, errors, quarters, isMirrored });
   }
-  const likeliest = found.toSorted((a, b) => a.errors - b.errors);
-  return { found: likeliest.slice(0, MAX_FOUND), ways };
+  return { found: found.toSorted((a, b) => a.errors - b.errors), ways };
 };
 
 /** The colours of the modules from one outside of the top left of a symbol, for so many across and down. */
@@ -515,6 +511,9 @@ const SIZES = Array.from(
 ).toSorted((a, b) => a.columns - b.columns);
 const HEIGHTS = [...new Set(SIZES.map(({ rows }) => rows))];
 
+/** The most of the edges of the first piece that may have the wrong colour for its height to be believed. No field has vouched for it. */
+const MAX_WRONG_EDGES = 0.2;
+
 /** The colours that everything of one height has in common for so many columns: the finder, the alternating edges and the paper. The far end is not among them. */
 const edgesOf = (rows: number, across: number): Uint8Array =>
   Uint8Array.from({ length: across * (rows + 2) }, (_, i) => {
@@ -537,7 +536,7 @@ const formatFromFarEnd = (
   expired: () => boolean
 ): Format | null => {
   let height = 0;
-  let least = MAX_WRONG;
+  let least = MAX_WRONG_EDGES;
   for (const rows of HEIGHTS) {
     const fit = cut(start, [0, 0], [PIECE, rows + 2]);
     if (fit === null) continue;
