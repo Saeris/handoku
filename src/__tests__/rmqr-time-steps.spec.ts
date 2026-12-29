@@ -24,6 +24,7 @@ const { clock, timed } = vi.hoisted(() => {
     deadline: Infinity,
     late: [] as string[],
     overrun: 0,
+    readings: [] as number[],
     steps: new Map<string, number>()
   };
   const take = (name: string, mayBeLate: boolean): void => {
@@ -84,6 +85,17 @@ vi.mock(import(`../datamatrix/sharpen.js`), async (original) =>
   timed(await original(), [`sharpen`], true)
 );
 
+vi.mock(import(`../rmqr/decode-matrix.js`), async (original) => {
+  const module = await original();
+  return {
+    ...module,
+    decodeData: (soft, format, readings) => {
+      clock.state.readings.push(readings ?? 0);
+      return module.decodeData(soft, format, readings);
+    }
+  };
+});
+
 /** Modules at so many pixels each, with paper round them. The margin is so wide that the finder is not in the corner of the image. */
 const drawn = (
   modules: readonly (readonly boolean[])[],
@@ -127,6 +139,7 @@ const workOn = (
 ): {
   late: readonly string[];
   overrun: number;
+  readings: readonly number[];
   steps: (name: string) => number;
   total: number;
   looks: number;
@@ -150,13 +163,21 @@ const workOn = (
     deadline: timeBudgetMs === 0 ? Infinity : timeBudgetMs,
     late: [],
     overrun: 0,
+    readings: [],
     steps: new Map()
   });
   const decoder = createRmqrDecoder({ ...options, timeBudgetMs });
   expect(decoder.decode({ ...size, data: copy })).toBeNull();
   vi.restoreAllMocks();
-  const { late, overrun, steps, now: total } = state;
-  return { late, overrun, steps: (name) => steps.get(name) ?? 0, total, looks };
+  const { late, overrun, readings, steps, now: total } = state;
+  return {
+    late,
+    overrun,
+    readings,
+    steps: (name) => steps.get(name) ?? 0,
+    total,
+    looks
+  };
 };
 
 const picture = (
@@ -240,6 +261,18 @@ describe(`the time that the rMQR decoder takes`, () => {
       expect(workOn(SPOILT, { polarity }).steps(`settle`)).toBeLessThan(25);
     });
 
+    it(`on following the same strip twice, because the modules round a finder say the same once blur is taken out`, () => {
+      const long = formatNamed(`R7x139`, `M`);
+      const matrix = scrambleData(encodeWithBwip(`42`, long), long, randoms(9));
+      // Cut off, so that nothing says that the far end was found.
+      const image = drawn(
+        rowsOf(matrix).map((row) => row.slice(0, 60)),
+        4
+      );
+      // Twice takes 135.
+      expect(workOn(image, { polarity }).steps(`settle`)).toBeLessThan(100);
+    });
+
     it(`on following edges that are only right about the paper beside them, because there is paper beside anything narrow`, () => {
       // With the paper counted it is 39.
       expect(workOn(FIELDLESS, { polarity }).steps(`settle`)).toBeLessThan(33);
@@ -295,5 +328,13 @@ describe(`the time that the rMQR decoder takes`, () => {
       expect(looks).toBeLessThan(4500);
       expect(steps(`sample`)).toBeLessThan(5);
     });
+  });
+});
+
+describe(`the certainty that the rMQR decoder asks for`, () => {
+  it(`goes up each time the modules round one finder are read again, because each is another chance for random ones to pass`, () => {
+    const { readings } = workOn(SPOILT, { polarity: `dark-on-light` });
+    // As they are and with blur taken out, on a flat grid and on a bent one.
+    expect(readings).toStrictEqual([0, 1, 2, 3]);
   });
 });
