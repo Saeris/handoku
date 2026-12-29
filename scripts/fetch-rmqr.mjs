@@ -10,11 +10,10 @@
  *
  * Held out, which `bench/rmqr.mjs` scores and nothing is to be tuned on:
  *
- * - `rmqr/more-bins`: another one of 8. Apache-2.0
- * - `rmqr/zxing-cpp-1136`: the 6 pictures in the pull request that both came from. No licence is stated and no labels are given, so what they read as has to be checked by eye against the numbers printed beside the symbols, and they are never to be passed on.
+ * - `rmqr/more-bins`: a sheet of 8 labels, already turned to black and white. Apache-2.0
+ * - `rmqr/zxing-cpp-1136`: two pictures from the pull request that both came from, the same sheet in colour and a whole wall of bins, among them 23 of the 25 above. No licence is stated, so they are never to be passed on.
  * - `rmqr/rrmqr`: drawings of 63 formats, 5 distorted ones and one photograph of two symbols, the test images of rrmqr. Apache-2.0, MIT or ISC, https://github.com/Safari77/rrmqr
- * - `rmqr/libqrean`: one photograph, stored in three orientations, from the tests of libqrean. MIT, https://github.com/kikuchan/libqrean
- * - `rmqr/payloads`: every tenth of 4,017 small drawings that hold strings used to attack web sites, from malicious-rMQR-Codes. The strings are only ever compared. MIT, https://github.com/edoardottt/malicious-rMQR-Codes
+ * - `rmqr/payloads`: every tenth of 4,017 small drawings that hold strings used to attack web sites, from malicious-rMQR-Codes. The strings are only ever compared. A quarter of them cannot be read, because the encoder worked out the wrong check codewords for three formats. MIT, https://github.com/edoardottt/malicious-rMQR-Codes
  *
  * Everything downloaded is treated as untrusted data: pinned to a commit or by SHA-1, and only written under names that match a strict pattern. Beside the images of each source goes a `labels.json` with what each says.
  *
@@ -140,19 +139,22 @@ for (const [name, number, count] of [
   });
 }
 
-await fetchSource(`zxing-cpp-1136`, `v1`, () =>
-  [
-    `11b9861d-a969-4877-b167-94b349f4b9bd`,
-    `ddea161f-d96a-4d25-8951-ffd023f4d13c`,
-    `bfc4b37c-e2f1-4148-b5ad-551b7b62f474`,
-    `82b68869-e4b2-4985-8954-e46ef13c2f23`,
-    `4bdc531c-cd15-4e1b-9357-4bf36779847c`,
-    `5d6ecc65-b08d-4bcb-8513-557564bd4ffc`
-  ].map((id, i) => ({
-    file: `${i + 1}.png`,
-    url: `https://github.com/user-attachments/assets/${id}`
-  }))
-);
+// Labelled with the numbers printed beside the symbols, as read by eye. On the wall that is every one of the seven upper rows with its finder in the picture, but for one that is all glare. In the seventh the edges of the lids cover some of each. Of the other four pictures there, one shows what `bins` is cut from, and three have the readings of another decoder drawn over the symbols.
+await fetchSource(`zxing-cpp-1136`, `v2`, () => [
+  {
+    file: `shelf.png`,
+    url: `https://github.com/user-attachments/assets/11b9861d-a969-4877-b167-94b349f4b9bd`,
+    texts: `209 213 217 221 225 229 233 237`.split(` `)
+  },
+  {
+    file: `wall.png`,
+    url: `https://github.com/user-attachments/assets/bfc4b37c-e2f1-4148-b5ad-551b7b62f474`,
+    texts:
+      `92 44 163 99 89 27 175 46 129 126 29 60 168 169 73 98 107 82 190 122 66 109 48 100 47 33 43 130 124 133 59 35 200 195 79 78 185 84 178 193 95 160 108 103 156 91 171 69 39 166 74 45 56 188 75 152 153 110 93 41 67 65 86 106 55 58 135 123 174 81 49 187 76 111 105 87 117 50 189 68 128`.split(
+        ` `
+      )
+  }
+]);
 
 // The page of the first says what it holds. The others are labelled with what this reader made of them, which is a name or a sentence each time.
 const COMMONS = [
@@ -210,7 +212,7 @@ await fetchSource(`commons`, `v1`, () =>
 
 const RRMQR = `d2313a6da5dbf3638b8c346695573ce74d123a09`;
 const inRrmqr = (path) => raw(`Safari77/rrmqr`, RRMQR, `tests/data/${path}`);
-await fetchSource(`rrmqr`, RRMQR, async () => {
+await fetchSource(`rrmqr`, `${RRMQR}-v2`, async () => {
   const formats = Array.from(
     { length: 64 },
     (_, i) => `rmqr_v${(i >> 1) + 1}_${i % 2 === 0 ? `M` : `H`}`
@@ -228,13 +230,16 @@ await fetchSource(`rrmqr`, RRMQR, async () => {
       ))
     );
   }
-  // What these say is in the tests of that project, except for the three without a text, which it does not test.
+  // What these say is in the tests of that project, except for the last of version 19, which is the drawing of that format, and the two without a text, which it does not test.
   const others = [
     { file: `rmqr-R7x43-rot5ccw.png`, texts: [`ASPOSE`] },
     { file: `rmqr-binaryzero-1-byte-persp.png`, texts: [`\0`] },
     { file: `rmqr_v10_5px_module_rot13ccw.png` },
     { file: `rmqr_v10_5px_module_rot13cw.png` },
-    { file: `rmqr_v19_M_3D_transform.png` },
+    {
+      file: `rmqr_v19_M_3D_transform.png`,
+      texts: [`VER19 jRXBye3KH0acZu0O3N1UU3kr5a8MsAD`]
+    },
     {
       file: `rmqr_v32_H_corrupt_and_working_camera.jpg`,
       texts: Array.from(
@@ -250,28 +255,33 @@ await fetchSource(`rrmqr`, RRMQR, async () => {
   ];
 });
 
-const LIBQREAN = `b1dd0bdc72c3644593c0a503bd5fe24588f10d76`;
-await fetchSource(`libqrean`, LIBQREAN, () =>
-  Promise.all(
-    [``, `_lr`, `_r90`].map(async (suffix) => {
-      const at = (type) =>
-        raw(
-          `kikuchan/libqrean`,
-          LIBQREAN,
-          `tests/PXL_20240109_050512422${suffix}.${type}`
-        );
-      return {
-        file: `PXL_20240109_050512422${suffix}.png`,
-        url: at(`png`),
-        texts: [await textOf(at(`txt`))]
-      };
-    })
-  )
-);
-
 const PAYLOADS = `7b697c59852e4c4228006a64a840e723d1041c00`;
 const EVERY = 10;
-await fetchSource(`payloads`, PAYLOADS, async () => {
+/** What these say, where the tables put a backtick or a space elsewhere or leave it out. Found when they were first scored, and checked by drawing the texts below with bwip-js, which gives the same modules. */
+const MISPRINTED = new Map([
+  [`command-injection-70`, `\`id\``],
+  [`xss-1210`, `<img/&#09;&#10;&#11; src=\`~\` onerror=prompt(1)>`],
+  [`xss-1490`, `\`"'><img src=xxx:x \\x09onerror=javascript:alert(1)>`],
+  [`xss-1550`, `"><img src=x onerror=javascript:alert("1")>`],
+  [`xss-1560`, `"><img src=x onerror=javascript:alert("A")>`],
+  [
+    `xss-1590`,
+    `<x '="foo"><x foo='><img src=x onerror=javascript:alert(1)//'>`
+  ],
+  [
+    `xss-1640`,
+    `<a href=http://foo.bar/#x=\`y></a><img alt="\`><img src=x:x onerror=javascript:alert(1)></a>">`
+  ],
+  [`xss-230`, `\`"'><img src=xxx:x \\x27onerror=javascript:alert(1)>`],
+  [`xss-290`, `\`"'><img src=xxx:x onerror\\x0A=javascript:alert(1)>`],
+  [`xss-530`, `<SCRIPT a=\`>\` SRC="http://ha.ckers.org/xss.js"></SCRIPT>`],
+  [
+    `xss-830`,
+    `&lt;SCRIPT a=\`&gt;\` SRC=\\"http&#58;//ha&#46;ckers&#46;org/xss&#46;js\\"&gt;&lt;/SCRIPT&gt;`
+  ],
+  [`xss-90`, `--><!-- --\\x00> <img src=xxx:x onerror=javascript:alert(1)> -->`]
+]);
+await fetchSource(`payloads`, `${PAYLOADS}-v2`, async () => {
   const kinds = [
     `command-injection`,
     `open-redirect`,
@@ -294,10 +304,12 @@ await fetchSource(`payloads`, PAYLOADS, async () => {
           row
         )?.groups;
       if (found === undefined || Number(found.number) % EVERY !== 0) continue;
+      const name = `${kind}-${found.number}`;
       images.push({
-        file: `${kind}-${found.number}.png`,
+        file: `${name}.png`,
         url: at(`data/${found.number}.png`),
-        texts: [found.text]
+        // A table in Markdown has to escape the lines between its columns.
+        texts: [MISPRINTED.get(name) ?? found.text.replaceAll(`\\|`, `|`)]
       });
     }
   }

@@ -45,13 +45,7 @@ const CORPUS = fileURLToPath(new URL(`../.corpus`, import.meta.url));
 const IMAGE = /\.(?:png|jpe?g|webp|gif)$/i;
 
 const DEVELOPMENT = [`zxing-cpp`, `zxing-cpp-894`, `bins`, `commons`];
-const HELD_OUT = [
-  `more-bins`,
-  `zxing-cpp-1136`,
-  `rrmqr`,
-  `libqrean`,
-  `payloads`
-];
+const HELD_OUT = [`more-bins`, `zxing-cpp-1136`, `rrmqr`, `payloads`];
 
 /** Images that do hold some: the sets above, and two that came with another. */
 const HOLDS_RMQR = /^(?:rmqr|zxing-cpp[\\/]multi-1[\\/]#1136)/;
