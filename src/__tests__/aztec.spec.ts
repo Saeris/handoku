@@ -475,7 +475,8 @@ describe(`decodeAztec`, () => {
     () => {
       // WHY: with one label over part of another, the ring can be of the one and the data of the other. That read as the text of the second and a letter after it.
       const shape = shapeOf(`full`, 6)!;
-      const text = textFrom(ALPHABETS[0][1], 90, randoms(6));
+      // Of this length the text ends so that what comes after it can be read. After most others it is refused for making no sense.
+      const text = textFrom(ALPHABETS[0][1], 86, randoms(6));
       const symbol = encodeWithBwip(text, { format: `full`, layers: 6 });
       const covered = symbol.bits.map((bit, i) =>
         i > 23 * shape.size ? 1 : bit
