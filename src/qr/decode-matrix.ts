@@ -133,7 +133,7 @@ export const decodeMatrix = (
   // Each block may be sound and the text still be on no label, if one lies half over another.
   const whole = repairs.map((data) => Uint8Array.from(encode(data, checks)));
   const plan = planOf(matrix.width, format.errorCorrectionLevel);
-  if (!agree(read, whole, plan, checks)) return null;
+  if (!agree(read, whole, plan)) return null;
   const repaired = repairs.flat();
 
   // Back to a bit array for the segment reader. The codewords are bytes, so

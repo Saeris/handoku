@@ -74,7 +74,7 @@ const planOf = keepPlans((size: SymbolSize, deal: number) => {
     const block = blockOf(codeword);
     return [block, lengths[block]++] as const;
   });
-  return { columns: size.columns, codewordOf, placeOf };
+  return { columns: size.columns, codewordOf, placeOf, moduleOf: modules };
 });
 
 /** Repair one block, or return `undefined`. */
@@ -156,17 +156,8 @@ export const decodeModules = (
         repairCovered(blocks, repairs, plan, means, attempts, expired));
     if (!isRepaired) continue;
     const whole = repairs.filter((block) => block !== undefined);
-    if (
-      !agree(
-        blocks,
-        whole.map((block) => block.codewords),
-        plan,
-        checks,
-        expired
-      )
-    ) {
-      continue;
-    }
+    const repaired = whole.map((block) => block.codewords);
+    if (!agree(blocks, repaired, plan)) continue;
 
     const data = new Uint8Array(dataCodewords);
     for (const [i, { codewords: block }] of whole.entries()) {

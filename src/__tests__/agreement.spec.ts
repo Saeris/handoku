@@ -1,122 +1,150 @@
 import { describe, expect, it } from "vite-plus/test";
-import { agree } from "../agreement.js";
-import type { Plan } from "../patches.js";
+import { agree, type Layout } from "../agreement.js";
 import { randoms } from "./helpers/linear.js";
 
-const SIDE = 20;
-/** Codewords in a block, and how many of them are check codewords. */
-const LENGTH = 100;
-const CHECKS = 40;
+const SIDE = 32;
+/** Codewords in a column of them, each two modules wide and four high. */
+const DOWN = SIDE / 4;
 
-/** Codewords of one module each, dealt out to the blocks in turn. */
-const planOf = (blocks: number): Plan => ({
-  columns: SIDE,
-  codewordOf: Array.from({ length: SIDE * SIDE }, (_, i) => i),
-  placeOf: Array.from(
-    { length: SIDE * SIDE },
-    (_, i) => [i % blocks, Math.trunc(i / blocks)] as const
-  )
-});
-
-type Damage = (x: number, y: number, block: number) => boolean;
-
-/** Whether the blocks of a symbol agree that had this wrong in it. */
-const agreeAfter = (
-  damage: Damage,
-  {
-    blocks = 4,
-    checks = CHECKS,
-    expired
-  }: { blocks?: number; checks?: number; expired?: () => boolean } = {}
-): boolean => {
-  const plan = planOf(blocks);
-  const sound = Array.from(
-    { length: blocks },
-    () => new Uint8Array(Math.ceil((SIDE * SIDE) / blocks))
-  );
-  const read = sound.map((block) => block.slice());
-  for (const [i, [block, position]] of plan.placeOf.entries()) {
-    if (damage(i % SIDE, Math.trunc(i / SIDE), block)) {
-      read[block][position] = 1;
-    }
-  }
-  return agree(read, sound, plan, checks, expired);
+/** A symbol of 128 codewords in columns that go up and down by turns, as in a QR code, and that are dealt out to the blocks in that order. */
+const layoutOf = (blocks: number): Layout => {
+  const codewordOf = Array.from({ length: SIDE * SIDE }, (_, module) => {
+    const column = Math.trunc((module % SIDE) / 2);
+    const row = Math.trunc(module / SIDE / 4);
+    return column * DOWN + (column % 2 === 0 ? row : DOWN - 1 - row);
+  });
+  const modules = Array.from(codewordOf.keys());
+  return {
+    columns: SIDE,
+    codewordOf,
+    placeOf: Array.from(
+      { length: codewordOf.length / 8 },
+      (_, i) => [i % blocks, Math.trunc(i / blocks)] as const
+    ),
+    moduleOf: modules.toSorted((a, b) => codewordOf[a] - codewordOf[b])
+  };
 };
 
-/** Two labels that meet at a slant. The first three blocks went to the one on the left, and the last to the one on the right, so each has wrong what belongs to the other. */
-const isOnLeft = (x: number, y: number): boolean => x + 0.3 * y < 15;
-const twoLabels: Damage = (x, y, block) => isOnLeft(x, y) === (block === 3);
+type Damage = (x: number, y: number, block: number, codeword: number) => number;
 
-/** One block went to the label below, and has wrong what little there is of the one above. */
-const strip =
-  (gone: number): Damage =>
-  (_, y, block) =>
-    block === gone ? y < 2 : y > 11;
+interface Symbol {
+  readonly blocks?: number;
+  readonly seed?: number;
+}
 
-/** As far apart as with two labels, but fewer. */
-const fewOfTwoLabels: Damage = (x, y, block) =>
-  block === 3 ? x < 8 && y < 7 : x > 12 && y > 12;
+/** Whether the blocks of a symbol agree in which each module was wrong with some chance. */
+const agreeAfter = (
+  damage: Damage,
+  { blocks = 4, seed = 1 }: Symbol = {}
+): boolean => {
+  const random = randoms(seed);
+  const layout = layoutOf(blocks);
+  const sound = Array.from(
+    { length: blocks },
+    () => new Uint8Array(layout.placeOf.length / blocks)
+  );
+  const read = sound.map((block) => block.slice());
+  for (const [i, module] of Array.from(layout.moduleOf).entries()) {
+    const codeword = i >> 3;
+    const [block, position] = layout.placeOf[codeword];
+    const [x, y] = [module % SIDE, Math.trunc(module / SIDE)];
+    if (random() < damage(x, y, block, codeword)) {
+      read[block][position] |= 0x80 >> (i & 7);
+    }
+  }
+  return agree(read, sound, layout);
+};
 
-const sticker: Damage = (x, y) => x > 4 && x < 15 && y > 7 && y < 17;
+/** How many of a hundred symbols with the same damage are doubted. */
+const doubted = (damage: Damage, symbol: Symbol = {}): number =>
+  Array.from({ length: 100 }, (_, seed) =>
+    agreeAfter(damage, { ...symbol, seed: seed + 1 })
+  ).filter((isBelieved) => !isBelieved).length;
+
+/** Half of what is under something else is wrong, since each module is as likely to be dark as light. */
+const under =
+  (isUnder: (x: number, y: number) => boolean): Damage =>
+  (x, y) =>
+    isUnder(x, y) ? 0.5 : 0;
+
+/** Two labels of which only the first and the last block say different things. The first went to the one label and the last to the other, so each has wrong what shows of the other. */
+const twoLabels =
+  (isOfFirst: (x: number, y: number, codeword: number) => boolean): Damage =>
+  (x, y, block, codeword) => {
+    if (block !== 0 && block !== 3) return 0;
+    return isOfFirst(x, y, codeword) === (block === 3) ? 0.5 : 0;
+  };
+const slant = (x: number, y: number): boolean => x + 0.3 * y < 20;
+
+/** A trace of two labels. */
+const faint: Damage = (...at) => 0.3 * twoLabels(slant)(...at);
 
 describe(`whether the blocks of a symbol went to the same label`, () => {
-  it(`is doubted where some have wrong what the others have right, because each block may be sound and the text still be on no label`, () => {
-    expect(agreeAfter(twoLabels)).toBe(false);
-  });
-
-  it.each([
-    [`the first`, 0],
-    [`the last`, 3]
+  it.each<[string, Damage]>([
+    [`meet at a slant`, twoLabels(slant)],
+    [`lie in strips`, twoLabels((_, y) => y % 16 < 8)],
+    [
+      `are mixed codeword by codeword`,
+      twoLabels((_x, _y, codeword) => (codeword * 7) % 11 < 5)
+    ],
+    [
+      `differ in all blocks`,
+      (x, y, block) => (slant(x, y) === block < 2 ? 0.5 : 0)
+    ],
+    [
+      `have something else over the seam`,
+      (x, y, ...rest) =>
+        Math.abs(x - 14) < 2 ? 0.5 : twoLabels(slant)(x, y, ...rest)
+    ]
   ])(
-    `is doubted if only %s block went to the other one and has little wrong, because the rest shows it`,
-    (_, gone) => {
-      expect(agreeAfter(strip(gone))).toBe(false);
+    `is doubted when two labels %s, because each block may be sound and the text still be on neither`,
+    (_, damage) => {
+      expect(doubted(damage)).toBeGreaterThan(90);
     }
   );
 
-  it(`is not doubted for one label over another, if all blocks went to the same one`, () => {
-    expect(agreeAfter((x, y) => !isOnLeft(x, y))).toBe(true);
-  });
-
   it.each<[string, Damage]>([
-    [`a sticker`, sticker],
-    [`a scratch`, (x, y) => Math.abs(x - y) < 2],
+    [`a sticker`, under((x, y) => x > 7 && x < 23 && y > 11 && y < 26)],
+    [`a label that all blocks went to`, under(slant)],
+    [`a scratch from corner to corner`, under((x, y) => Math.abs(x - y) < 2)],
+    [`a line across`, under((_, y) => y === 13)],
+    [`a line down`, under((x) => x === 13)],
     [
-      `one over a corner and another over the one across`,
-      (x, y) => (x < 7 && y < 7) || (x > 12 && y > 12)
-    ]
-  ])(`is not doubted under %s, which spoils all blocks alike`, (_, damage) => {
-    expect(agreeAfter(damage)).toBe(true);
-  });
-
-  it(`is not doubted if there is little wrong, wherever that is, because two versions of a block differ in more than all its check codewords`, () => {
-    expect(agreeAfter(fewOfTwoLabels)).toBe(true);
-  });
-
-  it(`is not doubted if a single block had anything wrong, because there is nothing to hold that against`, () => {
-    expect(agreeAfter((x, _, block) => block === 1 && x < 10)).toBe(true);
-  });
-
-  it(`is doubted for only a few in a hundred symbols that are as full of grain as can be repaired, however many blocks there are to compare`, () => {
-    for (const [blocks, length, checks] of [
-      [2, 200, 40],
-      [4, LENGTH, CHECKS],
-      [10, 40, 20]
-    ]) {
-      const random = randoms(blocks);
-      const share = (0.42 * checks) / length;
-      let doubted = 0;
-      for (let i = 0; i < 300; i++) {
-        if (!agreeAfter(() => random() < share, { blocks, checks })) doubted++;
+      `one patch in a corner and another in the one across`,
+      under((x, y) => (x < 11 && y < 11) || (x > 20 && y > 20))
+    ],
+    [`grain`, () => 0.05],
+    [`grain that gets worse to one side`, (x) => (0.2 * x) / SIDE]
+  ])(
+    `is not doubted under %s, because that spoils all blocks alike`,
+    (_, damage) => {
+      for (const blocks of [2, 4, 8]) {
+        expect(doubted(damage, { blocks })).toBeLessThanOrEqual(1);
       }
-      // One in five of the last kind, if it did not matter how many pairs of blocks there are.
-      expect(doubted).toBeLessThanOrEqual(24);
     }
+  );
+
+  it.each([
+    [`10 bits round about`, 99, 142],
+    [`5 bits up and down`, 387, 98]
+  ])(
+    `is doubted from %s, and no sooner, because less comes up in symbols that are only damaged and more lets two labels through`,
+    (_, believed, refused) => {
+      // WHY: these come as close to the limit as a tenth or two of a bit, below it and above, and are past the other one. Found by trying a thousand.
+      expect(agreeAfter(faint, { seed: believed })).toBe(true);
+      expect(agreeAfter(faint, { seed: refused })).toBe(false);
+    }
+  );
+
+  it(`is not doubted if there is little wrong, wherever that is, because a few codewords come to lie that way by chance`, () => {
+    expect(
+      agreeAfter((_x, _y, _block, codeword) =>
+        codeword === 5 || codeword === 80 ? 0.5 : 0
+      )
+    ).toBe(true);
   });
 
-  it(`is left open when time is up, which is no better than a no, because for the largest symbols this takes as long as all the rest`, () => {
-    let looks = 0;
-    expect(agreeAfter(sticker, { expired: () => ++looks > 5 })).toBe(false);
-    expect(looks).toBe(6);
+  it(`is not doubted in a symbol of one block, because there is nothing to hold that against`, () => {
+    expect(doubted(under(slant), { blocks: 1 })).toBe(0);
   });
 });

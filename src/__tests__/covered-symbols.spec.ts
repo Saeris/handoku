@@ -329,7 +329,7 @@ describe(`symbols that are partly covered`, () => {
     }
   );
 
-  it(`does not compare the blocks of a symbol once time is up, because in the largest that takes as long as all the rest`, () => {
+  it(`still reads a symbol that it has repaired by the time that is up, because all that is left to do is to compare the blocks, and that takes next to none`, () => {
     // WHY: these are repaired without a guess, and nothing before that looks at the clock.
     const matrix = encodeQR(`HANDOKU`, { ecLevel: `H`, version: 5 });
     const size = matrix.length;
@@ -337,7 +337,7 @@ describe(`symbols that are partly covered`, () => {
     const readQr = (expired: () => boolean): string | undefined =>
       decodeSoft(soft, size, new Map(), expired)?.payload.value;
     expect(readQr(() => false)).toBe(`HANDOKU`);
-    expect(readQr(() => true)).toBeUndefined();
+    expect(readQr(() => true)).toBe(`HANDOKU`);
 
     const large = symbolSize(72, 72);
     if (large === null) throw new Error(`No such size`);
@@ -346,7 +346,7 @@ describe(`symbols that are partly covered`, () => {
     const readDataMatrix = (expired: () => boolean): string | undefined =>
       decodeModules(covered, large, { expired })?.value;
     expect(readDataMatrix(() => false)).toBe(LONG);
-    expect(readDataMatrix(() => true)).toBeUndefined();
+    expect(readDataMatrix(() => true)).toBe(LONG);
   });
 
   it.skipIf(!GUESSING.isOn)(

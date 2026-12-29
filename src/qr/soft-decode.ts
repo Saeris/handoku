@@ -68,15 +68,15 @@ export const rankFormats = (
 /** The blocks of a symbol that have been repaired so far. */
 interface Solved {
   readonly repairs: Array<Repair | undefined>;
-  /** How each of those was read when it had the fewest mistakes. */
-  readonly closest: Array<Block | undefined>;
+  /** The readings of the symbol that repaired any of them, or the closest one once all are repaired. */
+  readings: ReadonlyArray<readonly Block[]>;
 }
 
 /** Repairs already made on one symbol, by format. Attempts that place the grid differently fail on different blocks, and a block that has been repaired stays repaired. */
 export type RepairedBlocks = Map<number, Solved>;
 
 /** Certainty, in bits, that no repair is accepted without. Repairs of errors alone never come this low, but doing without nearly every check codeword does. */
-const MIN_CERTAINTY = 18;
+export const MIN_CERTAINTY = 18;
 /** Format agreement needed when the blocks alone are not {@link AMPLE_EVIDENCE}. A weak filter on top of the blocks: a quarter of the grids laid over photographs without a symbol reach this against their best format. */
 const MIN_FORMAT = 0.45;
 const AMPLE_EVIDENCE = 40;
@@ -96,29 +96,19 @@ const repair = (
   return bits < MIN_CERTAINTY ? undefined : { codewords, bits };
 };
 
-const mistakesIn = (read: Block, { codewords }: Repair): number => {
-  let mistakes = 0;
-  for (const [i, value] of read.entries()) {
-    if (value !== codewords[i]) mistakes++;
-  }
-  return mistakes;
-};
-
-/** Keep how the blocks that are repaired were read, where that is closer than it has been. */
-const keepClosest = (
-  read: readonly Block[],
-  { repairs, closest }: Solved
-): void => {
-  for (const [i, repaired] of repairs.entries()) {
-    if (repaired === undefined) continue;
-    const last = closest[i];
-    if (
-      last === undefined ||
-      mistakesIn(read[i], repaired) < mistakesIn(last, repaired)
-    ) {
-      closest[i] = read[i];
-    }
-  }
+/** The reading of a symbol that has the fewest mistakes. */
+const closestOf = (
+  readings: ReadonlyArray<readonly Block[]>,
+  repaired: readonly Block[]
+): readonly Block[] => {
+  const mistakes = readings.map((read) =>
+    read.reduce(
+      (sum, block, i) =>
+        sum + block.filter((value, at) => value !== repaired[i][at]).length,
+      0
+    )
+  );
+  return readings[mistakes.indexOf(Math.min(...mistakes))];
 };
 
 const ORIGINS = new Map<number, ReturnType<typeof dataBitOrigins>>();
@@ -135,11 +125,12 @@ export const planOf = keepPlans((size: number, level: ErrorCorrectionLevel) => {
   const structure = blockStructure((size - 17) / 4, level);
   const placeOf = structure === null ? [] : interleaveMap(structure);
   const codewordOf = new Int16Array(size * size).fill(-1);
-  for (const [i, [x, y]] of originsFor(size).entries()) {
-    // The last few bits of some sizes belong to no codeword.
-    if (i < placeOf.length * 8) codewordOf[y * size + x] = i >> 3;
-  }
-  return { columns: size, codewordOf, placeOf };
+  // The last few bits of some sizes belong to no codeword.
+  const moduleOf = originsFor(size)
+    .slice(0, placeOf.length * 8)
+    .map(([x, y]) => y * size + x);
+  for (const [i, module] of moduleOf.entries()) codewordOf[module] = i >> 3;
+  return { columns: size, codewordOf, placeOf, moduleOf };
 });
 
 /** Undo the mask and the interleaving. */
@@ -234,10 +225,11 @@ export const decodeSoft = (
 
     const checks = structure.errorCodewordsPerBlock;
     const reserved = reservedChecks(version, level);
-    const solved = repaired.get(index) ?? { repairs: [], closest: [] };
+    const solved = repaired.get(index) ?? { repairs: [], readings: [] };
     repaired.set(index, solved);
-    const { repairs, closest } = solved;
+    const { repairs } = solved;
     const read = readBlocks(soft, size, index & 7, structure);
+    const before = repairs.filter(Boolean).length;
     let missing = 0;
     for (const [i, codewords] of read.entries()) {
       repairs[i] ??= repair(codewords, checks, reserved);
@@ -255,14 +247,17 @@ export const decodeSoft = (
         (attempts !== undefined &&
           repairCovered(read, repairs, plan, means, attempts, expired));
     }
-    keepClosest(read, solved);
+    if (repairs.filter(Boolean).length > before) {
+      solved.readings = [...solved.readings, read];
+    }
     if (!isWhole) continue;
 
     const whole = repairs.filter((block) => block !== undefined);
     const blocks = whole.map(({ codewords }) => codewords);
-    // Not by this reading alone. Blocks may have been repaired at an earlier one, and under a grid that fits badly everything looks wrong everywhere.
-    const readings = closest.filter((block) => block !== undefined);
-    if (!agree(readings, blocks, plan, checks, expired)) continue;
+    // Not by this reading, if there was a better one. Under a grid that fits badly everything looks wrong everywhere.
+    const closest = closestOf([...solved.readings, read], blocks);
+    solved.readings = [closest];
+    if (!agree(closest, blocks, plan)) continue;
     const evidence = whole.reduce((total, { bits }) => total + bits, 0);
     if (evidence < AMPLE_EVIDENCE && score < MIN_FORMAT) continue;
 

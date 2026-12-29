@@ -3,133 +3,129 @@
  *
  * Larger symbols are dealt out to several blocks, each with its own error correction, and nothing in the symbol says that the blocks belong together. When one label is stuck over part of another of the same size, or a screen changes its code while the picture is taken, some blocks are repaired to what the one says and some to what the other says. Every block is then sound and the text is on neither.
  *
- * What was repaired shows it. The codewords of the blocks lie between each other in print, so a scratch, a glint or a sticker makes mistakes in all of them alike. With two labels, the blocks that went to the first have their mistakes where the second one shows, and the others have theirs only where the first one does.
+ * What was repaired shows it, because damage knows nothing of codewords. Whatever spoils a module, a scratch or a glint, a sticker or a grid that is laid badly, is as likely to spoil the module beside it if that belongs to the same codeword as if it belongs to another block. With two labels it is not. A block that went to the one label has wrong what shows of the other, and right beside that the blocks that went to the other label have nothing wrong, and neither do those that say the same on both.
  */
 
 import type { Block, Plan } from "./patches.js";
 
-/** How many codewords of the same block to go by for how much is wrong round about, and how many of the other to compare with that. */
-const NEAREST = { own: 4, other: 2 } as const;
-/** How often a codeword is wrong where the other label shows, next to the edge of one or by a mistake of its own. */
-const STRAY = 0.2;
-/** Evidence of two labels, in bits, over which a symbol is not believed, if there is one pair of blocks to look at. That is 64 to one. With more pairs there is more to be found by chance, and it takes as many times the evidence. */
-const MOST_EVIDENCE = 6;
-/** The least number of mistakes that two blocks have between them if they went to different labels, as a share of the least number of codewords that two versions of a block differ in. What the one has wrong and what the other has wrong make up about one version's difference from the other, since they lie on either side of the edge. */
-const LEAST_MISTAKES = 0.85;
-
-/** A codeword that was repaired. */
-interface Mistake {
-  /** The share of codewords round about that are wrong in the same block, and in each of the others. */
-  readonly own: number;
-  readonly others: readonly number[];
+/** Where the modules of a symbol are as well as its codewords. */
+export interface Layout extends Plan {
+  /** The module that each bit is in, codeword by codeword, with the highest bit of each first. */
+  readonly moduleOf: ArrayLike<number>;
 }
 
-/** For every block, its mistakes, or `null` if `expired` turns true on the way: in the largest symbols this can take as long as all the rest. */
-const surveyMistakes = (
-  isWrong: ReadonlyArray<readonly boolean[]>,
-  { columns, codewordOf, placeOf }: Plan,
-  expired: () => boolean
-): Mistake[][] | null => {
-  // Where each codeword is, as the sum over its modules.
-  const x = new Float64Array(placeOf.length);
-  const y = new Float64Array(placeOf.length);
-  const modules = new Uint8Array(placeOf.length);
-  for (let i = 0; i < codewordOf.length; i++) {
-    const codeword = codewordOf[i];
-    if (codeword < 0) continue;
-    x[codeword] += i % columns;
-    y[codeword] += Math.trunc(i / columns);
-    modules[codeword]++;
-  }
+/** A way from one module to another, and its reverse, as columns and rows. */
+type Way = readonly [across: number, down: number];
 
-  const mistakes = isWrong.map((): Mistake[] => []);
-  const distances = new Float64Array(isWrong.length * NEAREST.own);
-  const wrongs = new Uint8Array(distances.length);
-  for (const [at, [block, position]] of placeOf.entries()) {
-    if (!isWrong[block][position]) continue;
-    if (expired()) return null;
-    distances.fill(Infinity);
-    for (const [to, [other, place]] of placeOf.entries()) {
-      if (to === at) continue;
-      const distance =
-        (x[to] / modules[to] - x[at] / modules[at]) ** 2 +
-        (y[to] / modules[to] - y[at] / modules[at]) ** 2;
-      // Kept in order, the nearest first.
-      const from = other * NEAREST.own;
-      let i = from + NEAREST.own - 1;
-      if (distance >= distances[i]) continue;
-      for (; i > from && distances[i - 1] > distance; i--) {
-        distances[i] = distances[i - 1];
-        wrongs[i] = wrongs[i - 1];
-      }
-      distances[i] = distance;
-      wrongs[i] = Number(isWrong[other][place]);
-    }
-    const shareOf = (other: number, count: number): number => {
-      const from = other * NEAREST.own;
-      const nearest = wrongs.subarray(from, from + count);
-      return nearest.reduce((sum, wrong) => sum + wrong, 0) / count;
-    };
-    mistakes[block].push({
-      own: shareOf(block, NEAREST.own),
-      others: isWrong.map((_, other) => shareOf(other, NEAREST.other))
-    });
+/**
+ * Which modules to compare, and the evidence of two labels, in bits, that it takes there for a symbol not to be believed. It takes both.
+ *
+ * The four ways to the modules round about show the most. But codewords of QR stand in columns, two modules wide, all the way down the symbol, and a strip down it can happen to fit those. So it has to show among modules that are above and below each other as well, where no such strip makes a difference. Bands across the symbol do there, and make none round about, because codewords do not start in the same rows.
+ *
+ * If every module were damaged by itself, 10 bits would come up by chance once in some thousands. Damage comes in patches, and then both do in one to five of a thousand symbols that are damaged badly.
+ */
+const LIMITS: ReadonlyArray<{
+  readonly ways: readonly Way[];
+  readonly most: number;
+}> = [
+  {
+    ways: [
+      [1, 0],
+      [-1, 1],
+      [0, 1],
+      [1, 1]
+    ],
+    most: 10
+  },
+  {
+    ways: [
+      [0, 1],
+      [0, 2],
+      [0, 3]
+    ],
+    most: 5
   }
-  return mistakes;
+];
+
+/** Which modules were read wrongly, going by what the blocks were repaired to. */
+const wrongModules = (
+  read: readonly Block[],
+  repaired: readonly Block[],
+  { codewordOf, placeOf, moduleOf }: Layout
+): Uint8Array => {
+  const isWrong = new Uint8Array(codewordOf.length);
+  const width = moduleOf.length / placeOf.length;
+  for (const [codeword, [block, position]] of placeOf.entries()) {
+    const changed = read[block][position] ^ repaired[block][position];
+    if (changed === 0) continue;
+    for (let bit = 0; bit < width; bit++) {
+      isWrong[moduleOf[codeword * width + bit]] =
+        (changed >> (width - 1 - bit)) & 1;
+    }
+  }
+  return isWrong;
 };
 
-/** How much more likely the mistakes of one block are if another went to a different label than if the same thing damaged both, in bits. */
-const evidenceIn = (
-  mistakes: readonly Mistake[],
-  /** The share of the whole block that is wrong. */
-  overall: number,
-  other: number
-): number =>
-  mistakes.reduce((bits, { own, others }) => {
-    // How much is wrong here, for all that can be told from so few: as if there were one more, that is as often wrong as any.
-    const rate = (own * NEAREST.own + overall) / (NEAREST.own + 1);
-    const wrong = others[other];
-    return (
-      bits +
-      (1 - wrong) * Math.max(0, Math.log2((1 - STRAY) / (1 - rate))) +
-      wrong * Math.min(0, Math.log2(STRAY / rate))
-    );
-  }, 0);
+/**
+ * How much says that two labels are mixed up in a symbol, in bits.
+ *
+ * Of the modules that some ways lead to from a wrong one, it compares how many are wrong in the same codeword and how many in other blocks. That is done for each way by itself, since a scratch may run along one of them, and put together as in the test of Mantel and Haenszel: by how much fewer are wrong in other blocks than would be if it made no difference, against how much that varies by chance.
+ */
+const evidenceOfTwo = (
+  isWrong: Uint8Array,
+  { columns, codewordOf, placeOf }: Layout,
+  ways: readonly Way[]
+): number => {
+  let missing = 0;
+  let variance = 0;
+  for (const [across, down] of ways) {
+    let [own, ownWrong, others, othersWrong] = [0, 0, 0, 0];
+    for (let module = 0; module < isWrong.length; module++) {
+      if (isWrong[module] === 0) continue;
+      const codeword = codewordOf[module];
+      for (const sign of [1, -1]) {
+        const x = (module % columns) + sign * across;
+        if (x < 0 || x >= columns) continue;
+        const beside = module + sign * (down * columns + across);
+        const other = codewordOf[beside] ?? -1;
+        if (other < 0) continue;
+        if (other === codeword) {
+          own++;
+          ownWrong += isWrong[beside];
+        } else if (placeOf[other][0] !== placeOf[codeword][0]) {
+          others++;
+          othersWrong += isWrong[beside];
+        }
+      }
+    }
+    const all = own + others;
+    if (own === 0 || others === 0) continue;
+    const wrong = ownWrong + othersWrong;
+    missing += (others * wrong) / all - othersWrong;
+    variance +=
+      (own * others * wrong * (all - wrong)) / (all * all * (all - 1));
+  }
+  return missing <= 0 || variance === 0
+    ? 0
+    : missing ** 2 / variance / (2 * Math.LN2);
+};
 
 /**
  * Whether all blocks of a symbol were repaired to the same label, going by what was wrong in each.
  *
- * `read` has the blocks as they were read, `repaired` as they were after that, and `checks` is the number of check codewords in each. It takes two blocks with nearly all the mistakes that can be repaired to raise a doubt, so one that is lightly damaged is never refused, wherever its mistakes are. If `expired` turns true before it is known, the answer is no.
+ * `read` has the blocks as they were read, all in one reading, and `repaired` as they were after that. A symbol with little wrong is always believed, because so few modules cannot show enough. So is one with mistakes in a single block: with two labels, whatever belongs to the one is wrong in the blocks that went to the other, and the other way round.
  */
 export const agree = (
   read: readonly Block[],
   repaired: readonly Block[],
-  plan: Plan,
-  checks: number,
-  expired: () => boolean = () => false
+  layout: Layout
 ): boolean => {
-  const isWrong = read.map((block, i) =>
-    Array.from(block, (codeword, at) => codeword !== repaired[i][at])
+  const damaged = read.filter((block, i) =>
+    block.some((value, at) => value !== repaired[i][at])
   );
-  const counts = isWrong.map((block) => block.filter(Boolean).length);
-  const isDoubtful = (one: number, other: number): boolean =>
-    one !== other &&
-    counts[one] > 0 &&
-    counts[other] > 0 &&
-    counts[one] + counts[other] >= LEAST_MISTAKES * (checks + 1);
-  const pairs = counts.flatMap((_, one) =>
-    Array.from({ length: one }, (__, other) => [one, other] as const).filter(
-      (pair) => isDoubtful(...pair)
-    )
-  );
-  if (pairs.length === 0) return true;
-
-  const mistakes = surveyMistakes(isWrong, plan, expired);
-  if (mistakes === null) return false;
-  const most = MOST_EVIDENCE + Math.log2(pairs.length);
-  const evidence = (one: number, other: number): number =>
-    evidenceIn(mistakes[one], counts[one] / read[one].length, other);
-  return pairs.every(
-    ([one, other]) => evidence(one, other) + evidence(other, one) <= most
+  if (damaged.length < 2) return true;
+  const isWrong = wrongModules(read, repaired, layout);
+  return LIMITS.some(
+    ({ ways, most }) => evidenceOfTwo(isWrong, layout, ways) <= most
   );
 };

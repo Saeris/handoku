@@ -272,6 +272,22 @@ describe(`never returning the wrong text`, () => {
       }
     );
 
+    it(`reads two QR codes that show in turns, strip by strip, as the one or the other or not at all, because a screen that changes its code while the picture is taken shows both`, () => {
+      // WHY: every block is wrong here and there all over the symbol, and those of the other label right beside that are not. Without a look at that six of these say "LOT 18" and "MAY" or the like.
+      const [one, other] = qrPair(LOTS, 6, `M`);
+      const reads = new Set<string | undefined>();
+      for (let width = 4; width <= 12; width++) {
+        for (let from = 0; from < 2 * width; from++) {
+          const modules = one.map((module, i) =>
+            Math.trunc(((i % 41) + from) / width) % 2 === 0 ? module : other[i]
+          );
+          reads.add(decodeWhole(softly(modules), 41)?.payload.value);
+        }
+      }
+      reads.delete(undefined);
+      expect(reads).toStrictEqual(new Set(LOTS));
+    });
+
     it(`goes on refusing when the next grid is laid badly, because blocks stay repaired and under such a grid everything is wrong everywhere`, () => {
       const labels = qrPair(LOTS, 6, `M`);
       const random = mulberry(5);
@@ -297,49 +313,88 @@ describe(`never returning the wrong text`, () => {
       );
     });
 
-    describe(`going by how each block was read when it was closest`, () => {
+    describe(`going by the reading with the fewest mistakes`, () => {
       const matrix = encodeQR(LOTS[0], { ecLevel: `M`, version: 6 });
-      const { codewordOf, placeOf } = planOf(41, `M`);
-      const modules = Array.from(codewordOf);
-      const starts = placeOf.map((_, i) => modules.indexOf(i));
-      type Side = `left` | `right` | `more right` | `all` | `none`;
-      /** The symbol with eight codewords wrong at one side of each block, which is as many as can be repaired, or more, or all of them. */
+      const { placeOf, moduleOf } = planOf(41, `M`);
+      type Damage = readonly [
+        where: `left` | `right` | `anywhere`,
+        codewords: number
+      ];
+      /** The symbol with some codewords of each block wrong. Eight are as many as can be repaired. */
       const read = (
         repaired: RepairedBlocks,
-        ...sides: readonly Side[]
+        ...damage: readonly Damage[]
       ): string | undefined => {
         const soft = softOf(matrix);
-        for (const [block, side] of sides.entries()) {
-          const across = Array.from(placeOf.keys())
-            .filter((i) => placeOf[i][0] === block)
-            .toSorted((a, b) => (starts[a] % 41) - (starts[b] % 41));
-          const wrong = {
-            left: across.slice(0, 8),
-            right: across.slice(-8),
-            "more right": across.slice(-14),
-            all: across,
-            none: []
-          }[side];
-          for (const i of wrong) soft[starts[i]] *= -1;
+        const random = mulberry(3);
+        for (const [block, [where, count]] of damage.entries()) {
+          const order = Array.from(placeOf.keys(), (codeword) => {
+            const across = moduleOf[8 * codeword] % 41;
+            const by = { left: across, right: -across, anywhere: random() };
+            return { codeword, by: by[where] };
+          }).toSorted((a, b) => a.by - b.by);
+          const own = order.filter(
+            ({ codeword }) => placeOf[codeword][0] === block
+          );
+          for (const { codeword } of own.slice(0, count)) {
+            // Half of the modules, as if another label showed there, or one, which is grain.
+            for (const bit of where === `anywhere` ? [3] : [0, 2, 3, 6]) {
+              soft[moduleOf[8 * codeword + bit]] *= -1;
+            }
+          }
         }
         return decodeSoft(soft, 41, repaired)?.payload.value;
       };
+      const apart: readonly Damage[] = [
+        [`left`, 6],
+        [`left`, 6],
+        [`right`, 8],
+        [`right`, 8]
+      ];
+      const anywhere = Array.from({ length: 4 }, (): Damage => [`anywhere`, 8]);
 
       it(`reads a symbol after all when a better grid is laid, because it may have been refused for damage that was only in how it was seen`, () => {
         const repaired: RepairedBlocks = new Map();
-        expect(
-          read(repaired, `left`, `left`, `right`, `right`)
-        ).toBeUndefined();
-        expect(read(repaired, `none`, `none`, `none`, `none`)).toBe(LOTS[0]);
+        expect(read(repaired, ...apart)).toBeUndefined();
+        const none = apart.map(([where]): Damage => [where, 0]);
+        expect(read(repaired, ...none)).toBe(LOTS[0]);
+      });
+
+      it(`goes on refusing when a worse one is, because everything looks wrong everywhere under that`, () => {
+        const repaired: RepairedBlocks = new Map();
+        expect(read(new Map(), ...anywhere)).toBe(LOTS[0]);
+        expect(read(repaired, ...apart)).toBeUndefined();
+        expect(read(repaired, ...anywhere)).toBeUndefined();
       });
 
       it(`does so for blocks that were repaired while others could not be, because by the time those are the grid is another`, () => {
         const repaired: RepairedBlocks = new Map();
-        expect(read(repaired, `left`, `left`, `all`, `all`)).toBeUndefined();
-        expect(
-          read(repaired, `more right`, `more right`, `right`, `right`)
-        ).toBeUndefined();
+        const [one, two] = apart;
+        // With more wrong than that, the next reading would be the better one.
+        const nearly: Damage = [`right`, 9];
+        expect(read(repaired, one, two, nearly, nearly)).toBeUndefined();
+        const [{ repairs }] = repaired.values();
+        expect(repairs.filter(Boolean)).toHaveLength(2);
+        expect(read(repaired, ...anywhere)).toBeUndefined();
       });
+    });
+
+    it(`goes on to the second likeliest format when the blocks of the likeliest do not agree, because those of that one may have been repaired already`, () => {
+      // The format is a little nearer to that of two labels than to that of a symbol that was read before.
+      const known = softOf(
+        encodeQR(`HANDOKU`, { ecLevel: `M`, version: 6, mask: 5 })
+      );
+      const outside = new Float32Array(41 * 41).fill(1);
+      fade(outside, 41, 0);
+      const reads = readsOf(qrPair(LOTS, 6, `M`), (modules) => {
+        const repaired: RepairedBlocks = new Map();
+        decodeSoft(known, 41, repaired);
+        const soft = softly(modules).map((value, i) =>
+          outside[i] === 0 ? 0.55 * value + 0.45 * known[i] : value
+        );
+        return decodeSoft(soft, 41, repaired)?.payload.value;
+      });
+      expect(reads.get(`HANDOKU`)).toBeGreaterThan(0);
     });
 
     it(`takes one place for what lies over a symbol, because blocks that are repaired by guesses at different ones can be of two labels that have nothing in common`, () => {

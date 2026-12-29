@@ -481,10 +481,10 @@ export const repairCovered = (
 const KEPT_PLANS = 2;
 
 /** Keep the last plans that were drawn, since a symbol is attempted more than once. The guesses are kept with them, and are a megabyte for the largest symbols, so there are no more than {@link KEPT_PLANS}. */
-export const keepPlans = <Key extends readonly unknown[]>(
-  draw: (...key: Key) => Plan
-): ((...key: Key) => Plan) => {
-  const kept: Array<readonly [key: Key, plan: Plan]> = [];
+export const keepPlans = <Key extends readonly unknown[], Drawn extends Plan>(
+  draw: (...key: Key) => Drawn
+): ((...key: Key) => Drawn) => {
+  const kept: Array<readonly [key: Key, plan: Drawn]> = [];
   return (...key) => {
     const known = kept.find(([other]) =>
       other.every((part, i) => part === key[i])
