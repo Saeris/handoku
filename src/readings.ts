@@ -53,14 +53,18 @@ const MOST_KEPT = 16;
 /** Decode modules as if something lay over the symbol. */
 type Retry<T> = (attempts: Attempts, expired: () => boolean) => T | null;
 
+/** Read a symbol as one that is not flat. What comes to nothing is left in `leftovers`. */
+type Bend<T> = (leftovers: Leftovers<T>, expired: () => boolean) => T | null;
+
 /**
  * Readings of one image that came to nothing.
  *
- * Taking something to lie over a symbol takes the longest of all that can be tried, and leaves the least to vouch for the result. So it waits until the cheaper ways to read the same symbol have been gone through, and then the readings that look most like a symbol are tried first.
+ * Taking something to lie over a symbol takes the longest of all that can be tried, and leaves the least to vouch for the result. So it waits until the cheaper ways to read the same symbol have been gone through, and then the readings that look most like a symbol are tried first. Taking a symbol for one that is not flat waits too, until everything else that was found with it has had its turn lying flat, because most of what will not read is no symbol at all.
  */
 export class Leftovers<T> {
   readonly #attempts: Attempts;
   #kept: Array<readonly [wrong: number, retry: Retry<T>]> = [];
+  #bends: Array<Bend<T>> = [];
 
   constructor(attempts = new Attempts()) {
     this.#attempts = attempts;
@@ -93,6 +97,20 @@ export class Leftovers<T> {
     return null;
   }
 
+  /** Keep a symbol to read as one that is not flat. */
+  bend(read: Bend<T>): void {
+    this.#bends.push(read);
+  }
+
+  /** Read the symbols that were kept for that, in the order they came. */
+  readBent(expired: () => boolean): T | null {
+    while (this.#bends.length > 0 && !expired()) {
+      const result = this.#bends.shift()?.(this, expired) ?? null;
+      if (result !== null) return result;
+    }
+    return null;
+  }
+
   /** The readings of one symbol, which `read` may keep more of, and what is made of them for the caller. What is left of them stays for later. */
   ofOne<Part>(
     read: (leftovers: Leftovers<Part>) => Part | null,
@@ -101,6 +119,14 @@ export class Leftovers<T> {
     const some = new Leftovers<Part>(this.#attempts);
     const part = read(some);
     if (part !== null) return finish(part);
+    for (const bend of some.#bends) {
+      this.bend((leftovers, isLate) =>
+        leftovers.ofOne(
+          (again) => bend(again, isLate) ?? again.retry(isLate, 1),
+          finish
+        )
+      );
+    }
     for (const [wrong, retry] of some.#kept) {
       this.leave(wrong, (...means) => {
         const found = retry(...means);

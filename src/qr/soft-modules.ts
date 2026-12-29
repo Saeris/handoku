@@ -1,7 +1,7 @@
 /**
  * From grey levels per module to how sure we are that each is dark.
  *
- * Thresholding happens here, once the grid is known, and not on pixels before it. A window counted in modules always spans the same amount of symbol whatever the photograph's scale, and the result says how clearly each module has its colour, which is what taking out blur and placing the grid again go by.
+ * Thresholding happens here, once the grid is known, and not on pixels before it. A window counted in modules always spans the same amount of symbol whatever the photograph's scale, and the result says how clearly each module has its colour, which is what taking out blur and repairing go by.
  */
 
 import { knownModules } from "./known-modules.js";

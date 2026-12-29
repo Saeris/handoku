@@ -80,6 +80,47 @@ describe(`readings that came to nothing`, () => {
     );
   });
 
+  it(`wait to be read as symbols that are not flat until asked for, once each and in order, because that takes long and most of them are no symbols`, () => {
+    const notes: string[] = [];
+    const leftovers = new Leftovers<string>();
+    for (const name of [`a`, `b`, `c`]) {
+      leftovers.bend(() => {
+        notes.push(name);
+        return name === `b` ? `text` : null;
+      });
+    }
+    expect(leftovers.retry(never)).toBeNull();
+    expect(notes).toStrictEqual([]);
+    expect(leftovers.readBent(() => true)).toBeNull();
+    expect(notes).toStrictEqual([]);
+    expect(leftovers.readBent(never)).toBe(`text`);
+    expect(leftovers.readBent(never)).toBeNull();
+    expect(notes).toStrictEqual([`a`, `b`, `c`]);
+  });
+
+  it(`of a symbol read as one that is not flat are finished like any other of it, and tried as if something lay over it before the next`, () => {
+    const notes: string[] = [];
+    const leftovers = new Leftovers<string>();
+    leftovers.ofOne<string>((some) => {
+      some.bend(() => `bent`);
+      return null;
+    }, shout);
+    expect(leftovers.readBent(never)).toBe(`bent!`);
+    leftovers.ofOne<string>((some) => {
+      some.bend((again) => {
+        again.leave(0.1, noting(notes, `covered`, `both`));
+        return null;
+      });
+      return null;
+    }, shout);
+    leftovers.bend(() => {
+      notes.push(`next`);
+      return null;
+    });
+    expect(leftovers.readBent(never)).toBe(`both!`);
+    expect(notes).toStrictEqual([`covered`]);
+  });
+
   it(`of one symbol are finished in the same way when they are read later, and share what may be guessed at in the image`, () => {
     const notes: string[] = [];
     const leftovers = new Leftovers<string>();

@@ -1,7 +1,7 @@
 /**
  * The QR decoder: pixels in, payload out.
  *
- * It looks for a symbol the way it would be drawn. Finders are detected at several scales, and three that could belong to one symbol are posed on the grey image. The timing and format patterns, which need nothing but those poses, say whether they do. If so, a mesh is grown over the symbol, every module is read with a confidence, and Reed-Solomon works from those.
+ * It looks for a symbol the way it would be drawn. Finders are detected at several scales, and three that could belong to one symbol are posed on the grey image. The timing and format patterns, which need nothing but those poses, say whether they do. If so, a grid is laid over the symbol, flat to begin with and then over the shapes that paper takes, every module is read with a confidence, and Reed-Solomon works from those.
  *
  * The threshold is used only to propose finders. Everything it would have thrown away, such as a module washed out by glare or blurred into its neighbour, is still there when the modules are read, so one pass through this reads what used to take a ladder of retries with different filters.
  *
@@ -30,15 +30,14 @@ import {
   type FinderSearch
 } from "./finders.js";
 import {
-  fitPlane,
-  growMesh,
-  realignMesh,
-  sampleMesh,
-  subdivideMesh,
-  type Anchor,
-  type MeshOptions
-} from "./mesh.js";
-import { outlineOf } from "./outline.js";
+  createLayers,
+  ALIGNMENT_REACH,
+  findersOf,
+  laidThrough,
+  outlineOn,
+  poseOn,
+  type Anchor
+} from "./grid.js";
 import {
   FINDER_CENTER,
   formatEvidence,
@@ -54,6 +53,15 @@ import {
 } from "./pose.js";
 import { Leftovers } from "../readings.js";
 import type { Attempts } from "../patches.js";
+import {
+  apart,
+  layShapes,
+  outlineGrid,
+  sampleGrid,
+  type Grid,
+  type Layer,
+  type Settled
+} from "../shapes.js";
 import { decodeSoft, rankFormats, type RepairedBlocks } from "./soft-decode.js";
 import { equalize, softModules, transpose } from "./soft-modules.js";
 import { completePairs, rankTrios } from "./trios.js";
@@ -98,7 +106,10 @@ interface Sighting {
 interface Retry {
   readonly sighting: Sighting;
   readonly guess: SizeGuess;
-  readonly anchors: readonly Anchor[];
+  /** Ways to lay it, one for each fourth corner it could have. */
+  readonly layers: readonly Layer[];
+  /** The grids it was read through. */
+  readonly tried: Grid[];
   readonly repaired: RepairedBlocks;
   readonly evidence: number;
 }
@@ -119,7 +130,7 @@ const MIN_SIDE = 100;
 const MAX_TRIOS = 12;
 /** Correlation below which a finder's place holds something else. */
 const MIN_POSE = 0.45;
-/** Format and timing evidence needed before a mesh is grown. Of the trios found in 1,839 photographs without a QR symbol, 9 in 10 fall below this, and no symbol that reads does. */
+/** Format and timing evidence needed before a grid is laid. Of the trios found in 1,839 photographs without a QR symbol, 9 in 10 fall below this, and no symbol that reads does. */
 const MIN_EVIDENCE = 0.55;
 
 /** Agreement at which a failed reading is worth working on. */
@@ -128,7 +139,13 @@ const PROMISING = { format: 0.4, timing: 0.35 } as const;
 const PRESENT = { format: 0.55, timing: 0.4 } as const;
 /** Symbols to come back to. The same one is often seen at several scales, and each is a fresh chance. */
 const MAX_RETRIES = 4;
-const REALIGNMENTS = 3;
+/** Bent grids to read a symbol through when it is first seen, and when it is come back to. */
+const FIRST_BENT = 4;
+const MORE_BENT = 16;
+/** How well what is printed on every symbol has to show through a bent grid for it to be read. It is over 0.5 for every photograph that reads this way. */
+const MIN_SHOWN = 0.4;
+/** Flat grids that are nowhere farther apart than this, in modules, read the same. */
+const SAME = 0.1;
 
 /** Pixels a module should span while its grid is fitted: fine enough to place, coarse enough that each pixel averages out grain. */
 const MIN_MODULE_PIXELS = 3.2;
@@ -187,9 +204,9 @@ const farAnchors = (image: GrayImage, trio: Trio, size: number): Anchor[] => {
     x: topRight.x + bottomLeft.x - topLeft.x - 3 * (axes.ux + axes.vx),
     y: topRight.y + bottomLeft.y - topLeft.y - 3 * (axes.uy + axes.vy)
   };
-  const flat = fitPlane(trio, size, [])?.at(place, place) ?? null;
+  const flat = laidThrough(findersOf(trio, size), size, null);
 
-  const found = [bent, ...(flat === null ? [] : [flat])]
+  const found = [bent, ...(flat === null ? [] : [poseOn(flat, place, place)])]
     .flatMap((expected) => seekAlignment(image, expected, reach))
     .toSorted((a, b) => b.score - a.score);
   const distinct: Pose[] = [];
@@ -201,25 +218,25 @@ const farAnchors = (image: GrayImage, trio: Trio, size: number): Anchor[] => {
     );
     if (!repeated) distinct.push(pose);
   }
-  return distinct
-    .slice(0, 3)
-    .map((pose) => ({ pose, column: place, row: place }));
+  return distinct.slice(0, 3).map((pose) => ({
+    pose,
+    column: place,
+    row: place,
+    reach: ALIGNMENT_REACH
+  }));
 };
 
-/** Grow one mesh and read the symbol through it, improving both in turn for as long as it looks like one. */
+/** Read a symbol through one grid, as it looks and with the blur taken out. */
 const readGrid = (
-  { image, trio, scale }: Sighting,
+  { image, scale, trio }: Sighting,
   { size, timing }: SizeGuess,
+  settled: Settled,
+  layers: readonly Layer[],
   repaired: RepairedBlocks,
-  options: MeshOptions,
-  { deep, isFirst }: { deep: boolean; isFirst: boolean },
+  isFirst: boolean,
   leftovers: Leftovers<QrSymbol>,
   expired: () => boolean
 ): Reading => {
-  const grown = growMesh(image, trio, size, options, expired);
-  if (grown === null) return { symbol: null, format: -1 };
-  let mesh = grown;
-
   let best = -1;
   let format = -1;
   const attempt = (soft: Float32Array): QrSymbol | null => {
@@ -229,7 +246,6 @@ const readGrid = (
     const isMirrored = mirrored > upright + 0.1;
     format = isMirrored ? mirrored : upright;
     best = Math.max(best, format);
-    const laid = mesh;
     const read = (
       isLate: () => boolean,
       attempts?: Attempts
@@ -243,20 +259,16 @@ const readGrid = (
       );
       if (reading === null) return null;
 
-      const { payload, printed } = reading;
-      const corners = outlineOf(
-        image,
-        laid,
-        soft,
-        isMirrored ? transpose(printed, size) : printed
-      );
       return {
-        ...payload,
+        ...reading,
         format: `qr_code`,
-        // A pixel's centre is half a pixel from its corner, which is where image coordinates are counted from.
-        cornerPoints: corners.map(({ x, y }): Point => ({
-          x: (x + 0.5) * scale,
-          y: (y + 0.5) * scale
+        cornerPoints: outlineOn(
+          image,
+          trio,
+          outlineGrid(layers, settled, isLate)
+        ).map(({ x, y }): Point => ({
+          x: x * scale,
+          y: y * scale
         }))
       };
     };
@@ -267,43 +279,48 @@ const readGrid = (
     return found;
   };
 
-  const grays = sampleMesh(image, mesh);
-  const first = softModules(grays, size);
-  let symbol = attempt(first);
+  const plain = softModules(sampleGrid(image, settled.grid), size);
+  let symbol = attempt(plain);
   if (
     symbol === null &&
     format > PROMISING.format &&
     timing > PROMISING.timing &&
     !expired()
   ) {
-    // Something that lies over a symbol leaves the first grid as good as any other, and improving on it takes longer than this.
-    const covered = isFirst ? leftovers.retry(expired, 1) : null;
-    if (covered !== null || expired()) return { symbol: covered, format: best };
-    let soft = equalize(first, size, expired);
-    if (!expired()) symbol = attempt(soft);
-
-    const improve = (window?: number): void => {
-      for (let i = 0; i < REALIGNMENTS; i++) {
-        if (symbol !== null) return;
-        const moved = realignMesh(image, mesh, soft, expired, window);
-        if (moved === null) return;
-        mesh = moved;
-        soft = equalize(
-          softModules(sampleMesh(image, mesh), size),
-          size,
-          expired
-        );
-        symbol = attempt(soft);
-      }
-    };
-    improve();
-    if (deep && symbol === null && format > PRESENT.format) {
-      mesh = subdivideMesh(mesh);
-      improve(3);
+    // Something that lies over a symbol leaves the first grid as good as any other, and trying more of them takes longer than this.
+    symbol = isFirst ? leftovers.retry(expired, 1) : null;
+    if (symbol === null && !expired()) {
+      const soft = equalize(plain, size, expired);
+      if (!expired()) symbol = attempt(soft);
     }
   }
-
   return { symbol, format: best };
+};
+
+/** Read a symbol through the grids that bend, up to so many. */
+const readBent = (
+  { sighting, guess, layers, tried, repaired }: Omit<Retry, "evidence">,
+  most: number,
+  leftovers: Leftovers<QrSymbol>,
+  expired: () => boolean
+): QrSymbol | null => {
+  const bent = layShapes(layers, tried, expired);
+  for (const settled of bent.slice(0, most)) {
+    if (expired() || settled.score < MIN_SHOWN) return null;
+    tried.push(settled.grid);
+    const { symbol } = readGrid(
+      sighting,
+      guess,
+      settled,
+      layers,
+      repaired,
+      false,
+      leftovers,
+      expired
+    );
+    if (symbol !== null) return symbol;
+  }
+  return null;
 };
 
 /** Read a symbol at each size and fourth corner it could have. */
@@ -316,33 +333,38 @@ const readSighting = (
   const { image, trio, sizes } = sighting;
   for (const guess of sizes) {
     const repaired: RepairedBlocks = new Map();
-    // The anchor last of all is none, for when each pattern found is really data.
-    const starts = [
-      ...farAnchors(image, trio, guess.size).map((anchor) => [anchor]),
-      []
-    ];
+    const tried: Grid[] = [];
+    if (expired()) return null;
+    const corners = farAnchors(image, trio, guess.size);
+    const layers = createLayers(image, trio, guess.size, corners, expired);
     let format = -1;
-    let anchors: readonly Anchor[] = [];
-    for (const start of starts) {
+    for (const lay of layers) {
       if (expired()) return null;
+      const settled = lay(null);
+      if (settled === null) continue;
+      const { grid } = settled;
+      if (tried.some((other) => apart(other, grid) < SAME)) continue;
+      tried.push(grid);
       const reading = readGrid(
         sighting,
         guess,
+        settled,
+        layers,
         repaired,
-        { anchors: start },
-        { deep: false, isFirst: start === starts[0] },
+        tried.length === 1,
         leftovers,
         expired
       );
       if (reading.symbol !== null) return reading.symbol;
-      if (reading.format > format) {
-        ({ format } = reading);
-        anchors = start;
-      }
+      format = Math.max(format, reading.format);
     }
+    // How the flat grids read says nothing about a symbol that is not flat, so only the timing pattern is asked.
+    if (guess.timing <= PROMISING.timing) continue;
+    const seen = { sighting, guess, layers, tried, repaired };
+    const symbol = readBent(seen, FIRST_BENT, leftovers, expired);
+    if (symbol !== null) return symbol;
     if (format > PRESENT.format && guess.timing > PRESENT.timing) {
-      const evidence = format + guess.timing;
-      retries.push({ sighting, guess, anchors, repaired, evidence });
+      retries.push({ ...seen, evidence: format + guess.timing });
     }
   }
   return null;
@@ -351,37 +373,25 @@ const readSighting = (
 /** Distances to move the fourth corner by, in modules. */
 const CORNER_SHIFTS = [1.2, 2.4] as const;
 /** The largest symbol to do that for. Bigger ones have alignment patterns throughout, so their corner is known, and each attempt costs more. */
-const MAX_SHIFTED = 45;
+const MAX_SHIFTED = 41;
 
-/** Work through the ways to grow a mesh over a symbol that is known to be there. */
+/** Work through the other grids for a symbol that is known to be there. */
 const retryReading = (
-  { sighting, guess, anchors, repaired }: Retry,
+  retry: Retry,
   leftovers: Leftovers<QrSymbol>,
   expired: () => boolean
 ): QrSymbol | null => {
-  const read = (options: MeshOptions): QrSymbol | null =>
-    expired()
-      ? null
-      : readGrid(
-          sighting,
-          guess,
-          repaired,
-          { anchors, ...options },
-          { deep: true, isFirst: false },
-          leftovers,
-          expired
-        ).symbol;
+  const symbol = readBent(retry, MORE_BENT, leftovers, expired);
+  const { sighting, guess, tried, repaired } = retry;
+  const { size } = guess;
+  if (symbol !== null || size > MAX_SHIFTED) return symbol;
 
-  const symbol =
-    read({}) ?? read({ quiet: true }) ?? read({ quiet: true, spacing: 3.3 });
-  if (symbol !== null || guess.size > MAX_SHIFTED) return symbol;
-
-  // Version 1 has no alignment pattern, and on a curved label its fourth corner can lie modules away from where the other three say.
-  const place = guess.size - FINDER_CENTER;
-  const pose = fitPlane(sighting.trio, guess.size, anchors)?.at(place, place);
-  if (pose === undefined || pose === null) return null;
+  // Version 1 has no alignment pattern, and its fourth corner can lie modules away from where the other three say.
+  const place = size - FINDER_CENTER;
+  const pose = poseOn(tried[0], place, place);
   for (const distance of CORNER_SHIFTS) {
     for (let direction = 0; direction < 8; direction++) {
+      if (expired()) return null;
       const angle = (direction * Math.PI) / 4;
       const dx = distance * Math.cos(angle);
       const dy = distance * Math.sin(angle);
@@ -389,12 +399,32 @@ const retryReading = (
         pose: {
           ...pose,
           x: pose.x + dx * pose.ux + dy * pose.vx,
-          y: pose.y + dx * pose.uy + dy * pose.vy
+          y: pose.y + dx * pose.uy + dy * pose.vy,
+          score: 0
         },
         column: place,
-        row: place
+        row: place,
+        reach: ALIGNMENT_REACH
       };
-      const shifted = read({ quiet: true, corner });
+      const [lay] = createLayers(
+        sighting.image,
+        sighting.trio,
+        size,
+        [corner],
+        expired
+      );
+      const settled = lay(null);
+      if (settled === null) continue;
+      const shifted = readGrid(
+        sighting,
+        guess,
+        settled,
+        retry.layers,
+        repaired,
+        false,
+        leftovers,
+        expired
+      ).symbol;
       if (shifted !== null) return shifted;
     }
   }

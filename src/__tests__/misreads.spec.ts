@@ -11,7 +11,7 @@ import {
   decodeSoft,
   planOf,
   type RepairedBlocks,
-  type SoftReading
+  type SoftPayload
 } from "../qr/soft-decode.js";
 import type { ErrorCorrectionLevel } from "../qr/format.js";
 import type { BitMatrix } from "../types.js";
@@ -21,7 +21,7 @@ import { noise, render, scramble } from "./render.js";
 const never = (): boolean => false;
 
 /** Read a symbol in every way there is, which includes guesses at what lies over it. */
-const decodeWhole = (soft: Float32Array, size: number): SoftReading | null =>
+const decodeWhole = (soft: Float32Array, size: number): SoftPayload | null =>
   decodeSoft(soft, size, new Map(), never, new Attempts());
 
 /** A symbol as soft modules: 1 for dark, -1 for light. */
@@ -152,7 +152,7 @@ describe(`never returning the wrong text`, () => {
         const at = Math.floor(((random() + 1) / 2) * soft.length) % soft.length;
         soft[at] = random();
       }
-      const value = decodeWhole(soft, matrix.length)?.payload.value;
+      const value = decodeWhole(soft, matrix.length)?.value;
       if (value === undefined) outcomes.nothing++;
       else if (value === text) outcomes.right++;
       else outcomes.wrong++;
@@ -175,9 +175,7 @@ describe(`never returning the wrong text`, () => {
       const text = `HANDOKU`;
       const matrix = encodeQR(text, { ecLevel, version });
       const soft = stickered(matrix, seed);
-      expect(decodeWhole(soft, matrix.length)?.payload.value ?? text).toBe(
-        text
-      );
+      expect(decodeWhole(soft, matrix.length)?.value ?? text).toBe(text);
     }
   );
 
@@ -196,7 +194,7 @@ describe(`never returning the wrong text`, () => {
       for (const [x, y] of apart.slice(0, codewords)) soft[y * size + x] *= -1;
       return soft;
     };
-    expect(decodeWhole(wrong(2), size)?.payload.value).toBe(`HANDOKU`);
+    expect(decodeWhole(wrong(2), size)?.value).toBe(`HANDOKU`);
     expect(decodeWhole(wrong(3), size)).toBeNull();
 
     const asBits = (soft: Float32Array): BitMatrix => ({
@@ -218,7 +216,7 @@ describe(`never returning the wrong text`, () => {
       fade(soft, size, strength);
       return soft;
     };
-    expect(decodeWhole(fading(0.5), size)?.payload.value).toBe(`HANDOKU`);
+    expect(decodeWhole(fading(0.5), size)?.value).toBe(`HANDOKU`);
     expect(decodeWhole(fading(0.4), size)).toBeNull();
   });
 
@@ -234,7 +232,7 @@ describe(`never returning the wrong text`, () => {
           soft.fill(1, y * size + size - side, (y + 1) * size);
         }
         fade(soft, size, strength);
-        return decodeWhole(soft, size)?.payload.value === `HANDOKU`;
+        return decodeWhole(soft, size)?.value === `HANDOKU`;
       };
       expect(reads(17, 0.5)).toBe(true);
       expect(reads(17, 0.4)).toBe(false);
@@ -252,11 +250,11 @@ describe(`never returning the wrong text`, () => {
     it.each<[string, (modules: Uint8Array) => string | undefined]>([
       [
         `with guesses at what lies over it`,
-        (modules) => decodeWhole(softly(modules), 41)?.payload.value
+        (modules) => decodeWhole(softly(modules), 41)?.value
       ],
       [
         `by error correction alone`,
-        (modules) => decodeSoft(softly(modules), 41)?.payload.value
+        (modules) => decodeSoft(softly(modules), 41)?.value
       ],
       [
         `from modules that are dark or light`,
@@ -282,7 +280,7 @@ describe(`never returning the wrong text`, () => {
           const modules = one.map((module, i) =>
             Math.trunc(((i % 41) + from) / width) % 2 === 0 ? module : other[i]
           );
-          reads.add(decodeWhole(softly(modules), 41)?.payload.value);
+          reads.add(decodeWhole(softly(modules), 41)?.value);
         }
       }
       reads.delete(undefined);
@@ -303,7 +301,7 @@ describe(`never returning the wrong text`, () => {
             : other[i]
         );
         expect([undefined, ...labels]).toContain(
-          decodeWhole(softly(modules), 41)?.payload.value
+          decodeWhole(softly(modules), 41)?.value
         );
       }
     });
@@ -319,7 +317,7 @@ describe(`never returning the wrong text`, () => {
         const repaired: RepairedBlocks = new Map();
         const attempts = new Attempts();
         const read = (soft: Float32Array): string | undefined =>
-          decodeSoft(soft, 41, repaired, never, attempts)?.payload.value;
+          decodeSoft(soft, 41, repaired, never, attempts)?.value;
         const first = read(softly(modules));
         if (first !== undefined) return undefined;
         const [solved] = repaired.values();
@@ -363,7 +361,7 @@ describe(`never returning the wrong text`, () => {
             }
           }
         }
-        return decodeSoft(soft, 41, repaired)?.payload.value;
+        return decodeSoft(soft, 41, repaired)?.value;
       };
       const apart: readonly Damage[] = [
         [`left`, 6],
@@ -421,13 +419,13 @@ describe(`never returning the wrong text`, () => {
           outside[i] === 0 ? 0.55 * value + 0.45 * known[i] : value
         );
         const alone: RepairedBlocks = new Map();
-        const text = decodeSoft(soft, 41, alone)?.payload.value;
+        const text = decodeSoft(soft, 41, alone)?.value;
         const [{ repairs }] = alone.values();
         if (text !== undefined || !repairs.every(Boolean)) return undefined;
         refused++;
         const repaired: RepairedBlocks = new Map();
         decodeSoft(known, 41, repaired);
-        expect(decodeSoft(soft, 41, repaired)?.payload.value).toBe(`HANDOKU`);
+        expect(decodeSoft(soft, 41, repaired)?.value).toBe(`HANDOKU`);
         return undefined;
       });
       expect(refused).toBeGreaterThan(0);
@@ -440,7 +438,7 @@ describe(`never returning the wrong text`, () => {
       ] as const;
       const reads = readsOf(
         qrPair(texts, 5, `H`),
-        (modules) => decodeWhole(softly(modules), 37)?.payload.value
+        (modules) => decodeWhole(softly(modules), 37)?.value
       );
       reads.delete(undefined);
       expect(new Set(reads.keys())).toStrictEqual(new Set(texts));

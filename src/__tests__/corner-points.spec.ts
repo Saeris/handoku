@@ -1,10 +1,6 @@
 import { encodeQR } from "etiket/qr";
 import { describe, expect, it } from "vite-plus/test";
 import { createQrDecoder } from "../qr/decoder.js";
-import { growMesh, sampleMesh } from "../qr/mesh.js";
-import { outlineOf } from "../qr/outline.js";
-import type { Pose } from "../qr/pose.js";
-import { softModules } from "../qr/soft-modules.js";
 import type { GrayImage, Point } from "../types.js";
 import { cover, photograph } from "./render.js";
 
@@ -198,62 +194,4 @@ describe(`corner points`, () => {
     }
     expect(misplaced).toStrictEqual([]);
   }, 60_000);
-
-  it.each([
-    [`is in sight`, false],
-    [`is covered`, true]
-  ])(
-    `takes a corner the mesh lost back to where it belongs when its finder %s`,
-    (_, isCovered) => {
-      const size = MATRIX.length;
-      const module = 8;
-      const corners = square(90, 60, size * module);
-      const [, right] = corners;
-      const drawn = photograph(MATRIX, { width: 440, height: 400, corners });
-      const image = isCovered
-        ? cover(drawn, [right.x - 64, right.y, right.x, right.y + 64], 128)
-        : drawn;
-      const finder = (column: number, row: number): Pose => ({
-        x: 90 + column * module - 0.5,
-        y: 60 + row * module - 0.5,
-        ux: module,
-        uy: 0,
-        vx: 0,
-        vy: module,
-        score: 1
-      });
-      const mesh = growMesh(
-        image,
-        {
-          topLeft: finder(3.5, 3.5),
-          topRight: finder(size - 3.5, 3.5),
-          bottomLeft: finder(3.5, size - 3.5)
-        },
-        size,
-        {},
-        () => false
-      );
-      if (mesh === null) throw new Error(`The mesh did not grow`);
-      // Drag the top right of it towards the middle, as growing towards a false finder does.
-      const width = mesh.cells + 1;
-      for (let j = 0; j < 4; j++) {
-        for (let i = 0; i < 4; i++) {
-          const node = j * width + mesh.cells - i;
-          mesh.x[node] -= (4 - Math.max(i, j)) * 1.5 * module;
-          mesh.y[node] += (4 - Math.max(i, j)) * 1.5 * module;
-        }
-      }
-      const soft = softModules(sampleMesh(image, mesh), size);
-      const printed = Float32Array.from(MATRIX.flat(), (isDark) =>
-        isDark ? 1 : -1
-      );
-
-      const found = outlineOf(image, mesh, soft, printed);
-
-      const errors = found.map(({ x, y }, i) =>
-        Math.hypot(x + 0.5 - corners[i].x, y + 0.5 - corners[i].y)
-      );
-      expect(Math.max(...errors)).toBeLessThan(module / 2);
-    }
-  );
 });

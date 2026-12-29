@@ -1,5 +1,5 @@
-import { fitTransform } from "../qr/sample.js";
 import type { GrayImage, Point } from "../types.js";
+import { fitTransform } from "./helpers/fit-transform.js";
 
 /** Draw a matrix of dark modules as a photograph-like grey image, with a quiet zone. */
 export const render = (
@@ -113,4 +113,82 @@ export const scramble = (
       return isFixed ? isDark : random() > 0;
     })
   );
+};
+
+/** A label on something round, straight in front of a camera. */
+export interface Wrapping {
+  /** Pixels to a module where it is nearest. */
+  readonly module: number;
+  /** The way it curves, in the symbol, as an angle from its rows. */
+  readonly way: number;
+  /** How far it turns from its middle to a point half its longer side away. */
+  readonly turn: number;
+  /** How far off the camera is, in halves of the longer side. */
+  readonly distance?: number;
+}
+
+/** Where a point of a symbol is seen that is wrapped round something, in pixels from its middle. In modules from there too. */
+export const wrap = (
+  x: number,
+  y: number,
+  half: number,
+  { module, way, turn, distance = 4 }: Wrapping
+): Point => {
+  const radius = half / turn;
+  const angle = (x * Math.cos(way) + y * Math.sin(way)) / radius;
+  const across = y * Math.cos(way) - x * Math.sin(way);
+  const depth = 1 + (radius * (1 - Math.cos(angle))) / (distance * half);
+  const along = (radius * Math.sin(angle)) / depth;
+  const beside = across / depth;
+  return {
+    x: module * (along * Math.cos(way) - beside * Math.sin(way)),
+    y: module * (along * Math.sin(way) + beside * Math.cos(way))
+  };
+};
+
+/** Draw a symbol that is wrapped round something, in the middle of a square image. */
+export const photographWrapped = (
+  matrix: readonly (readonly boolean[])[],
+  wrapping: Wrapping
+): GrayImage => {
+  const rows = matrix.length;
+  const columns = matrix[0].length;
+  const half = Math.max(rows, columns) / 2;
+  const side = Math.ceil(2 * (half + 5) * wrapping.module * 1.42);
+  const data = new Uint8ClampedArray(side * side);
+  const cos = Math.cos(wrapping.way);
+  const sin = Math.sin(wrapping.way);
+  const { module, turn, distance = 4 } = wrapping;
+  const radius = half / turn;
+  const steps = 3;
+  for (let i = 0; i < data.length; i++) {
+    let sum = 0;
+    for (let step = 0; step < steps * steps; step++) {
+      const px =
+        ((i % side) + ((step % steps) + 0.5) / steps - side / 2) / module;
+      const py =
+        (Math.trunc(i / side) +
+          (Math.trunc(step / steps) + 0.5) / steps -
+          side / 2) /
+        module;
+      const seen = px * cos + py * sin;
+      // The angle whose place is seen there, by halving. Beyond the edge of what is in sight there is nothing printed.
+      let low = -1.5;
+      let high = 1.5;
+      for (let halving = 0; halving < 24; halving++) {
+        const angle = (low + high) / 2;
+        const depth = 1 + (radius * (1 - Math.cos(angle))) / (distance * half);
+        if ((radius * Math.sin(angle)) / depth < seen) low = angle;
+        else high = angle;
+      }
+      const depth = 1 + (radius * (1 - Math.cos(low))) / (distance * half);
+      const across = (py * cos - px * sin) * depth;
+      const along = low * radius;
+      const x = Math.floor(along * cos - across * sin + columns / 2);
+      const y = Math.floor(along * sin + across * cos + rows / 2);
+      sum += matrix[y]?.[x] ? 20 : 230;
+    }
+    data[i] = sum / (steps * steps);
+  }
+  return { data, width: side, height: side };
 };

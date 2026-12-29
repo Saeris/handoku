@@ -1,0 +1,447 @@
+import { afterEach, describe, expect, it } from "vite-plus/test";
+import {
+  SHAPES,
+  apart,
+  gridThrough,
+  layShapes,
+  outlineGrid,
+  pairsOf,
+  placeOn,
+  sampleGrid,
+  settle,
+  settleOnEdges,
+  settleOutwards,
+  type Grid,
+  type Landmark,
+  type Layer,
+  type Shape
+} from "../shapes.js";
+import type { GrayImage, Point } from "../types.js";
+import { randoms } from "./helpers/linear.js";
+import {
+  photograph,
+  photographWrapped,
+  wrap,
+  type Wrapping
+} from "./render.js";
+
+const never = (): boolean => false;
+
+const SIDE = 25;
+const EXTENT = { columns: SIDE, rows: SIDE };
+
+/** A symbol with a frame that every one of its size has, solid on two sides and alternating on the others, a cross through its middle, and anything at all in between. */
+const printedAt = (x: number, y: number): number => {
+  if (x < 0 || y < 0 || x >= SIDE || y >= SIDE) return 0;
+  if (x === 0 || y === SIDE - 1) return 1;
+  if (y === 0) return (x + 1) % 2;
+  if (x === SIDE - 1) return y % 2;
+  if (x === 12) return (y + 1) % 2;
+  return y === 12 ? (x + 1) % 2 : 2;
+};
+const data = randoms(3);
+const MATRIX = Array.from({ length: SIDE }, (_, y) =>
+  Array.from({ length: SIDE }, (__, x) => {
+    const colour = printedAt(x, y);
+    return colour === 2 ? data() < 0.5 : colour === 1;
+  })
+);
+const PAIRS = pairsOf(EXTENT, printedAt, 400);
+const CONTRAST = 200;
+
+/** On the list are neither the way it curves nor how tightly. */
+const WRAPPING: Wrapping = { module: 6, way: 0.3, turn: 0.9 };
+const WRAPPED = photographWrapped(MATRIX, WRAPPING);
+
+const seenAt = (column: number, row: number): Point => {
+  const at = wrap(column - SIDE / 2, row - SIDE / 2, SIDE / 2, WRAPPING);
+  return { x: at.x + WRAPPED.width / 2, y: at.y + WRAPPED.height / 2 };
+};
+const landmarkAt = (column: number, row: number): Landmark => ({
+  column,
+  row,
+  ...seenAt(column, row)
+});
+/** Twelve points along the outline and one in the middle. */
+const OUTLINE = [
+  ...[0, 8, 17].flatMap((i) => [
+    landmarkAt(i, 0),
+    landmarkAt(SIDE, i),
+    landmarkAt(SIDE - i, SIDE),
+    landmarkAt(0, SIDE - i)
+  ]),
+  landmarkAt(12.5, 12.5)
+];
+const shapeOf = ({ way, turn }: Wrapping): Shape => ({
+  across: Math.cos(way),
+  down: Math.sin(way),
+  turn
+});
+
+/** The farthest that a grid is from where the modules are, in modules. */
+const offBy = (grid: Grid): number => {
+  let most = 0;
+  for (let row = 0.5; row < SIDE; row++) {
+    for (let column = 0.5; column < SIDE; column++) {
+      const at = placeOn(grid, column, row);
+      const seen = seenAt(column, row);
+      most = Math.max(most, Math.hypot(at.x - seen.x, at.y - seen.y));
+    }
+  }
+  return most / WRAPPING.module;
+};
+/** The share of the modules that read as the wrong colour. */
+const misread = (image: GrayImage, grid: Grid): number =>
+  sampleGrid(image, grid).reduce(
+    (wrong, gray, i) =>
+      gray < 125 === MATRIX[Math.trunc(i / SIDE)][i % SIDE] ? wrong : wrong + 1,
+    0
+  ) /
+  SIDE ** 2;
+
+const laid = (
+  shape: Shape | null,
+  landmarks: readonly Landmark[] = OUTLINE
+): Grid => {
+  const grid = gridThrough(EXTENT, shape, landmarks);
+  if (grid === null) throw new Error(`No camera sees it like that`);
+  return grid;
+};
+const layer: Layer = (shape) => {
+  const grid = gridThrough(EXTENT, shape, OUTLINE);
+  return grid && settle(WRAPPED, grid, PAIRS, CONTRAST);
+};
+
+/** The corners of the symbol seen from straight above, with the last of them off by so many modules. */
+const cornersOff = (by: number): Landmark[] =>
+  [
+    [0, 0],
+    [SIDE, 0],
+    [SIDE, SIDE],
+    [0, SIDE]
+  ].map(([column, row]) => {
+    const off = column + row === 2 * SIDE ? by : 0;
+    return {
+      column,
+      row,
+      x: 30 + 6 * (column + off),
+      y: 30 + 6 * (row + off)
+    };
+  });
+
+/** The pairs in the first so many rows and columns. */
+const within = (reach: number) =>
+  pairsOf(
+    EXTENT,
+    (x, y) => (Math.max(x, y) < reach ? printedAt(x, y) : 2),
+    400
+  );
+/** What pairs count for together. */
+const weightOf = (pairs: Float64Array): number =>
+  pairs.reduce((sum, value, i) => (i % 5 === 4 ? sum + value : sum), 0);
+/** How many grids are laid while the shape of a symbol is guessed. */
+const countFor = (image: GrayImage): number => {
+  let count = 0;
+  layShapes(
+    [
+      (shape) => {
+        count++;
+        const grid = gridThrough(EXTENT, shape, OUTLINE);
+        return grid && settle(image, grid, PAIRS, CONTRAST);
+      }
+    ],
+    [],
+    never
+  );
+  return count;
+};
+
+describe(`a grid through landmarks`, () => {
+  it(`is right between them as well when the shape is, because the camera is all there is to find`, () => {
+    expect(offBy(laid(shapeOf(WRAPPING)))).toBeLessThan(0.02);
+    expect(offBy(laid(null))).toBeGreaterThan(0.7);
+  });
+
+  it(`has no numbers in it that are not numbers when it curves so little that there is nothing to divide by`, () => {
+    const grid = laid({ across: 1, down: 0, turn: 0 });
+    expect(grid.camera.every(Number.isFinite)).toBe(true);
+    const { x, y } = placeOn(grid, 3, 4);
+    expect(Number.isFinite(x) && Number.isFinite(y)).toBe(true);
+  });
+
+  it(`does not curve the wrong way in between when there are only corners to go by, which say nothing about that`, () => {
+    const corners = [
+      [0, 0],
+      [SIDE, 0],
+      [SIDE, SIDE],
+      [0, SIDE]
+    ].map(([column, row]) => ({ column, row, x: 6 * column, y: 6 * row }));
+    const grid = laid({ across: 1, down: 0, turn: 0.4 }, corners);
+    for (const { column, row, x, y } of corners) {
+      const at = placeOn(grid, column, row);
+      expect(Math.hypot(at.x - x, at.y - y)).toBeLessThan(0.1);
+    }
+  });
+
+  it(`is refused where part of the symbol would be behind the camera, where modules are sampled from the other side of the image`, () => {
+    const steep = [
+      { column: 0, row: 0, x: 0, y: 0 },
+      { column: 5, row: 0, x: 100, y: 0 },
+      { column: 5, row: 5, x: 100, y: 10 },
+      { column: 0, row: 5, x: 0, y: 100 }
+    ];
+    expect(gridThrough(EXTENT, null, steep)).toBeNull();
+  });
+
+  it(`is refused when all landmarks are in one place`, () => {
+    const one = OUTLINE.map((landmark) => ({ ...landmark, x: 9, y: 9 }));
+    const grid = gridThrough(EXTENT, null, one);
+    expect(grid?.camera.every(Number.isFinite) ?? true).toBe(true);
+  });
+});
+
+describe(`settling a grid`, () => {
+  /** The symbol lying flat, the grid that is right for it and one that is off by most of a module in one corner. */
+  const flat = photograph(MATRIX, {
+    width: 210,
+    height: 210,
+    corners: [
+      { x: 30, y: 30 },
+      { x: 180, y: 30 },
+      { x: 180, y: 180 },
+      { x: 30, y: 180 }
+    ]
+  });
+  const right = laid(null, cornersOff(0));
+  const start = laid(null, cornersOff(0.7));
+
+  it(`takes it to where all of the patterns show, from most of a module off`, () => {
+    const { grid, score } = settle(flat, start, PAIRS, CONTRAST);
+    expect(apart(right, grid)).toBeLessThan(0.2);
+    expect(score).toBeGreaterThan(0.95);
+  });
+
+  it(`is not led astray by a glint on part of a pattern, because all of them pull on the same few numbers`, () => {
+    const glared = {
+      ...flat,
+      data: flat.data.map((value, i) =>
+        Math.hypot((i % 210) - 40, Math.trunc(i / 210) - 110) < 25 ? 255 : value
+      )
+    };
+    const { grid } = settle(glared, start, PAIRS, CONTRAST);
+    expect(apart(right, grid)).toBeLessThan(0.2);
+  });
+
+  it(`never makes it worse, because on what is no symbol there is nothing to settle on`, () => {
+    const random = randoms(8);
+    const speckled = { ...flat, data: flat.data.map(() => 255 * random()) };
+    const before = settle(speckled, start, PAIRS, CONTRAST);
+    const again = settle(speckled, before.grid, PAIRS, CONTRAST);
+    expect(again.score).toBeGreaterThanOrEqual(before.score);
+  });
+
+  it(`stops between one step outwards and the next when time is up, because each takes as long as reading the symbol`, () => {
+    let looks = 0;
+    // It looks before each step and before the edges in it.
+    const clock = (): boolean => ++looks > 4;
+    const steps = [within(9), within(14), within(20), PAIRS];
+    const halfway = settleOutwards(flat, start, steps, CONTRAST, clock);
+    const same = settleOutwards(
+      flat,
+      start,
+      steps.slice(0, 2),
+      CONTRAST,
+      never
+    );
+    expect(looks).toBe(5);
+    expect(halfway).toStrictEqual(same);
+  });
+
+  it(`goes to the edges of the patterns in the end, because every module shows in full through a grid that is a fifth of one off, and a corner with nothing printed near it is then far off`, () => {
+    // Only the first nine rows and columns are to go by, as in a symbol with one finder.
+    const pairs = within(9);
+    const off = laid(null, cornersOff(0.5));
+    const settled = settle(flat, off, pairs, CONTRAST).grid;
+    const edged = settleOnEdges(flat, settled, pairs, CONTRAST);
+    expect(apart(right, edged)).toBeLessThan(0.1);
+    expect(apart(right, edged)).toBeLessThan(apart(right, settled) / 2);
+  });
+
+  it(`finds the edges in a blurred image where they are in a clear one, because blur takes as much from the one side as it gives to the other`, () => {
+    const blurred = {
+      ...flat,
+      data: flat.data.map((_, i) => {
+        let sum = 0;
+        for (let k = 0; k < 25; k++) {
+          const by = ((k % 5) - 2) * 210 + Math.trunc(k / 5) - 2;
+          sum += flat.data[i + by] ?? 230;
+        }
+        return sum / 25;
+      })
+    };
+    const edged = settleOnEdges(
+      blurred,
+      laid(null, cornersOff(0.2)),
+      PAIRS,
+      CONTRAST
+    );
+    expect(apart(right, edged)).toBeLessThan(0.05);
+  });
+
+  it(`leaves a grid where it is when there are no edges to be seen, because every one of them would be made up`, () => {
+    const blank = { ...flat, data: flat.data.map(() => 128) };
+    const same = settleOnEdges(blank, start, PAIRS, CONTRAST);
+    expect(apart(start, same)).toBeLessThan(1e-6);
+  });
+
+  it(`goes by what is near the start first when only that is sure, because farther out a grid can be a whole module off and look right`, () => {
+    // Off by two modules at the far end, where the patterns repeat every two.
+    const far = laid(null, cornersOff(2));
+    const steps = [within(9), within(14), within(20), PAIRS];
+    const outwards = settleOutwards(flat, far, steps, CONTRAST, never);
+    const atOnce = settle(flat, far, PAIRS, CONTRAST);
+    expect(apart(right, outwards.grid)).toBeLessThan(0.2);
+    expect(apart(right, atOnce.grid)).toBeGreaterThan(0.5);
+  });
+});
+
+describe(`pairs of modules to settle on`, () => {
+  it(`are no more than asked for and still from all over, because their number is what the time goes into`, () => {
+    const few = pairsOf(EXTENT, printedAt, 60);
+    expect(few.length / 5).toBeLessThanOrEqual(90);
+    expect(few.length).toBeLessThan(PAIRS.length);
+    const columns = Array.from(
+      { length: few.length / 5 },
+      (_, i) => few[5 * i]
+    );
+    expect(Math.min(...columns)).toBeLessThan(2);
+    expect(Math.max(...columns)).toBeGreaterThan(SIDE - 3);
+  });
+
+  it(`count for those left out beside them, so that thinning a pattern does not make it matter less`, () => {
+    const all = pairsOf(EXTENT, printedAt, 1e5);
+    const third = pairsOf(
+      EXTENT,
+      printedAt,
+      1e5,
+      () => 1,
+      () => 3
+    );
+    expect(third.length).toBeLessThan(all.length / 2.9);
+    expect(weightOf(third) / weightOf(all)).toBeCloseTo(1, 1);
+  });
+});
+
+describe.runIf(SHAPES.isOn)(`guessing the shape of a symbol`, () => {
+  it(`reads one that curves in a way that is not on the list, because the nearest that is comes close enough`, () => {
+    const flat = layer(null);
+    if (flat === null) throw new Error(`No camera sees it like that`);
+    const [best] = layShapes([layer], [flat.grid], never);
+    expect(misread(WRAPPED, flat.grid)).toBeGreaterThan(0.05);
+    expect(misread(WRAPPED, best.grid)).toBeLessThan(0.02);
+    expect(offBy(best.grid)).toBeLessThan(0.45);
+  });
+
+  it(`returns the likeliest first and none twice, because each that is read takes time and is another chance to read what is not there`, () => {
+    const found = layShapes([layer], [], never);
+    expect(found.length).toBeGreaterThan(2);
+    const scores = found.map(({ score }) => score);
+    expect(scores).toStrictEqual(scores.toSorted((a, b) => b - a));
+    for (const [i, { grid }] of found.entries()) {
+      for (const other of found.slice(0, i)) {
+        expect(apart(other.grid, grid)).toBeGreaterThanOrEqual(0.25);
+      }
+    }
+    const [best] = found;
+    const others = layShapes([layer], [best.grid], never);
+    expect(others.some(({ grid }) => apart(best.grid, grid) < 0.25)).toBe(
+      false
+    );
+  });
+
+  it(`goes on with the landmarks that suit best when it is open which are right, and does not go through the whole list for each`, () => {
+    const calls = { right: 0, wrong: 0 };
+    const wrong: Layer = (shape) => {
+      calls.wrong++;
+      const shifted = OUTLINE.map((at) => ({ ...at, x: at.x + 40 }));
+      const grid = gridThrough(EXTENT, shape, shifted);
+      return grid && settle(WRAPPED, grid, PAIRS, CONTRAST);
+    };
+    const right: Layer = (shape) => {
+      calls.right++;
+      return layer(shape);
+    };
+    const [best] = layShapes([wrong, right], [], never);
+    expect(offBy(best.grid)).toBeLessThan(0.45);
+    expect(calls.right).toBeGreaterThanOrEqual(2 * calls.wrong);
+  });
+
+  it(`says where the corners are of one that read through a flat grid, because error correction makes up for modules that the corners cannot`, () => {
+    const flat = layer(null);
+    if (flat === null) throw new Error(`No camera sees it like that`);
+    expect(offBy(flat.grid)).toBeGreaterThan(0.7);
+    expect(offBy(outlineGrid([layer], flat, never))).toBeLessThan(0.45);
+  });
+
+  it(`leaves the outline of one that shows clearly as it is, and lays no shape for that`, () => {
+    const right = settle(WRAPPED, laid(shapeOf(WRAPPING)), PAIRS, CONTRAST);
+    let count = 0;
+    const counted: Layer = (shape) => {
+      count++;
+      return layer(shape);
+    };
+    expect(outlineGrid([counted], right, never)).toBe(right.grid);
+    expect(count).toBe(0);
+  });
+
+  it(`lays no shape once time is up, and makes do with those it has`, () => {
+    for (const enough of [0, 1, 5, 8]) {
+      let count = 0;
+      const found = layShapes(
+        [
+          (shape) => {
+            count++;
+            return layer(shape);
+          }
+        ],
+        [],
+        () => count >= enough
+      );
+      expect(count).toBe(enough);
+      expect(found.length > 0).toBe(enough > 0);
+    }
+  });
+
+  it(`takes the same number of tries for every symbol, because an image can be made to need any that follow from it`, () => {
+    const random = randoms(4);
+    const speckled = {
+      ...WRAPPED,
+      data: WRAPPED.data.map(() => 255 * random())
+    };
+    expect(countFor(speckled)).toBe(countFor(WRAPPED));
+    expect(countFor(WRAPPED)).toBeLessThanOrEqual(18);
+  });
+});
+
+describe(`with shapes turned off`, () => {
+  const { isOn } = SHAPES;
+  afterEach(() => {
+    Object.assign(SHAPES, { isOn });
+  });
+
+  it(`none is laid at all, so that every symbol is read through flat grids alone`, () => {
+    Object.assign(SHAPES, { isOn: false });
+    let count = 0;
+    const found = layShapes(
+      [
+        (shape) => {
+          count++;
+          return layer(shape);
+        }
+      ],
+      [],
+      never
+    );
+    expect({ found, count }).toStrictEqual({ found: [], count: 0 });
+  });
+});

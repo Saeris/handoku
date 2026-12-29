@@ -3,11 +3,12 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { binarize } from "../binarize.js";
 import { createQrDecoder } from "../qr/decoder.js";
 import { detectFinders } from "../qr/finders.js";
-import { growMesh, realignMesh, sampleMesh } from "../qr/mesh.js";
+import { createLayers } from "../qr/grid.js";
 import { decodeSoft } from "../qr/soft-decode.js";
 import { equalize, softModules } from "../qr/soft-modules.js";
 import { rankTrios } from "../qr/trios.js";
 import type { Pose } from "../qr/pose.js";
+import { layShapes, sampleGrid, SHAPES } from "../shapes.js";
 import { noise, render, scramble } from "./render.js";
 
 const MODULE = 4;
@@ -30,12 +31,15 @@ const TRIO = {
   topRight: finderAt(SIZE - 3.5, 3.5),
   bottomLeft: finderAt(3.5, SIZE - 3.5)
 };
+/** A version 7 symbol, which has alignment patterns all over. */
+const COVERED = scramble(encodeQR(`HANDOKU`, { version: 7 }), noise(4));
 
 const never = (): boolean => false;
-const grown = () => {
-  const mesh = growMesh(UNREADABLE, TRIO, SIZE, {}, never);
-  if (mesh === null) throw new Error(`The mesh did not grow`);
-  return mesh;
+const LAYERS = createLayers(UNREADABLE, TRIO, SIZE, [], never);
+const flat = () => {
+  const settled = LAYERS[0](null);
+  if (settled === null) throw new Error(`There is no such grid`);
+  return settled.grid;
 };
 
 /** A clock that runs out at the `count`th look. */
@@ -53,9 +57,7 @@ const runsOutAt = (count: number) => {
  * What bounds the overrun is how much work is done between looks at the clock. That can be counted, where the time it takes depends on the machine and on what else it is doing. Each step is held to two things: it looks often enough, and it stops at once when told to.
  */
 describe(`steps that take long enough to overrun`, () => {
-  const mesh = grown();
-  const nodes = (mesh.cells + 1) ** 2;
-  const soft = softModules(sampleMesh(UNREADABLE, mesh), SIZE);
+  const soft = softModules(sampleGrid(UNREADABLE, flat()), SIZE);
   const matrix = binarize(UNREADABLE);
   const finders = detectFinders(matrix);
 
@@ -72,16 +74,20 @@ describe(`steps that take long enough to overrun`, () => {
         rankTrios(UNREADABLE, finders, expired).length === 0
     ],
     [
-      `growing a mesh, at every node that is not part of a finder`,
-      nodes - 3 * 4,
+      `looking for alignment patterns, before each`,
+      5,
       (expired: () => boolean) =>
-        growMesh(UNREADABLE, TRIO, SIZE, {}, expired) === null
-    ],
-    [
-      `realigning a mesh, at every node`,
-      nodes,
-      (expired: () => boolean) =>
-        realignMesh(UNREADABLE, mesh, soft, expired) === null
+        createLayers(
+          render(COVERED, MODULE),
+          {
+            ...TRIO,
+            topRight: finderAt(41.5, 3.5),
+            bottomLeft: finderAt(3.5, 41.5)
+          },
+          45,
+          [],
+          expired
+        ).length === 0
     ],
     [
       `undoing blur, every round`,
@@ -107,16 +113,26 @@ describe(`steps that take long enough to overrun`, () => {
     }
   });
 
-  it(`stops relaxing a mesh between passes, not only while it grows`, () => {
-    const patient = runsOutAt(Infinity);
-    growMesh(UNREADABLE, TRIO, SIZE, {}, patient.expired);
-    // One look for each node that is not one of the four a finder covers, then one for each of three passes.
-    expect(patient.looks()).toBe(nodes - 3 * 4 + 3);
+  it.runIf(SHAPES.isOn)(
+    `stops laying shapes at any one of them, and makes do with those it has`,
+    () => {
+      // WHY: they take the longest of all that is done to a symbol before it is read, and one that was laid may still read it.
+      const patient = runsOutAt(Infinity);
+      layShapes(LAYERS, [], patient.expired);
+      expect(patient.looks()).toBeGreaterThanOrEqual(8);
 
-    const last = runsOutAt(patient.looks() - 2);
-    expect(growMesh(UNREADABLE, TRIO, SIZE, {}, last.expired)).toBeNull();
-    expect(last.looks()).toBe(patient.looks() - 2);
-  });
+      const clock = runsOutAt(4);
+      let laid = 0;
+      const counted = LAYERS.map(
+        (lay) => (shape: Parameters<typeof lay>[0]) => {
+          laid++;
+          return lay(shape);
+        }
+      );
+      expect(layShapes(counted, [], clock.expired).length).toBeGreaterThan(0);
+      expect(laid).toBe(3);
+    }
+  );
 });
 
 /** How often the clock is looked at after it jumps past any deadline, which it does at the `count`th look. */
@@ -149,7 +165,7 @@ describe(`a frame with no time left`, () => {
 
   it(`does not start another attempt at a symbol it has just failed to read`, () => {
     // WHY: every step can stop promptly and the decoder still run on, if what called it goes ahead with the next one.
-    // Past the finder search and into the first mesh, and then into the repairs of what it leads to, where nothing is left to look at but the way out. Two of the looks are for the readings that were left for later.
+    // Past the finder search and into the first grids, and then into the repairs of what it leads to, where nothing is left to look at but the way out. Two of the looks are for the readings that were left for later.
     for (const count of [150, 200, 250, 400]) {
       expect(lateAt(count)).toBeLessThanOrEqual(9);
     }
