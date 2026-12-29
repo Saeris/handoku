@@ -202,6 +202,7 @@ const placeCore = (
 ): Fit | null => {
   const inset = (CORE - bullseye.size) / 2;
   const start = gridThrough(
+    image,
     { columns: CORE, rows: CORE },
     null,
     landmarksOf(bullseye, inset)
@@ -343,7 +344,7 @@ const createLayer = (
   const extent = { columns: size, rows: size };
   const landmarks = landmarksOf(ring, (size - ring.size) / 2);
   return (shape) => {
-    const grid = gridThrough(extent, shape, landmarks);
+    const grid = gridThrough(image, extent, shape, landmarks);
     return (
       grid &&
       settleOutwards(
@@ -428,7 +429,7 @@ const readLayers = (
   const reading = read(flat, 0, leftovers, expired);
   if (reading !== null) return reading;
   leftovers.bend((kept, isLate) => {
-    const bent = layShapes([layer], [flat.grid], isLate);
+    const bent = layShapes(flat.grid, [layer], [flat.grid], isLate);
     for (const settled of bent.slice(0, MOST_BENT)) {
       if (isLate() || settled.score < MIN_SHOWN) return null;
       const found = read(settled, GUESS_COST, kept, isLate);

@@ -70,7 +70,7 @@ const place = (
   };
 };
 
-/** Wrap an image round an upright cylinder, whose middle is the middle of the image. `turn` is the angle on it at the sides of the symbol, and `lean` how far down what is further away appears, for a camera that looks at it from below. */
+/** Wrap an image round an upright cylinder, whose middle is the middle of the image. `turn` is the angle on it at the sides of the symbol, and `lean` the one by which the camera looks at it from below, so that what is further away appears further down. */
 const wrap = (
   { image, corners }: { image: GrayImage; corners: Quad },
   turn: number,
@@ -78,13 +78,15 @@ const wrap = (
 ): { image: GrayImage; corners: Quad } => {
   const { data, width, height } = image;
   const middle = width / 2;
+  const level = height / 2;
   const radius = (corners[1].x - middle) / turn;
   const wrapped = data.map((_, i) => {
     const x = i % width;
     const share = (x + 0.5 - middle) / radius;
     if (Math.abs(share) >= 1) return 255;
-    const drop = lean * radius * (1 - Math.sqrt(1 - share * share));
-    const y = Math.floor(Math.trunc(i / width) + 0.5 - drop);
+    const drop = Math.sin(lean) * radius * (1 - Math.sqrt(1 - share * share));
+    const down = Math.trunc(i / width) + 0.5 - drop - level;
+    const y = Math.floor(level + down / Math.cos(lean));
     const from = Math.floor(middle + radius * Math.asin(share));
     return data[y * width + from] ?? 255;
   });
@@ -92,7 +94,10 @@ const wrap = (
     const angle = (x - middle) / radius;
     return {
       x: middle + radius * Math.sin(angle),
-      y: y + lean * radius * (1 - Math.cos(angle))
+      y:
+        level +
+        (y - level) * Math.cos(lean) +
+        Math.sin(lean) * radius * (1 - Math.cos(angle))
     };
   };
   const [a, b, c, d] = corners;

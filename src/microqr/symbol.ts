@@ -195,7 +195,7 @@ const createLayer = (
     return { column, row, ...project(finder.grid, column, row) };
   });
   return (shape) => {
-    const grid = gridThrough(extent, shape, landmarks);
+    const grid = gridThrough(image, extent, shape, landmarks);
     return (
       grid && settleOutwards(image, grid, stepsFor(side), contrast, expired)
     );
@@ -300,7 +300,7 @@ const readFormat = (
   const reading = read(flat, 0, leftovers, expired);
   if (reading !== null) return reading;
   leftovers.bend((kept, isLate) => {
-    const bent = layShapes([layer], [flat.grid], isLate);
+    const bent = layShapes(flat.grid, [layer], [flat.grid], isLate);
     for (const settled of bent.slice(0, MOST_BENT)) {
       if (isLate() || settled.score < MIN_SHOWN) return null;
       const found = read(settled, GUESS_COST, kept, isLate);

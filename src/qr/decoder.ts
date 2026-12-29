@@ -198,7 +198,7 @@ const farAnchors = (image: GrayImage, trio: Trio, size: number): Anchor[] => {
     x: topRight.x + bottomLeft.x - topLeft.x - 3 * (axes.ux + axes.vx),
     y: topRight.y + bottomLeft.y - topLeft.y - 3 * (axes.uy + axes.vy)
   };
-  const flat = laidThrough(findersOf(trio, size), size, null);
+  const flat = laidThrough(image, findersOf(trio, size), size, null);
 
   const found = [bent, ...(flat === null ? [] : [poseOn(flat, place, place)])]
     .flatMap((expected) => seekAlignment(image, expected, reach))
@@ -291,15 +291,17 @@ const readGrid = (
   return { symbol, format: best };
 };
 
-/** Read a symbol through the grids that bend, up to so many. */
+/** Read a symbol through the grids that bend. The first time that is a few of the likelier ones, and there are more once everything else in the image was looked at. */
 const readBent = (
   { sighting, guess, layers, tried, repaired }: Omit<Retry, "evidence">,
-  most: number,
+  isFirst: boolean,
   leftovers: Leftovers<QrSymbol>,
   expired: () => boolean
 ): QrSymbol | null => {
-  const bent = layShapes(layers, tried, expired);
-  for (const settled of bent.slice(0, most)) {
+  const { size } = guess;
+  const extent = { columns: size, rows: size };
+  const bent = layShapes(extent, layers, tried, expired, !isFirst);
+  for (const settled of bent.slice(0, isFirst ? FIRST_BENT : MORE_BENT)) {
     if (expired()) return null;
     tried.push(settled.grid);
     const { symbol } = readGrid(
@@ -354,7 +356,7 @@ const readSighting = (
     // How the flat grids read says nothing about a symbol that is not flat, so only the timing pattern is asked.
     if (guess.timing <= PROMISING.timing) continue;
     const seen = { sighting, guess, layers, tried, repaired };
-    const symbol = readBent(seen, FIRST_BENT, leftovers, expired);
+    const symbol = readBent(seen, true, leftovers, expired);
     if (symbol !== null) return symbol;
     if (format > PRESENT.format && guess.timing > PRESENT.timing) {
       retries.push({ ...seen, evidence: format + guess.timing });
@@ -548,7 +550,7 @@ const readFrame = (
     pending.sort((a, b) => b.evidence - a.evidence);
     for (const retry of pending.slice(0, MAX_RETRIES)) {
       if (expired()) return null;
-      const symbol = readBent(retry, MORE_BENT, leftovers, expired);
+      const symbol = readBent(retry, false, leftovers, expired);
       if (symbol !== null) return symbol;
     }
     return null;

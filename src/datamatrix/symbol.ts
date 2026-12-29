@@ -380,7 +380,7 @@ const createLayer = (
     }))
   ];
   return (shape) => {
-    const grid = gridThrough(size, shape, landmarks);
+    const grid = gridThrough(image, size, shape, landmarks);
     return (
       grid && settleOutwards(image, grid, [pairsFor(size)], contrast, expired)
     );
@@ -404,7 +404,7 @@ export const readSymbol = (
   const { columns, rows } = size;
   const [topLeft, topRight, bottomRight, bottomLeft] = fit.corners;
   const known = knownModules(size);
-  const flat = gridThrough(size, null, [
+  const flat = gridThrough(image, size, null, [
     { column: 0, row: 0, ...topLeft },
     { column: columns, row: 0, ...topRight },
     { column: columns, row: rows, ...bottomRight },
@@ -498,7 +498,7 @@ export const readSymbol = (
   if (reading === null && wrong <= MAX_BENT) {
     leftovers.bend((kept, isLate) => {
       const layer = createLayer(image, fitted, contrast, isLate);
-      const bent = layShapes([layer], [flat], isLate)
+      const bent = layShapes(flat, [layer], [flat], isLate)
         .filter(({ score }) => score >= MIN_SHOWN)
         .slice(0, MOST_BENT)
         .map(({ grid }) => grid);

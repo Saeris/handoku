@@ -50,7 +50,7 @@ const PAIRS = pairsOf(EXTENT, printedAt, 400);
 const CONTRAST = 200;
 
 /** On the list are neither the way it curves nor how tightly. */
-const WRAPPING: Wrapping = { module: 6, way: 0.3, turn: 0.9 };
+const WRAPPING: Wrapping = { module: 6, way: 0.3, turn: 0.7 };
 const WRAPPED = photographWrapped(MATRIX, WRAPPING);
 
 const seenAt = (column: number, row: number): Point => {
@@ -103,12 +103,12 @@ const laid = (
   shape: Shape | null,
   landmarks: readonly Landmark[] = OUTLINE
 ): Grid => {
-  const grid = gridThrough(EXTENT, shape, landmarks);
+  const grid = gridThrough(WRAPPED, EXTENT, shape, landmarks);
   if (grid === null) throw new Error(`No camera sees it like that`);
   return grid;
 };
 const layer: Layer = (shape) => {
-  const grid = gridThrough(EXTENT, shape, OUTLINE);
+  const grid = gridThrough(WRAPPED, EXTENT, shape, OUTLINE);
   return grid && settle(WRAPPED, grid, PAIRS, CONTRAST);
 };
 
@@ -154,10 +154,11 @@ const weightOf = (pairs: Float64Array): number =>
 const countFor = (image: GrayImage): number => {
   let count = 0;
   layShapes(
+    EXTENT,
     [
       (shape) => {
         count++;
-        const grid = gridThrough(EXTENT, shape, OUTLINE);
+        const grid = gridThrough(WRAPPED, EXTENT, shape, OUTLINE);
         return grid && settle(image, grid, PAIRS, CONTRAST);
       }
     ],
@@ -167,9 +168,43 @@ const countFor = (image: GrayImage): number => {
   return count;
 };
 
+/** The ways that are gone through first for a symbol of some size, as ten times how far each goes down. */
+const ways = (columns: number, rows: number): Set<number> => {
+  const seen = new Set<number>();
+  layShapes(
+    { columns, rows },
+    [
+      (shape) => {
+        if (shape !== null) seen.add(Math.round(10 * shape.down));
+        return null;
+      }
+    ],
+    [],
+    never
+  );
+  return seen;
+};
+/** The tightest turn that a large symbol is laid with. */
+const turns = (isThorough: boolean): number => {
+  let tightest = 0;
+  layShapes(
+    { columns: 141, rows: 141 },
+    [
+      (shape) => {
+        tightest = Math.max(tightest, shape?.turn ?? 0);
+        return null;
+      }
+    ],
+    [],
+    never,
+    isThorough
+  );
+  return tightest;
+};
+
 describe(`a grid through landmarks`, () => {
   it(`is right between them as well when the shape is, because the camera is all there is to find`, () => {
-    expect(offBy(laid(shapeOf(WRAPPING)))).toBeLessThan(0.02);
+    expect(offBy(laid(shapeOf(WRAPPING)))).toBeLessThan(0.05);
     expect(offBy(laid(null))).toBeGreaterThan(0.7);
   });
 
@@ -180,18 +215,50 @@ describe(`a grid through landmarks`, () => {
     expect(Number.isFinite(x) && Number.isFinite(y)).toBe(true);
   });
 
-  it(`does not curve the wrong way in between when there are only corners to go by, which say nothing about that`, () => {
-    const corners = [
-      [0, 0],
-      [SIDE, 0],
-      [SIDE, SIDE],
-      [0, SIDE]
-    ].map(([column, row]) => ({ column, row, x: 6 * column, y: 6 * row }));
-    const grid = laid({ across: 1, down: 0, turn: 0.4 }, corners);
-    for (const { column, row, x, y } of corners) {
-      const at = placeOn(grid, column, row);
-      expect(Math.hypot(at.x - x, at.y - y)).toBeLessThan(0.1);
+  it(`only moves the surface, turns it and looks at it from closer by, whatever the landmarks say, because a shape that gives way to them goes through a wrong one just as well`, () => {
+    // Squeezed to half its width and with one corner pulled out, as nothing that is wrapped round a cylinder looks.
+    const pulled = OUTLINE.map(({ column, row, x, y }) => ({
+      column,
+      row,
+      x: x / 2,
+      y: column === SIDE && row === SIDE ? y + 40 : y
+    }));
+    for (const turn of [-0.9, 0.3, 1.2]) {
+      const { camera, pose } = laid({ across: 0.6, down: 0.8, turn }, pulled);
+      if (pose === null) throw new Error(`It was laid flat`);
+      const { centre, lens } = pose;
+      const depth = camera.slice(9);
+      const axes = [
+        depth.map((value, k) => camera[1 + k] - centre.x * value),
+        depth.map((value, k) => camera[5 + k] - centre.y * value),
+        depth.map((value) => value / lens)
+      ];
+      const [size] = axes.map((axis) => Math.hypot(...axis));
+      for (const [i, one] of axes.entries()) {
+        for (const [j, other] of axes.entries()) {
+          const along = one.reduce(
+            (sum, value, k) => sum + value * other[k],
+            0
+          );
+          expect(along / size ** 2).toBeCloseTo(i === j ? 1 : 0, 6);
+        }
+      }
     }
+  });
+
+  it(`takes a mirror image of a symbol for one that is hollow where it bulges, because no camera turns the one into the other`, () => {
+    const mirrored = OUTLINE.map((at) => ({ ...at, x: WRAPPED.width - at.x }));
+    const farthest = (turn: number): number => {
+      const grid = laid(shapeOf({ ...WRAPPING, turn }), mirrored);
+      return Math.max(
+        ...mirrored.map(({ column, row, x, y }) => {
+          const at = placeOn(grid, column, row);
+          return Math.hypot(at.x - x, at.y - y);
+        })
+      );
+    };
+    expect(farthest(-WRAPPING.turn)).toBeLessThan(0.2);
+    expect(farthest(WRAPPING.turn)).toBeGreaterThan(1);
   });
 
   it(`is refused where part of the symbol would be behind the camera, where modules are sampled from the other side of the image`, () => {
@@ -201,12 +268,12 @@ describe(`a grid through landmarks`, () => {
       { column: 5, row: 5, x: 100, y: 10 },
       { column: 0, row: 5, x: 0, y: 100 }
     ];
-    expect(gridThrough(EXTENT, null, steep)).toBeNull();
+    expect(gridThrough(WRAPPED, EXTENT, null, steep)).toBeNull();
   });
 
   it(`is refused when all landmarks are in one place`, () => {
     const one = OUTLINE.map((landmark) => ({ ...landmark, x: 9, y: 9 }));
-    const grid = gridThrough(EXTENT, null, one);
+    const grid = gridThrough(WRAPPED, EXTENT, null, one);
     expect(grid?.camera.every(Number.isFinite) ?? true).toBe(true);
   });
 });
@@ -365,14 +432,14 @@ describe.runIf(SHAPES.isOn)(`guessing the shape of a symbol`, () => {
   it(`reads one that curves in a way that is not on the list, because the nearest that is comes close enough`, () => {
     const flat = layer(null);
     if (flat === null) throw new Error(`No camera sees it like that`);
-    const [best] = layShapes([layer], [flat.grid], never);
+    const [best] = layShapes(EXTENT, [layer], [flat.grid], never);
     expect(misread(WRAPPED, flat.grid)).toBeGreaterThan(0.05);
     expect(misread(WRAPPED, best.grid)).toBeLessThan(0.02);
-    expect(offBy(best.grid)).toBeLessThan(0.45);
+    expect(offBy(best.grid)).toBeLessThan(0.65);
   });
 
   it(`returns the likeliest first and none twice, because each that is read takes time and is another chance to read what is not there`, () => {
-    const found = layShapes([layer], [], never);
+    const found = layShapes(EXTENT, [layer], [], never);
     expect(found.length).toBeGreaterThan(2);
     const scores = found.map(({ score }) => score);
     expect(scores).toStrictEqual(scores.toSorted((a, b) => b - a));
@@ -382,34 +449,35 @@ describe.runIf(SHAPES.isOn)(`guessing the shape of a symbol`, () => {
       }
     }
     const [best] = found;
-    const others = layShapes([layer], [best.grid], never);
+    const others = layShapes(EXTENT, [layer], [best.grid], never);
     expect(others.some(({ grid }) => apart(best.grid, grid) < 0.25)).toBe(
       false
     );
   });
 
-  it(`goes on with the landmarks that suit best when it is open which are right, and does not go through the whole list for each`, () => {
+  it(`goes on with the landmarks that suit best when it is open which are right, and does not look between the first shapes for each`, () => {
     const calls = { right: 0, wrong: 0 };
     const wrong: Layer = (shape) => {
       calls.wrong++;
       const shifted = OUTLINE.map((at) => ({ ...at, x: at.x + 40 }));
-      const grid = gridThrough(EXTENT, shape, shifted);
+      const grid = gridThrough(WRAPPED, EXTENT, shape, shifted);
       return grid && settle(WRAPPED, grid, PAIRS, CONTRAST);
     };
     const right: Layer = (shape) => {
       calls.right++;
       return layer(shape);
     };
-    const [best] = layShapes([wrong, right], [], never);
-    expect(offBy(best.grid)).toBeLessThan(0.45);
-    expect(calls.right).toBeGreaterThanOrEqual(2 * calls.wrong);
+    const [best] = layShapes(EXTENT, [wrong, right], [], never);
+    expect(offBy(best.grid)).toBeLessThan(0.65);
+    expect(calls.wrong).toBeLessThanOrEqual(24);
+    expect(calls.right).toBeGreaterThan(calls.wrong + 4);
   });
 
   it(`says where the corners are of one that read through a flat grid, because error correction makes up for modules that the corners cannot`, () => {
     const flat = layer(null);
     if (flat === null) throw new Error(`No camera sees it like that`);
     expect(offBy(flat.grid)).toBeGreaterThan(0.7);
-    expect(offBy(outlineGrid([layer], flat, never))).toBeLessThan(0.45);
+    expect(offBy(outlineGrid([layer], flat, never))).toBeLessThan(0.65);
   });
 
   it(`leaves the outline of one that shows clearly as it is, and lays no shape for that`, () => {
@@ -427,6 +495,7 @@ describe.runIf(SHAPES.isOn)(`guessing the shape of a symbol`, () => {
     for (const enough of [0, 1, 5, 8]) {
       let count = 0;
       const found = layShapes(
+        EXTENT,
         [
           (shape) => {
             count++;
@@ -441,14 +510,45 @@ describe.runIf(SHAPES.isOn)(`guessing the shape of a symbol`, () => {
     }
   });
 
-  it(`takes the same number of tries for every symbol, because an image can be made to need any that follow from it`, () => {
+  it(`has an end to its tries whatever is in the image, because one can be made to need any that follow from it`, () => {
     const random = randoms(4);
     const speckled = {
       ...WRAPPED,
       data: WRAPPED.data.map(() => 255 * random())
     };
-    expect(countFor(speckled)).toBe(countFor(WRAPPED));
-    expect(countFor(WRAPPED)).toBeLessThanOrEqual(18);
+    for (const image of [WRAPPED, speckled]) {
+      expect(countFor(image)).toBeLessThanOrEqual(34);
+    }
+  });
+
+  it(`stops at the first shapes that show clearly, because the tighter ones take twice as long as those before`, () => {
+    const gentle: Wrapping = { module: 6, way: 0, turn: 0.35 };
+    let count = 0;
+    const image = photographWrapped(MATRIX, gentle);
+    const marks = OUTLINE.map(({ column, row }) => {
+      const at = wrap(column - SIDE / 2, row - SIDE / 2, SIDE / 2, gentle);
+      const x = at.x + image.width / 2;
+      return { column, row, x, y: at.y + image.height / 2 };
+    });
+    const counted: Layer = (shape) => {
+      count++;
+      const grid = gridThrough(image, EXTENT, shape, marks);
+      return grid && settle(image, grid, PAIRS, CONTRAST);
+    };
+    const [best] = layShapes(EXTENT, [counted], [], never);
+    expect(best.score).toBeGreaterThan(0.95);
+    expect(count).toBeLessThanOrEqual(18);
+  });
+
+  it(`looks along a strip only at first, because what curves the short way of it is as good as flat`, () => {
+    expect([...ways(77, 13)]).toStrictEqual([0]);
+    expect([...ways(13, 77)]).toStrictEqual([10]);
+    expect(ways(25, 25).size).toBeGreaterThan(4);
+  });
+
+  it(`leaves the tight ones of a large symbol for a thorough search, because each takes milliseconds and what is large is seldom wrapped tightly`, () => {
+    expect(turns(false)).toBeLessThan(0.1);
+    expect(turns(true)).toBeGreaterThan(0.8);
   });
 });
 
@@ -462,6 +562,7 @@ describe(`with shapes turned off`, () => {
     Object.assign(SHAPES, { isOn: false });
     let count = 0;
     const found = layShapes(
+      EXTENT,
       [
         (shape) => {
           count++;

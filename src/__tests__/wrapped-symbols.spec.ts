@@ -193,8 +193,8 @@ describe(`a repair in a symbol that is read through one guessed grid after anoth
           photographWrapped(damage(wrong), { module: 6, way: 2.2, turn })
         )?.value;
       expect(read(4, 0.01)).toBe(TEXT);
-      expect(read(3, 0.9)).toBe(TEXT);
-      expect(read(4, 0.9)).toBeUndefined();
+      expect(read(3, 0.7)).toBe(TEXT);
+      expect(read(4, 0.7)).toBeUndefined();
     }
   );
 

@@ -1,9 +1,9 @@
 /**
  * Reading a symbol that is not flat, by guessing what it is wrapped round.
  *
- * A label on a bottle, a page that lies open or a card that is held in the hand curves one way and stays straight the other. Which way is not measured, and neither is how tightly. There is a short list, sixteen ways to curve and for each of them how tightly, and an entry of it is laid over the whole symbol at once. For each, the camera that shows it as it is seen follows from the patterns that are printed on every symbol of its size, all of them together, and so does one figure for how well those show through it. The best few are read, and error correction says whether one of them was right.
+ * A label on a bottle, a page that lies open or a card that is held in the hand curves one way and stays straight the other. Neither which way nor how tightly is measured. There is a fixed list of surfaces, each with its own way to curve, tightness and depth in units of the symbol, and an entry of it is laid over the whole symbol at once. What the image settles is only the camera: where the surface is, how it is turned, how large it looks and from how close by. That follows from the patterns that are printed on every symbol of its size, all of them together, and so does one figure for how well those show through the grid. The best few by that figure are read, and error correction says whether one of them was right.
  *
- * A grid laid that way has a dozen numbers in it, whatever the size of the symbol. It cannot follow a crease or a bubble, and what is crumpled stays unread unless error correction makes up for that. In return no part of it can slide off by a module on its own, it never takes data for more than what it is there for, and it costs the same for every guess.
+ * A grid laid that way has nine numbers to find, whatever the size of the symbol, and eight if it is flat. It cannot follow a crease or a bubble, and what is crumpled stays unread unless error correction makes up for that. In return no part of it can slide off by a module on its own, it never takes data for more than what it is there for, and it costs the same for every guess.
  *
  * All of the shapes are in this file, and {@link SHAPES} turns them off.
  */
@@ -21,14 +21,33 @@ export interface Shape {
   /** The way it curves, in the symbol, as a vector of length 1. */
   readonly across: number;
   readonly down: number;
-  /** How far it turns from the middle of the symbol to a point half its longer side away, in radians. At 0 it is as good as flat over that distance, and still not flat. */
+  /** How far it turns from the middle of the symbol to a point half its longer side away, in radians. How deep it bends follows from that. Below 0 it is hollow. */
   readonly turn: number;
 }
+
+/** Size of an image in pixels. */
+type ImageSize = Pick<GrayImage, "width" | "height">;
 
 /** Size of a symbol in modules. */
 export interface Extent {
   readonly columns: number;
   readonly rows: number;
+}
+
+/** Where something is before a camera that has its lens over the middle of the image. The unit is half the longer side of a symbol. */
+interface Pose {
+  /** Where the middle of the lens is in the image. That is the middle of a photograph, and may be anywhere once it was cropped. */
+  readonly centre: Point;
+  /** Half the longer side of the image, in pixels. */
+  readonly half: number;
+  /** Where the middle of the symbol is in the image, and how many pixels one unit is there. */
+  readonly x: number;
+  readonly y: number;
+  readonly scale: number;
+  /** How the symbol is turned, as three rows of three. */
+  readonly turned: Float64Array;
+  /** How much of a unit of depth one pixel is worth: 1 through the distance from the lens to the image. */
+  readonly lens: number;
 }
 
 /** A symbol of some size and shape, as a camera sees it. */
@@ -37,6 +56,8 @@ export interface Grid extends Extent {
   readonly shape: Shape | null;
   /** Three rows of four, which take a point of the surface to one of the image. */
   readonly camera: Float64Array;
+  /** What the camera follows from, unless the symbol is flat. */
+  readonly pose: Pose | null;
 }
 
 /** A point of the symbol, in modules from its top left corner, and where it is in the image. Pixel centres are at whole and a half. */
@@ -45,18 +66,15 @@ export interface Landmark extends Point {
   readonly row: number;
 }
 
-/** Which numbers of the camera there are to find. The first of its last row is 1, and a flat symbol has no depth to look at. */
-const UNKNOWNS = {
-  flat: [0, 1, 2, 4, 5, 6, 9, 10],
-  bent: [0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11]
-} as const;
-const unknownsOf = (shape: Shape | null): readonly number[] =>
-  shape === null ? UNKNOWNS.flat : UNKNOWNS.bent;
+/** Which numbers of the camera there are to find for a flat symbol. The first of its last row is 1, and there is no depth to look at. */
+const UNKNOWNS = [0, 1, 2, 4, 5, 6, 9, 10] as const;
+/** What there is to find for one that is not: where its middle is, how large it is, how it is turned, how strong the lens is and where its middle is. Its shape is not among that. */
+const MOVES = 9;
 
 /** Scratch space for {@link surfaceAt}, which is called for every module. */
 const POINT = new Float64Array(4);
 
-/** Write where a point of the symbol is on its surface: 1, how far along the curve, how far across it, and how deep. In units of half the longer side, from the middle. */
+/** Write where a point of the symbol is on its surface: 1, how far along the curve, how far across it, and how deep. In units of half the longer side, from the middle. A shape has one size and one depth: what a camera may do is to move it, turn it and look at it from closer by. */
 const surfaceAt = (
   { columns, rows, shape }: Extent & { readonly shape: Shape | null },
   column: number,
@@ -75,10 +93,10 @@ const surfaceAt = (
   const { across, down, turn } = shape;
   const along = across * u + down * v;
   const s = (along * turn) ** 2;
-  // The sine of the angle and one less its cosine, by their series, so that there is no dividing by a turn of 0.
+  // The sine of the angle and one less its cosine, by their series, which takes less than working them out.
   POINT[1] = along * (1 - (s / 6) * (1 - (s / 20) * (1 - s / 42)));
   POINT[2] = across * v - down * u;
-  POINT[3] = along * along * (1 - (s / 12) * (1 - (s / 30) * (1 - s / 56)));
+  POINT[3] = along * along * (turn / 2) * (1 - (s / 12) * (1 - s / 30));
 };
 
 /** Where a point of the symbol is in the image. */
@@ -153,17 +171,135 @@ const isInSight = (grid: Grid): boolean => {
   return true;
 };
 
-/** How strongly a number that the landmarks do not settle is held at 0, and the same for the tilt of the depth, which hardly shows and is the first to go astray. */
-const HOLD = { any: 1e-6, depth: 1e-3 } as const;
+/** The camera for a pose. */
+const cameraOf = ({
+  centre,
+  x,
+  y,
+  scale,
+  turned: r,
+  lens
+}: Pose): Float64Array => {
+  const camera = new Float64Array(12);
+  camera[0] = x;
+  camera[4] = y;
+  camera[8] = 1;
+  for (let k = 0; k < 3; k++) {
+    const depth = scale * lens * r[6 + k];
+    camera[1 + k] = scale * r[k] + centre.x * depth;
+    camera[5 + k] = scale * r[3 + k] + centre.y * depth;
+    camera[9 + k] = depth;
+  }
+  return camera;
+};
 
-/** The grid of a symbol of this shape that comes nearest to all of the landmarks together, or `null` if none does that a camera could see. */
-export const gridThrough = (
+/** How far, in units of depth, a pixel of a camera as in a telephone is worth across an image so many pixels long, and the most that a lens may do. */
+const LENS = { usual: 0.5, most: 1.25 } as const;
+
+/** What each of the {@link MOVES} does to the twelve numbers of the camera, one row for each. */
+const movesOf = (
+  { centre, half, scale, turned: r, lens }: Pose,
+  camera: Float64Array
+): Float64Array => {
+  const moves = new Float64Array(MOVES * 12);
+  moves[0] = 1;
+  moves[12 + 4] = 1;
+  for (let k = 0; k < 3; k++) {
+    for (const row of [1, 5, 9]) moves[2 * 12 + row + k] = camera[row + k];
+    const write = (move: number, a: number, b: number, depth: number): void => {
+      const at = move * 12 + k;
+      moves[at + 1] = scale * a + centre.x * depth;
+      moves[at + 5] = scale * b + centre.y * depth;
+      moves[at + 9] = depth;
+    };
+    const strength = scale * lens;
+    write(3, 0, -r[6 + k], strength * r[3 + k]);
+    write(4, r[6 + k], 0, -strength * r[k]);
+    write(5, -r[3 + k], r[k], 0);
+    moves[7 * 12 + 1 + k] = half * strength * r[6 + k];
+    moves[8 * 12 + 5 + k] = half * strength * r[6 + k];
+    write(6, 0, 0, (scale / half) * r[6 + k]);
+  }
+  return moves;
+};
+
+/** Bring three rows of three back to being a turn, after they were moved a little. */
+const straighten = (r: Float64Array): Float64Array => {
+  const first = Math.hypot(r[0], r[1], r[2]);
+  const x = [r[0] / first, r[1] / first, r[2] / first];
+  const share = x[0] * r[3] + x[1] * r[4] + x[2] * r[5];
+  const y = [r[3] - share * x[0], r[4] - share * x[1], r[5] - share * x[2]];
+  const second = Math.hypot(y[0], y[1], y[2]);
+  for (let k = 0; k < 3; k++) y[k] /= second;
+  return Float64Array.of(
+    ...x,
+    ...y,
+    x[1] * y[2] - x[2] * y[1],
+    x[2] * y[0] - x[0] * y[2],
+    x[0] * y[1] - x[1] * y[0]
+  );
+};
+
+/** The same grid with what there is to find moved by so much. A flat one has the numbers of its camera moved, and one that is not its pose. */
+const movedBy = (grid: Grid, by: Float64Array): Grid => {
+  const { pose } = grid;
+  if (pose === null) {
+    const camera = grid.camera.slice();
+    for (const [k, unknown] of UNKNOWNS.entries()) camera[unknown] += by[k];
+    return { ...grid, camera };
+  }
+  const { centre, half, turned: r } = pose;
+  const [dx, dy, larger, a, b, c, stronger, right, down] = by;
+  const next: Pose = {
+    centre: { x: centre.x + right * half, y: centre.y + down * half },
+    half,
+    x: pose.x + dx,
+    y: pose.y + dy,
+    scale: pose.scale * Math.exp(Math.max(-0.5, Math.min(0.5, larger))),
+    turned: straighten(
+      r.map((value, i) => {
+        const k = i % 3;
+        if (i < 3) return value + b * r[6 + k] - c * r[3 + k];
+        if (i < 6) return value + c * r[k] - a * r[6 + k];
+        return value + a * r[3 + k] - b * r[k];
+      })
+    ),
+    lens: Math.max(0, Math.min(LENS.most / half, pose.lens + stronger / half))
+  };
+  return { ...grid, pose: next, camera: cameraOf(next) };
+};
+
+/** Turns what a point does to the twelve numbers of a camera into what it does to those that there are to find. */
+const createSlopes = ({
+  camera,
+  pose
+}: Grid): ((slopes: Float64Array, slope: Float64Array) => void) => {
+  if (pose === null) {
+    return (slopes, slope) => {
+      for (let k = 0; k < slope.length; k++) slope[k] = slopes[UNKNOWNS[k]];
+    };
+  }
+  const moves = movesOf(pose, camera);
+  return (slopes, slope) => {
+    for (let k = 0; k < MOVES; k++) {
+      let sum = 0;
+      for (let i = 0; i < 12; i++) sum += moves[k * 12 + i] * slopes[i];
+      slope[k] = sum;
+    }
+  };
+};
+const unknownsIn = ({ pose }: Grid): number =>
+  pose === null ? UNKNOWNS.length : MOVES;
+
+/** How strongly a number that the landmarks do not settle is held at 0. */
+const HOLD = 1e-6;
+
+/** The flat grid that comes nearest to all of the landmarks together. */
+const flatThrough = (
   { columns, rows }: Extent,
-  shape: Shape | null,
   landmarks: readonly Landmark[]
 ): Grid | null => {
-  const unknowns = unknownsOf(shape);
-  const count = unknowns.length;
+  const count = UNKNOWNS.length;
   const width = count + 1;
   // Measured from their middle and in units of their spread, to keep the equations well conditioned.
   const middle = { x: 0, y: 0 };
@@ -185,35 +321,241 @@ export const gridThrough = (
       terms[8 + k] = -goal * POINT[k];
     }
     for (let i = 0; i < count; i++) {
-      const term = terms[unknowns[i]];
+      const term = terms[UNKNOWNS[i]];
       if (term === 0) continue;
       for (let j = 0; j < count; j++) {
-        equations[i * width + j] += term * terms[unknowns[j]];
+        equations[i * width + j] += term * terms[UNKNOWNS[j]];
       }
       equations[i * width + count] += term * goal;
     }
   };
   for (const { column, row, x, y } of landmarks) {
-    surfaceAt({ columns, rows, shape }, column, row);
+    surfaceAt({ columns, rows, shape: null }, column, row);
     add(0, (x - middle.x) / spread);
     add(4, (y - middle.y) / spread);
   }
-  for (const [i, unknown] of unknowns.entries()) {
-    const hold = unknown === 11 ? HOLD.depth : HOLD.any;
-    equations[i * width + i] += hold * landmarks.length;
+  for (let i = 0; i < count; i++) {
+    equations[i * width + i] += HOLD * landmarks.length;
   }
   const found = solve(equations, count);
   if (found === null) return null;
 
   const camera = new Float64Array(12);
   camera[8] = 1;
-  for (const [i, unknown] of unknowns.entries()) camera[unknown] = found[i];
+  for (const [i, unknown] of UNKNOWNS.entries()) camera[unknown] = found[i];
   for (let k = 0; k < 4; k++) {
     camera[k] = camera[k] * spread + middle.x * camera[8 + k];
     camera[4 + k] = camera[4 + k] * spread + middle.y * camera[8 + k];
   }
-  const grid = { columns, rows, shape, camera };
-  return isInSight(grid) ? grid : null;
+  return { columns, rows, shape: null, camera, pose: null };
+};
+
+/** The product of two turns, each as three rows of three. */
+const times = (a: Float64Array, b: Float64Array): Float64Array =>
+  a.map((_, i) => {
+    const row = i - (i % 3);
+    const k = i % 3;
+    return a[row] * b[k] + a[row + 1] * b[3 + k] + a[row + 2] * b[6 + k];
+  });
+
+/** Lay a surface so that it touches a flat grid at one point of the symbol, and is as large and turned the same way there. */
+const touching = (
+  { width, height }: ImageSize,
+  flat: Grid,
+  shape: Shape,
+  column: number,
+  row: number
+): Grid | null => {
+  const { columns, rows, camera: c } = flat;
+  const centre = { x: width / 2, y: height / 2 };
+  const half = Math.max(width, height) / 2;
+  const lens = LENS.usual / half;
+  surfaceAt(flat, column, row);
+  const [, u, v] = POINT;
+  const depth = c[8] + c[9] * u + c[10] * v;
+  const x = (c[0] + c[1] * u + c[2] * v) / depth;
+  const y = (c[4] + c[5] * u + c[6] * v) / depth;
+
+  // Turn the camera until it looks straight at the point.
+  const dx = (x - centre.x) * lens;
+  const dy = (y - centre.y) * lens;
+  const far = Math.hypot(dx, dy, 1);
+  const [ax, ay, az] = [dx / far, dy / far, 1 / far];
+  const less = 1 / (1 + az);
+  const aim = Float64Array.of(
+    1 - ax * ax * less,
+    -ax * ay * less,
+    ax,
+    -ax * ay * less,
+    1 - ay * ay * less,
+    ay,
+    -ax,
+    -ay,
+    az
+  );
+  const m11 = far * (aim[0] - dx * aim[6]);
+  const m12 = far * (aim[1] - dx * aim[7]);
+  const m21 = far * (aim[3] - dy * aim[6]);
+  const m22 = far * (aim[4] - dy * aim[7]);
+  const size = m11 * m22 - m12 * m21;
+  const straight = (alongX: number, alongY: number): [number, number] => [
+    (m22 * alongX - m12 * alongY) / size,
+    (m11 * alongY - m21 * alongX) / size
+  ];
+  // A module to the right and one down as it sees them. What is turned away looks shorter one way and as long the other.
+  const [p1, p2] = straight(
+    (c[1] - x * c[9]) / depth,
+    (c[5] - y * c[9]) / depth
+  );
+  const [q1, q2] = straight(
+    (c[2] - x * c[10]) / depth,
+    (c[6] - y * c[10]) / depth
+  );
+  const square = p1 * p1 + p2 * p2 + q1 * q1 + q2 * q2;
+  const area = p1 * q2 - p2 * q1;
+  const longest = Math.sqrt(
+    (square + Math.sqrt(Math.max(0, square * square - 4 * area * area))) / 2
+  );
+  let p3 = Math.sqrt(Math.max(0, 1 - (p1 * p1 + p2 * p2) / longest ** 2));
+  let q3 = Math.sqrt(Math.max(0, 1 - (q1 * q1 + q2 * q2) / longest ** 2));
+  if (p1 * q1 + p2 * q2 > 0) q3 = -q3;
+  // It may be turned that much either way, and what gets smaller says which.
+  if (p3 * c[9] + q3 * c[10] < 0) [p3, q3] = [-p3, -q3];
+  const seen = straighten(
+    Float64Array.of(p1, p2, p3 * longest, q1, q2, q3 * longest, 0, 0, 0)
+  );
+
+  // The same for the surface itself at that point.
+  const { across, down, turn } = shape;
+  const angle = (across * u + down * v) * turn;
+  const [sine, cosine] = [Math.sin(angle), Math.cos(angle)];
+  const surface = straighten(
+    Float64Array.of(
+      across * cosine,
+      -down,
+      across * sine,
+      down * cosine,
+      across,
+      down * sine,
+      0,
+      0,
+      0
+    )
+  );
+  // Each has a direction to a row, so one of them is turned over by reading it by columns.
+  const upright = seen.map((_, i) => seen[(i % 3) * 3 + Math.trunc(i / 3)]);
+  const turned = times(aim, times(upright, surface));
+
+  surfaceAt({ columns, rows, shape }, column, row);
+  const unit = longest * lens;
+  const [mx, my, mz] = [ax, ay, az].map(
+    (at, i) =>
+      at -
+      unit *
+        (turned[3 * i] * POINT[1] +
+          turned[3 * i + 1] * POINT[2] +
+          turned[3 * i + 2] * POINT[3])
+  );
+  if (!(mz > LEAST_DEPTH)) return null;
+  const pose: Pose = {
+    centre,
+    half,
+    x: centre.x + mx / mz / lens,
+    y: centre.y + my / mz / lens,
+    scale: longest / mz,
+    turned,
+    lens
+  };
+  return { columns, rows, shape, pose, camera: cameraOf(pose) };
+};
+
+/** Rounds of moving a surface to its landmarks, and how strongly the lens is held at what is usual meanwhile. */
+const LANDMARK_ROUNDS = 8;
+const HOLDS = [
+  [6, 0.02],
+  [7, 0.002],
+  [8, 0.002]
+] as const;
+
+/** The grid of a symbol of this shape that comes nearest to all of the landmarks together, or `null` if none does that a camera could see. The shape stays as it is, and only the camera is moved. How near that comes is not handed on, because shapes must not be put in order or chosen by it: a few landmarks are met about as well by many shapes. {@link layShapes} goes by how the patterns show. */
+export const gridThrough = (
+  image: ImageSize,
+  extent: Extent,
+  shape: Shape | null,
+  landmarks: readonly Landmark[]
+): Grid | null => {
+  const flat = flatThrough(extent, landmarks);
+  if (flat === null) return null;
+  if (shape === null) return isInSight(flat) ? flat : null;
+  let column = 0;
+  let row = 0;
+  for (const landmark of landmarks) {
+    column += landmark.column / landmarks.length;
+    row += landmark.row / landmarks.length;
+  }
+  let grid = touching(image, flat, shape, column, row);
+  if (grid === null) return null;
+
+  const width = MOVES + 1;
+  const slopes = new Float64Array(12);
+  const slope = new Float64Array(MOVES);
+  let least = Infinity;
+  let best = grid;
+  let pull = new Float64Array(0);
+  let caution = 1e-3;
+  for (let round = 0; round < LANDMARK_ROUNDS; round++) {
+    const { camera: c } = grid;
+    const slopesFor = createSlopes(grid);
+    const equations = new Float64Array(MOVES * width);
+    let sum = 0;
+    for (const landmark of landmarks) {
+      const at = placeOn(grid, landmark.column, landmark.row);
+      const depth: number =
+        c[8] + c[9] * POINT[1] + c[10] * POINT[2] + c[11] * POINT[3];
+      for (const isDown of [false, true]) {
+        const off = isDown ? landmark.y - at.y : landmark.x - at.x;
+        sum += off * off;
+        slopes.fill(0);
+        for (let k = 0; k < 4; k++) {
+          slopes[(isDown ? 4 : 0) + k] = POINT[k] / depth;
+          slopes[8 + k] = (-(isDown ? at.y : at.x) * POINT[k]) / depth;
+        }
+        slopesFor(slopes, slope);
+        for (let k = 0; k < MOVES; k++) {
+          for (let l = 0; l < MOVES; l++) {
+            equations[k * width + l] += slope[k] * slope[l];
+          }
+          equations[k * width + MOVES] += slope[k] * off;
+        }
+      }
+    }
+    if (sum < least) {
+      if (sum > 0.999 * least) {
+        best = grid;
+        break;
+      }
+      least = sum;
+      best = grid;
+      pull = equations;
+      caution /= 5;
+    } else {
+      caution *= 10;
+      if (caution > 10) break;
+    }
+    const damped = pull.slice();
+    for (let k = 0; k < MOVES; k++) {
+      damped[k * width + k] = damped[k * width + k] * (1 + caution) + 1e-9;
+    }
+    for (const [k, hold] of HOLDS) {
+      damped[k * width + k] +=
+        hold * landmarks.length * (best.pose?.scale ?? 1) ** 2;
+    }
+    const by = solve(damped, MOVES);
+    if (by === null) break;
+    grid = movedBy(best, by);
+    if (!isInSight(grid)) break;
+  }
+  return isInSight(best) ? best : null;
 };
 
 /** Grey level between pixels, whose centres are at whole and a half. */
@@ -337,7 +679,7 @@ const CAUTION = { first: 0.01, least: 0.001, most: 100 } as const;
 /**
  * Move the camera to where the patterns show best.
  *
- * All pairs of all patterns pull on the same dozen numbers, each by how much of its contrast is missing, up to all of it, so that a glint or a scratch on one pattern does not outvote the others.
+ * All pairs of all patterns pull on the same few numbers, each by how much of its contrast is missing, up to all of it, so that a glint or a scratch on one pattern does not outvote the others.
  */
 export const settle = (
   image: GrayImage,
@@ -348,8 +690,7 @@ export const settle = (
   /** The most rounds of moving it, the first of which only looks at where it is. */
   rounds = ROUNDS
 ): Settled => {
-  const unknowns = unknownsOf(start.shape);
-  const count = unknowns.length;
+  const count = unknownsIn(start);
   const width = count + 1;
   const scale = scaleOf(start);
   // Where on the surface each place is, which moving the camera does not change.
@@ -377,6 +718,7 @@ export const settle = (
 
   for (let round = 0; round < rounds; round++) {
     const { camera: c } = grid;
+    const slopesFor = createSlopes(grid);
     const equations = new Float64Array(count * width);
     const h = Math.max(0.5, reach * scale);
     let sum = 0;
@@ -425,7 +767,7 @@ export const settle = (
       sum += weight * Math.max(-1, Math.min(1, difference));
       if (difference >= 1) continue;
       const missing = weight * Math.min(1, 1 - difference);
-      for (let k = 0; k < count; k++) slope[k] = slopes[unknowns[k]];
+      slopesFor(slopes, slope);
       for (let k = 0; k < count; k++) {
         const weighted = weight * slope[k];
         for (let l = k; l < count; l++) {
@@ -455,9 +797,7 @@ export const settle = (
     }
     const by = solve(damped, count);
     if (by === null) break;
-    const camera = best.grid.camera.slice();
-    for (const [k, unknown] of unknowns.entries()) camera[unknown] += by[k];
-    grid = { ...start, camera };
+    grid = movedBy(best.grid, by);
     if (!isInSight(grid)) break;
   }
   return best;
@@ -478,9 +818,10 @@ const moveToEdges = (
   pairs: Pairs,
   contrast: number
 ): Grid | null => {
-  const unknowns = unknownsOf(grid.shape);
-  const count = unknowns.length;
+  const count = unknownsIn(grid);
   const width = count + 1;
+  const slopesFor = createSlopes(grid);
+  const slope = new Float64Array(count);
   const slopes = new Float64Array(12);
   const equations = new Float64Array(count * width);
   const most = FAR_OFF * scaleOf(grid);
@@ -528,10 +869,11 @@ const moveToEdges = (
       slopes[8 + k] = -((nx * x + ny * y) * POINT[k]) / depth;
     }
     const weight = pairs[i + 4] * Math.min(1, most / Math.abs(goal));
+    slopesFor(slopes, slope);
     for (let k = 0; k < count; k++) {
-      const weighted = weight * slopes[unknowns[k]];
+      const weighted = weight * slope[k];
       for (let l = 0; l < count; l++) {
-        equations[k * width + l] += weighted * slopes[unknowns[l]];
+        equations[k * width + l] += weighted * slope[l];
       }
       equations[k * width + count] += weighted * goal;
     }
@@ -541,9 +883,7 @@ const moveToEdges = (
   }
   const by = solve(equations, count);
   if (by === null) return null;
-  const camera = grid.camera.slice();
-  for (const [k, unknown] of unknowns.entries()) camera[unknown] += by[k];
-  const moved = { ...grid, camera };
+  const moved = movedBy(grid, by);
   return isInSight(moved) ? moved : null;
 };
 
@@ -602,17 +942,65 @@ export const apart = (one: Grid, other: Grid): number => {
   return most / scaleOf(one);
 };
 
-/** Ways for a symbol to curve that are on the list, over half a turn. The other half is the same again. */
+/** The patterns show this well through a grid that is right in an image with nothing wrong with it. */
+const CLEARLY = 0.9;
+/** How much better they have to show through one shape than through another for it to be the likelier. */
+const BETTER = 0.03;
+
+/** The list. There are so many ways for a symbol to curve, over half a turn, as the other half is the same again. For each there are so many turns up to the tightest, bulging and hollow. The ends of a symbol that curves more tightly are out of sight. It is the same list for every image, and what is on it is laid as it is: between two entries there is nothing. */
 const WAYS = 16;
-/** How tightly it may curve. Two are enough to tell the ways apart by: how deep a symbol bends is for the camera to say, and all that is left for this is how much narrower its modules get towards the ends. */
-const TURNS = [0, 1] as const;
-/** How tightly it may curve besides, which is only laid for the likeliest way. */
-const FINER = [0.5, 0.75] as const;
-/** How far apart the ways are that are laid first, and then to either side of the best so far. */
-const FIRST = 4;
+const TURNS = 128;
+const TIGHTEST = 1.4;
+const shapeAt = (way: number, turn: number): Shape => {
+  const angle = (way * Math.PI) / WAYS;
+  return {
+    across: Math.cos(angle),
+    down: Math.sin(angle),
+    turn: (turn * TIGHTEST) / TURNS
+  };
+};
+
+/** What of it is laid first: so many of the ways, as far apart as they go, with one turn each and the same hollow. */
+interface Round {
+  readonly ways: number;
+  readonly turn: number;
+}
+const FIRST: readonly Round[] = [
+  { ways: 4, turn: 32 },
+  { ways: 4, turn: 80 }
+];
+/** The same for a search that is to be thorough. The tighter it curves, the closer together the ways have to be for one to be near enough. */
+const THOROUGH: readonly Round[] = [
+  { ways: 4, turn: 32 },
+  { ways: 8, turn: 80 }
+];
+/** The same for a symbol that is more than twice as long as it is wide. If it curves the other way, or aslant, that bends it by little. */
+const FIRST_NARROW: readonly Round[] = [
+  { ways: 1, turn: 32 },
+  { ways: 1, turn: 56 },
+  { ways: 1, turn: 80 }
+];
+const NARROW = 2;
+/** What has more modules than this both ways is laid with a gentler turn first, and with the others only if the search is to be thorough. It is seldom wrapped tightly, and shows a little of it as well as what is small shows more. */
+const LARGE = 100;
+const GENTLE: Round = { ways: 4, turn: 6 };
+/** How far to either side of the best way so far to look, one after the other. */
 const BESIDE = [2, 1] as const;
+/** The turns to either side of the best are looked at by steps that are halved, for as long as one of them, in radians times modules, is more than this. At four to a module of depth, less does not show. */
+const FINEST = 2;
 /** Grids that are nowhere farther apart than this, in modules, read the same. */
 const SAME = 0.25;
+
+/** What a symbol of some size is laid over first, up to where one of them fits. */
+const firstRounds = (
+  { columns, rows }: Extent,
+  isThorough: boolean
+): readonly Round[] => {
+  const shorter = Math.min(columns, rows);
+  if (Math.max(columns, rows) > NARROW * shorter) return FIRST_NARROW;
+  if (shorter <= LARGE) return isThorough ? THOROUGH : FIRST;
+  return isThorough ? [GENTLE, ...THOROUGH] : [GENTLE];
+};
 
 /** Lays one symbol, flat or over a shape, by the same landmarks every time. Returns `null` if it cannot be seen like that. */
 export type Layer = (shape: Shape | null) => Settled | null;
@@ -620,45 +1008,72 @@ export type Layer = (shape: Shape | null) => Settled | null;
 /**
  * Lay a symbol over the shapes on the list, and return the grids by how well the patterns show through them, the best first.
  *
- * There can be several layers, when it is open what the landmarks are. All of them are asked for a few ways to curve that are well apart, then the one that laid the best of those for the ways to either side of it, and in the end for the best way curving more and less tightly. Grids that are the same as another that is better, or as one of `known`, are left out. If `expired` turns true, what there is by then has to do.
+ * That order must come from the figure for the patterns and nothing else, and never from how near a grid comes to its landmarks.
+ *
+ * There can be several layers, when it is open what the landmarks are. All of them are asked for a few entries that are well apart, then the one that laid the best of those for the ways to either side of it, and in the end for the best way with more and less of a turn. Grids that are the same as another that is better, or as one of `known`, are left out. If `expired` turns true, what there is by then has to do. A search that is not `isThorough` is for when there is more to look at in the image, and is done again with the rest if nothing comes of that.
  */
 export const layShapes = (
+  extent: Extent,
   layers: readonly Layer[],
   known: readonly Grid[],
-  expired: () => boolean
+  expired: () => boolean,
+  isThorough = true
 ): Settled[] => {
   if (!SHAPES.isOn) return [];
-  const laid: Array<Settled & { readonly way: number; readonly lay: Layer }> =
-    [];
+  const { columns, rows } = extent;
+  const size = Math.max(columns, rows);
+  // The way along the longer side.
+  const lengthwise = columns < rows ? WAYS / 2 : 0;
+  const laid: Array<
+    Settled & {
+      readonly way: number;
+      readonly turn: number;
+      readonly lay: Layer;
+    }
+  > = [];
   let isLate = false;
   const tryOut = (lay: Layer, way: number, turn: number): void => {
     isLate ||= expired();
-    if (isLate) return;
-    const angle = (way * Math.PI) / WAYS;
-    const shape = { across: Math.cos(angle), down: Math.sin(angle), turn };
-    const settled = lay(shape);
-    if (settled !== null) laid.push({ ...settled, way, lay });
-  };
-
-  for (let way = 0; way < WAYS; way += FIRST) {
-    for (const turn of TURNS) {
-      for (const lay of layers) tryOut(lay, way, turn);
+    if (isLate || Math.abs(turn) > TURNS) return;
+    if (
+      laid.some(
+        (one) => one.lay === lay && one.way === way && one.turn === turn
+      )
+    ) {
+      return;
     }
-  }
+    const settled = lay(shapeAt(way, turn));
+    if (settled !== null) laid.push({ ...settled, way, turn, lay });
+  };
   const byScore = (a: Settled, b: Settled): number => b.score - a.score;
-  laid.sort(byScore);
-  if (laid.length === 0) return [];
-  for (const beside of BESIDE) {
-    const [{ lay, way }] = laid;
-    for (const turn of TURNS) {
-      tryOut(lay, way - beside, turn);
-      tryOut(lay, way + beside, turn);
+
+  for (const { ways, turn } of firstRounds(extent, isThorough)) {
+    for (let way = 0; way < WAYS; way += WAYS / ways) {
+      for (const either of [turn, -turn]) {
+        for (const lay of layers) tryOut(lay, lengthwise + way, either);
+      }
     }
     laid.sort(byScore);
+    // Where little is printed on every symbol of a size, it shows clearly through any of them.
+    const [first, second] = laid.map(({ score }) => score);
+    if (first > CLEARLY && first > second + BETTER) break;
   }
-  const [{ lay: suited, way: likeliest }] = laid;
-  for (const turn of FINER) tryOut(suited, likeliest, turn);
-  laid.sort(byScore);
+  if (laid.length === 0) return [];
+  for (const beside of BESIDE) {
+    const [{ lay, way, turn }] = laid;
+    for (const by of [-beside, beside]) tryOut(lay, way + by, turn);
+    laid.sort(byScore);
+  }
+  const finest = Math.max(1, (FINEST * TURNS) / (TIGHTEST * size));
+  let step = 2 ** Math.round(Math.log2(Math.abs(laid[0].turn) / 2));
+  for (; step >= finest; step /= 2) {
+    const [{ lay, way, turn }] = laid;
+    for (const by of [step, -step]) {
+      tryOut(lay, way, turn + by);
+      laid.sort(byScore);
+      if (laid[0].turn !== turn) break;
+    }
+  }
 
   const distinct: Settled[] = [];
   for (const { grid, score } of laid) {
@@ -671,20 +1086,15 @@ export const layShapes = (
   return distinct;
 };
 
-/** The patterns show this well through a grid that is right in an image with nothing wrong with it. */
-const CLEARLY = 0.9;
-/** How much better they have to show through one shape than through another for it to be the likelier. */
-const BETTER = 0.03;
-
 /** The grid to outline a symbol by that was read through `read`. Error correction makes up for a flat grid on what is not quite flat, and its corners are then modules off, so if the patterns show better through one of the shapes, it is that one. */
 export const outlineGrid = (
   layers: readonly Layer[],
   read: Settled,
   expired: () => boolean
 ): Grid => {
-  if (read.score > CLEARLY) return read.grid;
-  const best = layShapes(layers, [read.grid], expired).at(0);
-  return best !== undefined && best.score > read.score + BETTER
-    ? best.grid
-    : read.grid;
+  const { grid, score } = read;
+  if (score > CLEARLY) return grid;
+  const isSmall = Math.min(grid.columns, grid.rows) <= LARGE;
+  const best = layShapes(grid, layers, [grid], expired, isSmall).at(0);
+  return best !== undefined && best.score > score + BETTER ? best.grid : grid;
 };

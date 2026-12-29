@@ -118,7 +118,7 @@ describe(`steps that take long enough to overrun`, () => {
     () => {
       // WHY: they take the longest of all that is done to a symbol before it is read, and one that was laid may still read it.
       const patient = runsOutAt(Infinity);
-      layShapes(LAYERS, [], patient.expired);
+      layShapes(flat(), LAYERS, [], patient.expired);
       expect(patient.looks()).toBeGreaterThanOrEqual(8);
 
       const clock = runsOutAt(4);
@@ -129,7 +129,9 @@ describe(`steps that take long enough to overrun`, () => {
           return lay(shape);
         }
       );
-      expect(layShapes(counted, [], clock.expired).length).toBeGreaterThan(0);
+      expect(
+        layShapes(flat(), counted, [], clock.expired).length
+      ).toBeGreaterThan(0);
       expect(laid).toBe(3);
     }
   );

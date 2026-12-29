@@ -122,13 +122,30 @@ export const findersOf = (
   ];
 };
 
+/** With more patterns than this, how large and how turned each alignment pattern is adds nothing but time. With fewer, a piece of data that passed for a finder would outweigh them. */
+const MANY = 12;
+/** What there is of these patterns to lay a grid through: their corners, or of an alignment pattern only the middle where there are many. */
+const landmarksOf = (anchors: readonly Anchor[]): Landmark[] =>
+  anchors.flatMap((anchor) => {
+    const { pose, column, row, reach } = anchor;
+    return anchors.length > MANY && reach < FINDER_CENTER
+      ? [{ column, row, x: pose.x + 0.5, y: pose.y + 0.5 }]
+      : cornersOf(anchor);
+  });
+
 /** The grid of a symbol of this shape that comes nearest to all of these patterns, without a look at the image. */
 export const laidThrough = (
+  image: GrayImage,
   anchors: readonly Anchor[],
   size: number,
   shape: Shape | null
 ): Grid | null =>
-  gridThrough({ columns: size, rows: size }, shape, anchors.flatMap(cornersOf));
+  gridThrough(
+    image,
+    { columns: size, rows: size },
+    shape,
+    landmarksOf(anchors)
+  );
 
 /** Difference in brightness between the dark and the light of the finders, the middle one of the three. */
 const contrastOf = (
@@ -230,7 +247,7 @@ export const createLayers = (
     // A piece of data can pass for a finder too, and where there are other patterns to go by, they show it.
     const all = [...findersOf(trio, size), ...anchors];
     let kept = all;
-    let grid = laidThrough(kept, size, shape);
+    let grid = laidThrough(image, kept, size, shape);
     for (let trim = 0; trim < TRIMS && grid !== null; trim++) {
       if (anchors.length < 2) break;
       const from = grid;
@@ -244,7 +261,7 @@ export const createLayers = (
       const next = all.filter((_, i) => off[i] <= most);
       if (next.length === kept.length) break;
       kept = next;
-      grid = laidThrough(kept, size, shape);
+      grid = laidThrough(image, kept, size, shape);
     }
     return grid === null ? null : settle(image, grid, pairs, contrast);
   };
