@@ -118,7 +118,7 @@ after stages 1 and 2 hold.
 
 ## From pixels to modules
 
-The first decoder thresholded the image, looked for a symbol in the black and white result, and retried with other filters when that failed. It reached 77.7% of the corpus. The present one reads 96.1%, in about a ninth of the time, by not trusting the threshold with anything but a guess at where the finders are. Results by category, what was tried and what is left are in [qr-coverage.md](qr-coverage.md).
+The first decoder thresholded the image, looked for a symbol in the black and white result, and retried with other filters when that failed. It reached 77.7% of the corpus. The present one reads 95.8%, in about a ninth of the time, by not trusting the threshold with anything but a guess at where the finders are. Results by category, what was tried and what is left are in [qr-coverage.md](qr-coverage.md).
 
 1. **Finders** (`finders.ts`). The image is thresholded at half size, full size, a quarter and an eighth. Rows that cross something shaped 1:3:1 are gathered and scored by the rings around them in 16 directions, the places that many rows cross first. The rest, which on a textured background is thousands, wait until those have been tried. The outer ring is not required to be 1 module wide, since without a quiet zone it merges with what is next to it.
 2. **Trios** (`trios.ts`). Three finders are ranked by how well they could be one symbol. Distances are counted in modules along the line between two finders, which survives perspective, and the timing pattern between them has the last word. When only two are good, the third is searched for where a symbol would have it.
@@ -143,31 +143,95 @@ Only when that fails for every candidate are the exhaustive steps taken: a dense
 
 A label, a fingertip or a glint takes out one compact part of a symbol. Error correction repairs twice as much of it when told which codewords to do without, so it pays to know where that part is. `patches.ts` does not look for it in the image.
 
-Larger symbols are dealt out to several blocks, with the codewords of one lying between those of the others. When some of them can be repaired and others not, the ones that can show which of their codewords were wrong. Whatever touches those in print is likely to be under the same thing, so it is done without first, and what that repairs shows more. This follows damage of any shape. With a scratch across them it repairs 88% of 5-Q grids where guesses alone repair 83%, and 62% of 7-M for 56%. Under a square patch it adds less than one in a hundred, and among the photographs one. Then comes guessing:
+Larger symbols are dealt out to several blocks, with the codewords of one lying between those of the others. When some of them can be repaired and others not, the ones that can show which of their codewords were wrong. Whatever touches those in print is likely to be under the same thing, so it is done without first, and what that repairs shows more. This follows damage of any shape. When it was added, with a scratch across them it repaired 88% of 5-Q grids where guesses alone repaired 83%, and 62% of 7-M for 56%. Then comes guessing:
 
 1. **Lay a square over the symbol**, at one place after another, about a third of its side apart. Strips along each side and along two opposite ones are laid as well, because that is what a curved label turns out of sight.
 2. **Let each out** until it has as many codewords under it as a block can spare, then three quarters as many and half as many, for a symbol that is also damaged elsewhere.
-3. **Do without the codewords under it, and repair.** A guess that misses leaves more damage than can be repaired and comes to nothing. One that has nearly all of the damage under it gives a block that adds up.
-4. **Try on the other blocks what helped with one**, since the same thing lies over all of them.
+3. **Do without the codewords under it, and repair every block that is left.** A guess that misses leaves more damage than can be repaired and comes to nothing. What lies over a symbol lies in one place, so a guess that repairs one block and not the next does not count.
 
-A repair by a guess has to leave 18 bits, as any other, and one more for every doubling of the number of guesses, which is 64 at most in symbols with fewer than 16 check codewords to a block and 256 in others. One that goes by a repaired block has to leave as much as the most guesses would. All of them together are then as unlikely to go wrong as one repair is.
+There are at most 64 guesses in symbols with fewer than 16 check codewords to a block, and 256 in others. A repair by a guess has to leave 18 bits, as any other, and 6 or 8 more.
+
+**What all guesses may go wrong is added up.** How likely a guess is to make random codewords add up follows from how many it leaves out and how many errors it may still repair. That is summed over every guess at every block of every reading of an image: grids laid differently, with blur taken out and without, under both of the likeliest formats, mirrored or not. Once the sum would pass 2 to the power of -18, which is what a single repair is allowed, there are no more guesses in that image. So all guesses in one image together are no likelier to go wrong than one repair is allowed to be. That is said of the guesses only. The repairs that need none, and those that go by a repaired block, are made on every grid that is laid as well. There can be dozens of those in an image, and each has its own chance on top.
+
+**Guessing comes last.** It takes longer than anything else that is done with a grid, so what did not read is kept, and gone back to when cheaper things have been tried: one reading after the first grid of a symbol, two after the symbol has been given up, and what is left at the end, starting with those whose known modules look best. The same codewords are not guessed at twice in one image, and there are no more guesses after 13,000 codewords, which is eight goes at the largest Aztec code and hundreds at a small QR code.
 
 Micro QR, Data Matrix and Aztec do the same with the same code. PDF417 does not. What lies over one of its codewords mostly keeps it from being read as a codeword at all, so which ones to do without is known, and guesses read 4 more of 576 drawings.
 
-**It can be taken out.** The readers know two functions of that file. With `repairCovered` returning `false` and `unreadOf` returning nothing they go by error correction alone, and `covered-symbols.spec.ts` runs all of them that way as well.
+**It can be turned off.** `GUESSING` in `patches.ts` is the one switch. With it off the readers go by error correction alone, and everything compiles, lints and passes as it is. The tests of what is guessed are then skipped: those of guesses and of codewords that nothing was read of in `patches.spec.ts`, the first group of `covered-symbols.spec.ts` and what stops guessing there, and one each in `aztec.spec.ts`, `aztec-decoder.spec.ts`, `misreads.spec.ts` and `pdf417.spec.ts`, and two in `data-matrix-decoder.spec.ts`. The one in `data-matrix.spec.ts` of the largest size leaves out its half about guesses. The rest of `covered-symbols.spec.ts` runs all readers without it whether it is on or off.
 
-**What went before** was to do without the codewords whose modules were nearest to the threshold between dark and light, a few more at a time. On drawings of symbols, plain and damaged in the ways that a label, a finger, a fold, a glint, a shadow, blur and grain damage them, and with no wrong text from any of the three:
+### Two labels in one grid
 
-| Symbols                             | Drawings | Error correction alone | Before | Now   |
-| ----------------------------------- | -------- | ---------------------- | ------ | ----- |
-| QR                                  | 2,100    | 1,575                  | 1,720  | 1,720 |
-| Data Matrix                         | 2,100    | 1,343                  | 1,409  | 1,482 |
-| Aztec                               | 2,100    | 1,854                  | 1,895  | 1,914 |
-| Micro QR                            | 1,700    | 1,534                  | 1,552  | 1,559 |
-| PDF417                              | 1,100    | 979                    | 997    | 991   |
-| PDF417, with a large part of it hit | 300      | 114                    | 175    | 168   |
+Where one label is stuck over part of another of the same size, and lines up with it, a grid has some of its codewords from the one and some from the other. Nothing in a QR code or a Data Matrix says that its blocks belong together. So one block can be repaired to what the first label says and the next to what the second does, every block is sound, and the text is on neither. This happened before there were guesses, to labels that differ in a few characters, and guesses had made it more likely.
 
-Those are without a limit on time, but for the seven kinds of QR drawing that are damaged the most, which had three seconds. In QR it is even: more under a patch or a glint, and fewer with a logo in the middle, 90 of 100 for 93, an edge cut off, 84 for 88, or a shadow, 97 for 99. Of the photographs it reads five fewer, four of them damaged and one with a glint. The sets that are held out have not been read with it.
+What was repaired shows it. The blocks lie between each other in print, so whatever damages a symbol makes mistakes in the same places in all of them. With two labels, the blocks that went to the first have their mistakes where the second one shows, and the others have theirs where the first one does. `agreement.ts` looks at that whenever a symbol of several blocks has been repaired, whichever way it was, and refuses it if they do not agree:
+
+1. **Two blocks are looked at if they had many mistakes between them**: at least 0.85 times one more than the number of check codewords. Two versions of a block differ in more codewords than it has check codewords, and what the one block has wrong and what the other has wrong make up about that much. A symbol with fewer mistakes is never refused, wherever they are.
+2. **For each mistake, how much is wrong round about**: the four nearest codewords of the same block, and one more that counts as wrong as often as the whole block is.
+3. **And the two nearest codewords of the other block.** If the same thing damaged both, they are wrong as often as that. If the other went to a different label they are sound, but for one in five. The bits of evidence for the second over the first are added up over the mistakes of both blocks.
+4. **A symbol is refused at over 6 bits**, which is 64 to one, and one more for every doubling of the number of pairs that are looked at.
+
+Blocks stay repaired from one grid to the next, so each is judged by the grid under which it had the fewest mistakes. Judged by the last one, a symbol that was refused came to be believed as soon as a grid was laid so badly that everything was wrong everywhere, and that happened to 1 in 260 pictures of two labels that differ in a few characters.
+
+Wrong texts per million mixtures, made up as grids of modules and cut straight, at a slant or as a square. "First version" is with guesses that were made for each block by itself and nothing compared:
+
+| Mixture of two labels                                 | Mixtures | Before guesses | First version | Now | Now, with guesses off |
+| ----------------------------------------------------- | -------- | -------------- | ------------- | --- | --------------------- |
+| QR, 1 to 3 characters differ, 5-H                     | 260,240  | 5,287          | 4,623         | 0   | 0                     |
+| 7-H                                                   | 201,024  | 8,969          | 4,860         | 0   | 0                     |
+| 10-H                                                  | 125,392  | 9,251          | 10,104        | 0   | 0                     |
+| 5-Q                                                   | 311,040  | 3,215          | 11,111        | 23  | 0                     |
+| 7-Q                                                   | 209,232  | 7,671          | 17,521        | 382 | 143                   |
+| 6-M                                                   | 238,144  | 2,196          | 20,248        | 25  | 0                     |
+| 8-M                                                   | 168,512  | 5,287          | 15,572        | 24  | 24                    |
+| 10-M                                                  | 121,008  | 2,388          | 4,603         | 0   | 0                     |
+| QR, nothing in common, 3-H                            | 144,448  | 0              | 7,532         | 0   | 0                     |
+| 5-H                                                   | 106,048  | 0              | 18,454        | 0   | 0                     |
+| 7-H                                                   | 69,424   | 0              | 18,207        | 0   | 0                     |
+| 10-H                                                  | 38,128   | 0              | 17,205        | 0   | 0                     |
+| 5-Q                                                   | 112,416  | 0              | 0             | 0   | 0                     |
+| the same, a square of it, 5-H to 10-H                 | 371,296  | 0              | 2,085         | 0   | 0                     |
+| Data Matrix, 1 to 3 characters differ, 52x52 to 88x88 | 190,288  | 152            | 615           | 0   | 0                     |
+
+Most of what is left is in 7-Q, which has six blocks.
+
+The same in pictures, four pixels to a module with a little grain, through `createQrDecoder` with 120ms. A picture is a harder test than a grid, since many grids are laid on it and each is another chance. Texts on neither label:
+
+| Two labels                                         | Pictures | Before guesses | First version | Now |
+| -------------------------------------------------- | -------- | -------------- | ------------- | --- |
+| Nothing in common, 5-H, 7-H and 10-H, same mask    | 11,784   | 0              | 188           | 0   |
+| Nothing in common, 5-H and 7-H, the encoder's mask | 10,349   | 0              | 19            | 0   |
+| 1 to 5 characters differ, 5-H, same mask           | 8,566    | 86             | 119           | 0   |
+| 5-Q                                                | 10,122   | 47             | 259           | 2   |
+| 6-M                                                | 7,850    | 27             | 237           | 2   |
+| 1 to 5 characters differ, 5-H, the encoder's mask  | 4,545    | 15             | 23            | 0   |
+| 5-Q                                                | 3,830    | 7              | 40            | 1   |
+| 6-M                                                | 3,165    | 2              | 34            | 0   |
+
+**What it costs.** Grids with a square of random modules over them and single errors elsewhere, as many as can just be repaired or not: of those that are repaired rightly it refuses 0.35 in 100 at 3-H, 0.56 at 5-H, 0.17 at 5-Q, 0.28 at 7-Q, 0.76 at 10-H, 0.06 at 6-M, and none of 1,453 Data Matrix. All have nearly as many mistakes as can be repaired, and in different places by chance. With guesses off it refuses 0.02 to 0.44 in 100 of QR.
+
+`decodeMatrix` and the Data Matrix reader do this as well. Micro QR, Aztec and PDF417 have one block, so there is nothing to compare: the whole text is of one label or it does not add up. Aztec has a mixture of its own, in which the ring that says how long the text is comes from the one label and the text from the other; see [its notes](aztec.md#what-a-reading-has-to-show).
+
+### What went before
+
+What this replaced was to do without the codewords whose modules were nearest to the threshold between dark and light, a few more at a time. Which reads more depends on the damage. Going by looks reads more when the damage is of modules that look unsure, however they are spread, and guessing reads more when it is one compact patch that looks as sure as the rest. On grids with a square of random modules, each made to look anything from sure to unsure, and single errors besides, going by looks repaired half as many again: 40,871 of 90,016 at 5-H, where guessing as it is now repairs 25,268 and error correction alone 20,469, and 29,730 of 97,360 at 5-Q for 18,958 and 15,740. The photographs that were lost with it are of that kind, damage that is scattered and of low contrast: `damaged` 028, 040, 041 and 042 and `glare` 023.
+
+Drawings of whole symbols, damaged in twenty-one ways for QR, Data Matrix and Aztec and seventeen for Micro QR, with three seconds each. None read as a wrong text:
+
+| Drawings    | Of    | Error correction alone | Going by looks | Guessing |
+| ----------- | ----- | ---------------------- | -------------- | -------- |
+| QR          | 2,100 | 1,575                  | 1,718          | 1,703    |
+| Data Matrix | 2,100 | 1,343                  | 1,405          | 1,476    |
+| Aztec       | 2,100 | 1,854                  | 1,895          | 1,914    |
+| Micro QR    | 1,700 | 1,534                  | 1,552          | 1,559    |
+
+The column for error correction alone is from an earlier run on the same drawings. In QR the losses are under shadows, fingertips and cuts, and the gains are under patches that cover much. In Data Matrix the gains are under patches, 49 read for 31 where they cover most, and a shadow or a blur makes no difference. When each block of a QR code could have a guess of its own, 1,719 read: the 16 are what it costs that one place has to explain the whole symbol, and that every guess made in a picture counts against the next.
+
+**Tests that expect something else since.** Tests of what was removed went with it: six of how much a repair could overturn of what the image showed, and three of how sure a PDF417 codeword was. In the rest the behaviour moved:
+
+- **Up to 9 more looks at the clock in the QR decoder once time is up, for 6, and 8 in Micro QR.** Two or three callers more have to notice, since readings that failed are gone back to in the end. Each look is a comparison and returns at once, so no time goes by in them that could be measured.
+- **PDF417 codewords are repaired once and not up to five times.** The test of how long that goes on between two looks at the clock allowed a tenth of the whole for it, and now a quarter, as for a single repair in the test above it. The longest step is the one it was, and the whole has become shorter.
+- **A 1-L with three wrong codewords can read**, if a guess lies over them, since leaving out up to four is within what the standard allows. Repairing three on errors alone is still refused. The test has the three far apart now.
+- **When an Aztec symbol stops** is tested at each of the many repairs it can come to, where there used to be two.
 
 ## Open questions
 
