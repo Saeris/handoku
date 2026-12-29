@@ -135,7 +135,7 @@ const repairNoise =
     });
   };
 
-/** Decode 600 random codewords that were all read with some doubt. */
+/** Decode 600 random codewords. */
 const settleNoise = ({ watchRepairs, expired }: Meter): void => {
   const next = randoms(6);
   const votes = new Votes(600);
@@ -243,8 +243,12 @@ describe(`steps of the PDF417 decoder that take long enough to overrun`, () => {
     ],
     // The largest share is to find out whether there is any damage, which is quick for what it counts.
     [`looking for errors in codewords`, 1 / 4, repairNoise(0)],
-    [`leaving out the codewords that are doubtful`, 1 / 4, repairNoise(450)],
-    [`leaving out more and more of them`, 1 / 10, settleNoise]
+    [
+      `repairing codewords when it is known where most of the damage is`,
+      1 / 4,
+      repairNoise(450)
+    ],
+    [`settling on codewords and repairing them`, 1 / 4, settleNoise]
   ])(`%s`, (_, share, run) => {
     const patient = makeMeter();
     run(patient);

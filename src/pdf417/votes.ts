@@ -2,6 +2,7 @@
  * Settling on codewords when they were read more than once and not always alike.
  */
 
+import { unreadOf } from "../patches.js";
 import {
   checksOf,
   decodePdf417,
@@ -37,58 +38,36 @@ export class Votes {
     }
   }
 
-  /** The likeliest value, or -1 if there is none, and by how much. */
-  best(cell: number): readonly [value: number, lead: number] {
+  /** The likeliest value, or -1 if there is none. */
+  best(cell: number): number {
     const from = cell * KEPT;
     let value = -1;
     let most = 0;
-    let next = 0;
     for (let i = from; i < from + KEPT; i++) {
-      const weight = this.#weights[i];
-      if (weight > most) {
-        next = most;
-        most = weight;
+      if (this.#weights[i] > most) {
+        most = this.#weights[i];
         value = this.#values[i];
-      } else if (weight > next) {
-        next = weight;
       }
     }
-    return [value, most - next];
+    return value;
   }
 }
 
-/** Shares of the check codewords to spend on leaving out what is least sure, in the order they are tried. An error costs two and a gap one, so that pays if at least half of what is left out was wrong. */
-const SHARES = [0, 0.25, 0.5, 0.75, 1];
-
-/** Decode what was voted for, leaving out more and more of what is least sure. */
+/** Decode what was voted for, leaving out what was never read. What lies over a codeword mostly keeps it from being read at all, so there is no more to be guessed here. */
 export const decodeVotes = (
   votes: Votes,
   count: number,
   level: number,
   expired: () => boolean
 ): Pdf417DecodeResult | null => {
-  const codewords = new Int16Array(count);
-  const leads: Array<readonly [cell: number, lead: number]> = [];
-  for (let cell = 0; cell < count; cell++) {
-    const [value, lead] = votes.best(cell);
-    codewords[cell] = value;
-    if (value >= 0) leads.push([cell, lead]);
+  const read = Int16Array.from({ length: count }, (_, cell) =>
+    votes.best(cell)
+  );
+  // More than error correction could do without. For the largest symbols it takes long to find that out.
+  if (read.filter((value) => value < 0).length > checksOf(level) - 2) {
+    return null;
   }
-  // Two are kept to vouch for the result.
-  const spare = checksOf(level) - 2 - (count - leads.length);
-  if (spare < 0) return null;
-  leads.sort((a, b) => a[1] - b[1]);
-
-  let erased = -1;
-  for (const share of SHARES) {
-    const goal = Math.trunc(spare * share);
-    if (goal === erased) continue;
-    if (expired()) return null;
-    for (erased = Math.max(0, erased); erased < goal; erased++) {
-      codewords[leads[erased][0]] = -1;
-    }
-    const result = decodePdf417(codewords, level, expired);
-    if (result !== null) return result;
-  }
-  return null;
+  const codewords = read.map((value) => Math.max(0, value));
+  for (const cell of unreadOf(read)) codewords[cell] = -1;
+  return expired() ? null : decodePdf417(codewords, level, expired);
 };

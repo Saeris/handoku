@@ -3,12 +3,17 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { createAztecDecoder } from "../aztec/index.js";
 import { createDataMatrixDecoder } from "../datamatrix/index.js";
 import { createMicroQrDecoder } from "../microqr/index.js";
+import { createPdf417Decoder } from "../pdf417/index.js";
 import { createQrDecoder } from "../qr-decoder.js";
 import type { BitMatrix, GrayImage } from "../types.js";
 import { encodeWithBwip as encodeAztec } from "./helpers/aztec.js";
 import { encodeWithBwip as encodeDataMatrix } from "./helpers/data-matrix.js";
 import { randoms } from "./helpers/linear.js";
 import { encodeWithBwip as encodeMicroQr } from "./helpers/micro-qr.js";
+import {
+  encodeWithBwip as encodePdf417,
+  withRowsOf
+} from "./helpers/pdf417.js";
 import { cover } from "./render.js";
 
 /** Whether the readers have to do without `patches.ts`. */
@@ -19,7 +24,8 @@ vi.mock(import(`../patches.js`), async (original) => {
   return {
     ...module,
     repairCovered: (...args) =>
-      !without.patches && module.repairCovered(...args)
+      !without.patches && module.repairCovered(...args),
+    unreadOf: (values) => (without.patches ? [] : module.unreadOf(values))
   };
 });
 
@@ -119,6 +125,19 @@ const SAMPLES: readonly (readonly [string, Sample])[] = [
         createMicroQrDecoder({ timeBudgetMs }).decode(image)?.value ?? null,
       side: 6,
       at: [0.7, 0.7]
+    }
+  ],
+  [
+    `PDF417`,
+    {
+      text: LONG,
+      image: draw(
+        withRowsOf(3, encodePdf417(LONG, { eclevel: 4, columns: 6 }))
+      ),
+      decode: (image, timeBudgetMs = 0) =>
+        createPdf417Decoder({ timeBudgetMs }).decode(image)?.value ?? null,
+      side: 32,
+      at: [0.5, 0.5]
     }
   ]
 ];

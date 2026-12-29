@@ -581,35 +581,22 @@ describe(`codewords that were read more than once`, () => {
     votes.add(0, 5, 0.9);
     votes.add(0, 6, 0.3);
     votes.add(0, 6, 0.3);
-    expect(votes.best(0)[0]).toBe(5);
+    expect(votes.best(0)).toBe(5);
     votes.add(0, 6, 0.4);
-    expect(votes.best(0)[0]).toBe(6);
+    expect(votes.best(0)).toBe(6);
   });
 
-  it(`leave out what is least sure, because a gap takes half of what an error does to repair`, () => {
-    const random = randoms(5);
+  it(`leave out what was never read, because a gap takes half of what an error does to repair`, () => {
     const votes = new Votes(codewords.length);
     // As many as can be left out of 16 check codewords, two of which have to be over. Eight errors are already too many.
-    const spoilt = damage(codewords, 14, random);
+    const spoilt = damage(codewords, 14, randoms(5));
     for (const [i, value] of spoilt.entries()) {
-      votes.add(i, value, value === codewords[i] ? 1 : 0.2);
+      if (value === codewords[i]) votes.add(i, value, 1);
     }
     expect(decodePdf417(spoilt, level)).toBeNull();
-    const read = decodeVotes(votes, codewords.length, level, never);
-    expect(read?.value).toBe(`READ OFTEN`);
-  });
-
-  it(`are the less sure the more there is to be said for another value, however surely both were read`, () => {
-    // WHY: where two rows run into each other, both are read well. The one that has a little more to it is a guess all the same.
-    const votes = new Votes(codewords.length);
-    const spoilt = damage(codewords, 12, randoms(9));
-    for (const [i, value] of spoilt.entries()) {
-      const isRight = value === codewords[i];
-      votes.add(i, value, isRight ? 0.5 : 2);
-      if (!isRight) votes.add(i, codewords[i], 1.9);
-    }
-    const read = decodeVotes(votes, codewords.length, level, never);
-    expect(read?.value).toBe(`READ OFTEN`);
+    expect(decodeVotes(votes, codewords.length, level, never)?.value).toBe(
+      `READ OFTEN`
+    );
   });
 
   it(`are given up on when time is up, because every try is a whole error correction`, () => {
