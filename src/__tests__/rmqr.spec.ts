@@ -1,0 +1,365 @@
+import { describe, expect, it } from "vite-plus/test";
+import { decodeRmqr } from "../rmqr/decode-matrix.js";
+import {
+  FIELD_MODULES,
+  FORMATS,
+  blocksOf,
+  farFieldModules
+} from "../rmqr/layout.js";
+import type { BitMatrix } from "../types.js";
+import { randoms } from "./helpers/linear.js";
+import {
+  EVERY,
+  encodeWithBwip,
+  encodeWithEtiket,
+  firstBlockOf,
+  flipAt,
+  formatNamed,
+  nameOf,
+  scrambleData,
+  withFormat
+} from "./helpers/rmqr.js";
+
+/**
+ * Verified by round trip against two encoders that share no code.
+ *
+ * One would not do: an encoder and a decoder that misread the standard in the same way agree with each other perfectly.
+ */
+
+const below = (random: () => number, limit: number): number =>
+  Math.floor(random() * limit);
+
+const DIGITS = `0123456789`;
+const ALPHABETS = [
+  DIGITS,
+  `${DIGITS}ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:`,
+  `abcdefghijklmnopqrstuvwxyz,;!?()=`
+] as const;
+const MODES = [`numeric`, `alphanumeric`, `byte`] as const;
+
+const textFrom = (
+  alphabet: string,
+  length: number,
+  random: () => number
+): string =>
+  Array.from({ length }, () => alphabet[below(random, alphabet.length)]).join(
+    ``
+  );
+
+/** The longest text of each kind that a symbol holds, by what both encoders accept: digits, letters and bytes. */
+const CAPACITY: Readonly<Record<string, readonly [number, number, number]>> = {
+  "R7x43-M": [12, 7, 5],
+  "R7x43-H": [5, 3, 2],
+  "R11x27-M": [14, 8, 6],
+  "R17x139-M": [361, 219, 150],
+  "R17x139-H": [178, 108, 74]
+};
+
+/** Digits that fit in anything. */
+const SHORT = `40721`;
+
+/** Every module of both format fields, by its place in the matrix. */
+const fieldsOf = (
+  { width: columns, height: rows }: BitMatrix,
+  which: readonly (0 | 1)[] = [0, 1]
+): number[] =>
+  which.flatMap((field) =>
+    (field === 0 ? FIELD_MODULES : farFieldModules({ rows, columns })).map(
+      ([x, y]) => y * columns + x
+    )
+  );
+
+const shuffled = <T>(values: readonly T[], random: () => number): T[] =>
+  values
+    .map((value) => ({ value, at: random() }))
+    .toSorted((a, b) => a.at - b.at)
+    .map(({ value }) => value);
+
+/** A quarter turn. */
+const quarter = (turned: BitMatrix): BitMatrix => ({
+  width: turned.height,
+  height: turned.width,
+  bits: turned.bits.map((_, i) => {
+    const x = i % turned.height;
+    const y = Math.trunc(i / turned.height);
+    return turned.bits[(turned.height - 1 - x) * turned.width + y];
+  })
+});
+
+/** Change some of these codewords by at least one module each. */
+const damage = (
+  matrix: BitMatrix,
+  words: readonly (readonly number[])[],
+  count: number,
+  random: () => number
+): { damaged: BitMatrix; mask: Uint8Array } => {
+  const bits = matrix.bits.slice();
+  const mask = new Uint8Array(bits.length);
+  for (const modules of shuffled(words, random).slice(0, count)) {
+    const change = 1 + below(random, 2 ** modules.length - 1);
+    for (const [bit, module] of modules.entries()) {
+      bits[module] ^= (change >> bit) & 1;
+      mask[module] = 1;
+    }
+  }
+  return { damaged: { ...matrix, bits }, mask };
+};
+
+describe.each(EVERY.map((format) => [nameOf(format), format] as const))(
+  `the modules of an %s symbol`,
+  (_name, format) => {
+    const { size, level } = format;
+
+    it.each([
+      [`bwip-js`, encodeWithBwip],
+      [`etiket`, encodeWithEtiket]
+    ] as const)(
+      `are read as %s writes them, in every mode, with the size and level that the symbol really has`,
+      (_, encode) => {
+        const random = randoms(format.index + 1);
+        for (const [kind, alphabet] of ALPHABETS.entries()) {
+          // Starting with what no other mode has, so that this is the mode it is written in.
+          const text = `${[`7`, `A`, `a`][kind]}${textFrom(alphabet, 1, random)}`;
+          expect(decodeRmqr(encode(text, format))).toMatchObject({
+            value: text,
+            version: size.version,
+            rows: size.rows,
+            columns: size.columns,
+            errorCorrectionLevel: level,
+            segments: [{ mode: MODES[kind] }],
+            symbologyIdentifier: `]Q1`,
+            textComplete: true
+          });
+        }
+      }
+    );
+
+    it(`are repaired up to what can be vouched for, and beyond that give nothing instead of a guess`, () => {
+      const random = randoms(format.index + 100);
+      const matrix = encodeWithBwip(SHORT, format);
+      const words = firstBlockOf(format);
+      const { checks } = blocksOf(format);
+      // Three check codewords in each block are kept to vouch for the result, and damage in a place that is not known costs two.
+      const most = Math.trunc((checks - 3) / 2);
+      for (let round = 0; round < 10; round++) {
+        const { damaged } = damage(matrix, words, most, random);
+        expect(decodeRmqr(damaged)?.value).toBe(SHORT);
+      }
+      for (let round = 0; round < 40; round++) {
+        const count = most + 1 + below(random, 4);
+        const { damaged } = damage(matrix, words, count, random);
+        // The damage may be to nothing but filler, which cannot make it say anything else.
+        expect([undefined, SHORT]).toContain(decodeRmqr(damaged)?.value);
+      }
+    });
+
+    it(`give nothing when their data is random, though everything else is sound`, () => {
+      const random = randoms(format.index + 200);
+      const matrix = encodeWithBwip(SHORT, format);
+      for (let round = 0; round < 40; round++) {
+        expect(decodeRmqr(scrambleData(matrix, format, random))).toBeNull();
+      }
+    });
+
+    it(`do not say something else when both format fields give the other level`, () => {
+      // WHY: in some sizes the check codewords of level M are among those of level H, and a sound symbol of one is sound as the other as well, with checks for data.
+      const other = (format.index + FORMATS / 2) % FORMATS;
+      const random = randoms(format.index + 300);
+      for (const length of [1, 3, 5]) {
+        const text = textFrom(DIGITS, length, random);
+        const matrix = encodeWithBwip(text, format);
+        expect([undefined, text]).toContain(
+          decodeRmqr(withFormat(matrix, other))?.value
+        );
+      }
+    });
+  }
+);
+
+describe(`an rMQR symbol`, () => {
+  it.each(Object.entries(CAPACITY))(
+    `is read up to the last character that fits in an %s, which is where a count of the wrong width shows`,
+    (name, capacity) => {
+      const format = EVERY.find((one) => nameOf(one) === name) ?? EVERY[0];
+      const random = randoms(format.index + 400);
+      for (const [kind, most] of capacity.entries()) {
+        const rest = textFrom(ALPHABETS[kind], most, random);
+        const text = `${[``, `A`, `a`][kind]}${rest}`.slice(0, most);
+        for (const encode of [encodeWithBwip, encodeWithEtiket]) {
+          expect(decodeRmqr(encode(text, format))?.value).toBe(text);
+          expect(() => encode(`${text}${text.at(-1)}`, format)).toThrow();
+        }
+      }
+    }
+  );
+
+  it.each([`R7x43`, `R11x27`, `R17x139`] as const)(
+    `is read whichever way it is turned, and in a mirror, when it is an %s, because only its finder says which way is up`,
+    (version) => {
+      const matrix = encodeWithBwip(SHORT, formatNamed(version, `M`));
+      const { bits, width, height } = matrix;
+      const mirror = {
+        width,
+        height,
+        bits: bits.map(
+          (_, i) => bits[i - (i % width) + width - 1 - (i % width)]
+        )
+      };
+      for (const start of [matrix, mirror]) {
+        let turned: BitMatrix = start;
+        for (let turns = 0; turns < 4; turns++) {
+          expect(decodeRmqr(turned)?.value).toBe(SHORT);
+          turned = quarter(turned);
+        }
+      }
+    }
+  );
+
+  it(`is nothing in a rectangle of any other size, or with its finder gone`, () => {
+    const matrix = encodeWithBwip(SHORT, formatNamed(`R7x43`, `M`));
+    expect(
+      decodeRmqr({ width: 43, height: 6, bits: matrix.bits.slice(43) })
+    ).toBeNull();
+    const finder = Array.from(
+      { length: 49 },
+      (_, i) => Math.trunc(i / 7) * 43 + (i % 7)
+    );
+    expect(decodeRmqr(flipAt(matrix, finder))).toBeNull();
+  });
+
+  it(`holds Kanji, two bytes of Shift JIS to a character`, () => {
+    const text = Buffer.from([0x93, 0x5f, 0xe4, 0xaa, 0x93, 0x5f, 0xe4, 0xaa]);
+    const matrix = encodeWithBwip(
+      text.toString(`latin1`),
+      formatNamed(`R17x77`, `M`),
+      { suppresskanjimode: false, binarytext: true }
+    );
+    expect(decodeRmqr(matrix)).toMatchObject({
+      value: `点茗点茗`,
+      segments: [{ mode: `kanji` }]
+    });
+  });
+
+  it(`changes mode in the middle, as encoders do to make a text fit`, () => {
+    const text = `1234567890ABCDEFGHabcdefgh1234567890`;
+    const matrix = encodeWithBwip(text, formatNamed(`R17x77`, `M`));
+    expect(decodeRmqr(matrix)).toMatchObject({
+      value: text,
+      segments: MODES.concat(`numeric`).map((mode) => ({ mode }))
+    });
+  });
+
+  it(`says in which character set its bytes are, by either encoder`, () => {
+    const format = formatNamed(`R17x77`, `M`);
+    const greek = encodeWithBwip(`^ECI000009\xcf\xea`, format, {
+      parsefnc: true,
+      binarytext: true
+    });
+    expect(decodeRmqr(greek)).toMatchObject({
+      value: `Οκ`,
+      segments: [{ mode: `byte`, eci: 9 }],
+      symbologyIdentifier: `]Q2`
+    });
+    const utf8 = encodeWithEtiket(`Οκ, naïve`, format, 26);
+    expect(decodeRmqr(utf8)).toMatchObject({
+      value: `Οκ, naïve`,
+      segments: [{ eci: 26 }]
+    });
+  });
+
+  it(`is marked as GS1 when it starts with FNC1, which is how a scanner knows to split it into fields`, () => {
+    const matrix = encodeWithBwip(
+      `^FNC1010123456789012815271231`,
+      formatNamed(`R17x77`, `M`),
+      { parsefnc: true }
+    );
+    expect(decodeRmqr(matrix)).toMatchObject({
+      value: `010123456789012815271231`,
+      fnc1: { position: 1 },
+      symbologyIdentifier: `]Q3`
+    });
+  });
+});
+
+describe(`the format of an rMQR symbol`, () => {
+  const formats = [`R7x43`, `R13x77`, `R17x139`] as const;
+
+  it.each(formats)(
+    `is read from either field when the other is gone altogether, which is what an %s has two of them for`,
+    (version) => {
+      const random = randoms(5);
+      for (const level of [`M`, `H`] as const) {
+        const matrix = encodeWithBwip(SHORT, formatNamed(version, level));
+        for (const which of [0, 1] as const) {
+          const lost = fieldsOf(matrix, [which]).filter(() => random() < 0.5);
+          const left = shuffled(
+            fieldsOf(matrix, [which === 0 ? 1 : 0]),
+            random
+          ).slice(0, 2);
+          expect(decodeRmqr(flipAt(matrix, [...lost, ...left]))).toMatchObject({
+            value: SHORT,
+            errorCorrectionLevel: level
+          });
+        }
+      }
+    }
+  );
+
+  it.each(formats)(
+    `is not guessed at when the two fields of an %s say different things, and neither looks damaged`,
+    (version) => {
+      const format = formatNamed(version, `M`);
+      const other = format.index + FORMATS / 2;
+      const matrix = encodeWithBwip(SHORT, format);
+      for (const which of [0, 1] as const) {
+        expect(decodeRmqr(withFormat(matrix, other, [which]))).toBeNull();
+      }
+    }
+  );
+
+  it(`is not taken from two fields that are both far from every format, though one is always the nearest`, () => {
+    const matrix = encodeWithBwip(SHORT, formatNamed(`R13x77`, `M`));
+    const damaged = [0, 1].flatMap((which) =>
+      fieldsOf(matrix, [which as 0 | 1]).slice(0, 4)
+    );
+    expect(decodeRmqr(flipAt(matrix, damaged))).toBeNull();
+    expect(decodeRmqr(flipAt(matrix, damaged.slice(1)))?.value).toBe(SHORT);
+  });
+});
+
+describe(`the damage an rMQR symbol survives`, () => {
+  const format = formatNamed(`R13x77`, `H`);
+
+  it(`is more when it is known where it is`, () => {
+    const random = randoms(11);
+    const matrix = encodeWithBwip(SHORT, format);
+    const { checks } = blocksOf(format);
+    let blind = 0;
+    for (let round = 0; round < 40; round++) {
+      const { damaged, mask } = damage(
+        matrix,
+        firstBlockOf(format),
+        checks - 3,
+        random
+      );
+      expect(decodeRmqr(damaged, mask)?.value).toBe(SHORT);
+      if (decodeRmqr(damaged) !== null) blind++;
+    }
+    expect(blind).toBe(0);
+  });
+
+  it(`is never so much that nothing is left to vouch for the result, because with enough modules in doubt every block can be repaired`, () => {
+    // WHY: a codeword that is known to be wrong costs one check codeword to repair. Without a limit, as many of them as there are checks would turn any noise into a text.
+    const random = randoms(17);
+    const matrix = encodeWithBwip(SHORT, formatNamed(`R7x43`, `H`));
+    const small = formatNamed(`R7x43`, `H`);
+    const { checks } = blocksOf(small);
+    const mask = new Uint8Array(matrix.bits.length);
+    for (const module of firstBlockOf(small).slice(0, checks).flat()) {
+      mask[module] = 1;
+    }
+    for (let round = 0; round < 500; round++) {
+      expect(decodeRmqr(scrambleData(matrix, small, random), mask)).toBeNull();
+    }
+  });
+});

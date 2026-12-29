@@ -3,8 +3,10 @@ import { encodeRMQR } from "etiket/qr";
 import {
   FIELD_MODULES,
   FORMATS,
+  blocksOf,
   farFieldModules,
   formatOf,
+  planOf,
   sequenceOf,
   type Field,
   type Format
@@ -96,3 +98,40 @@ export const flipAt = (
   for (const place of places) bits[place] ^= 1;
   return { ...matrix, bits };
 };
+
+/** The modules of each codeword in the order they are placed, highest bit first. */
+const codewordsOf = ({ size }: Format): number[][] => {
+  const { data } = planOf(size);
+  return Array.from({ length: data.length >> 3 }, (_, i) =>
+    Array.from(data.slice(i * 8, i * 8 + 8))
+  );
+};
+
+/** The modules of each codeword of the first block. */
+export const firstBlockOf = (format: Format): number[][] => {
+  const { data, checks } = blocksOf(format);
+  const words = codewordsOf(format);
+  const count = data.length;
+  const total = data.reduce((sum, own) => sum + own);
+  // One of each block in turn. The first is one of the shorter ones, so its data comes before any gap.
+  return [
+    ...words.filter((_, i) => i % count === 0 && i / count < data[0]),
+    ...words.slice(total).filter((_, i) => i % count === 0)
+  ].slice(0, data[0] + checks);
+};
+
+/** The same symbol with random modules wherever there is data. */
+export const scrambleData = (
+  matrix: BitMatrix,
+  { size }: Format,
+  random: () => number
+): BitMatrix => {
+  const bits = matrix.bits.slice();
+  for (const place of planOf(size).data) bits[place] = random() < 0.5 ? 1 : 0;
+  return { ...matrix, bits };
+};
+
+export const rowsOf = ({ bits, width, height }: BitMatrix): boolean[][] =>
+  Array.from({ length: height }, (_, y) =>
+    Array.from({ length: width }, (__, x) => bits[y * width + x] === 1)
+  );

@@ -574,6 +574,7 @@ const formatFromFarEnd = (
       ));
       if (wrongUnder(image, fit, known) > MAX_WRONG) return null;
     }
+    if (expired()) return null;
     const soft = softModules(sample(image, fit), across, height + 2);
     for (const each of [soft, sharpen(soft, edgesOf(height, across), across)]) {
       const format = readFormat(inner(each, size), size);
