@@ -220,7 +220,7 @@ serveDecoder(self, {
 - A mistake in the calling code throws: dimensions that are not positive integers, or data that is not exactly one byte per pixel (four for `toGray`). A well-formed image with no symbol returns `null`.
 - **A QR time budget is kept to within one step.** The clock is checked throughout, but a single pass over the whole image is not interrupted. On a busy desktop, with images up to 1600px wide, a 120ms budget was overrun by up to 48ms and a 40ms one by up to 26ms. Larger images and slower devices run over by proportionally more. `createProgressiveScanner` can add half the budget again after a frame that does not read, to see whether a symbol is in view. The barcode reader in `@saeris/handoku/linear` keeps to its budget within 10ms.
 - **The first decode is slow.** While the JavaScript engine compiles the decoder, a frame takes 70 to 120ms that later takes 20 to 25ms. At the 40ms the progressive scanner starts on, expect the first frame to be missed. If it matters, decode any small image that holds a symbol a few times before opening the camera.
-- **Two labels in one grid can come out as a text that is on neither.** That takes one stuck over part of another of the same version, level and mask, lined up with it to the module. Larger versions are repaired in parts, and one part can then be of the one label and the next of the other. The reader compares where the parts were damaged and refuses the symbol if they do not fit together. Of 38,000 pictures drawn of two labels that differ in 1 to 5 characters, 5 still read wrongly, and of 22,000 of labels that have nothing in common none did. Of 1.6 million bare grids of modules that differ in 1 to 3 characters 97 did, most of them in version 7 at level Q, 1 in 2,600 there. The check refuses fewer than 1 in 100 of the symbols that were damaged by one thing and repaired rightly, all of them close to the limit of what can be repaired.
+- **Two labels in one grid can come out as a text that is on neither.** That takes one stuck over part of another of the same version, level and mask, lined up with it to the module, or a screen that changes its code while the picture is taken. Larger versions are repaired in parts, and one part can then be of the one label and the next of the other. The reader looks at which modules were wrong, and refuses the symbol if that goes by codewords, which damage knows nothing of. That catches nearly all of them and not all. Of 7.6 million bare grids of modules, made up of two labels that differ in a few characters with cuts, squares, strips and tiles, 574 still read wrongly, where 36,017 did without the check or guesses. The worst were tiles of eight modules in version 6 at level M, 1 in 143, and strips across version 8 at level M, 1 in 800. Of 31,997 pictures of such mixtures none did, for 567. The check costs reads as well. Of symbols with one thing over them that are repaired rightly it refuses 1 in 258, and more with dirt all down one side: 1 in 50 of version 6 at level M, and 18 of 240 of version 40 at level L. Of mixtures it refuses many that would have read as the one label or the other.
 - **Cost grows with the image, so downscale untrusted or very large ones first.** On a desktop a 12 megapixel image stops within about 40ms of the default 120ms budget, but most of that budget goes on preparing it. With no budget, one without a symbol took 3s and about 370MB. There is no built-in size limit; if the pixels come from someone else, set one.
 
 Coverage per condition, and the negative results behind it, live in [plan/qr-coverage.md](plan/qr-coverage.md). Both move often.
@@ -431,7 +431,7 @@ The measurements per format, and what was tried and rejected, are in [plan/linea
 
 ## 🔳 Data Matrix
 
-`@saeris/handoku/datamatrix` reads the square codes marked on parts, circuit boards, medicine packs and postage. It has the same shape as the other decoders and is a separate entry point: 43 kB minified, 18 kB gzipped.
+`@saeris/handoku/datamatrix` reads the square codes marked on parts, circuit boards, medicine packs and postage. It has the same shape as the other decoders and is a separate entry point: 44 kB minified, 19 kB gzipped.
 
 ```ts
 import { createDataMatrixDecoder } from "@saeris/handoku/datamatrix";
@@ -487,7 +487,7 @@ On the Karrach set the authors report 96 of 111 for libdmtx, and 110 for the bes
 - **Modules need about two pixels.** At one and a half, nine in ten still read on a clean image. Blur does more harm: at a spread of half a module most still read, and at six tenths hardly any do.
 - **The clear space around it matters on the two solid sides.** A line printed against either of them usually hides the symbol. Against the two open sides it does no harm.
 - Glare across a mark on metal, a symbol right at the edge of the image, and modules printed out of line are the misses that remain in the sets above. The very long rectangles are the weakest when seen at a slant.
-- **Two labels in one grid** can come out as a text that is on neither, in the sizes from 52x52 on, as for [QR codes](#limits). It is checked for in the same way. Of 190,000 made-up mixtures of texts that differ in 1 to 3 characters none read wrongly any more, and before the check 1 in 6,600 did.
+- **Two labels in one grid** can come out as a text that is on neither, in the sizes from 52x52 on, as for [QR codes](#limits), and are checked for in the same way. Of 257,712 made-up mixtures of texts that differ in 1 to 3 characters, with cuts, squares, strips and tiles, none read wrongly, and 18 did before. With each codeword from either label at random, which is not how labels cover each other, it was 9 in 26,688 at 52x52, for 3 in 10 before.
 - **With the default 120ms, large symbols and small or damaged ones can run out of time.** Of 214 still images 205 read without a limit and 187 within it, on a desktop. The median read took 20ms.
 - **Without a budget, an image that holds no symbol is slow:** 0.8s at the median, 6s for photographs over four megapixels, and 42s for the worst of the 2,000. Everything square in it is looked at. Keep the budget on. Of 400 such images 359 used up the default 120ms on a desktop, and nine in ten of those stopped within 2ms of it. The worst ran over by 9ms up to four megapixels and by 95ms at twelve, because preparing an image that large is a single step. Patterns made up to be slow, of up to six megapixels, ran over by up to 35ms. For still images set a second or two, not `0`, unless you know there is a symbol.
 
@@ -502,7 +502,7 @@ How it finds a symbol, and what was tried, is in [plan/data-matrix.md](plan/data
 
 ## 🎯 Aztec
 
-`@saeris/handoku/aztec` reads the square codes with a bullseye in the middle, as on train tickets and boarding passes. It has the same shape as the other decoders and is a separate entry point: 38 kB minified, 16 kB gzipped.
+`@saeris/handoku/aztec` reads the square codes with a bullseye in the middle, as on train tickets and boarding passes. It has the same shape as the other decoders and is a separate entry point: 39 kB minified, 17 kB gzipped.
 
 ```ts
 import { createAztecDecoder } from "@saeris/handoku/aztec";
@@ -572,7 +572,7 @@ How it finds a symbol, and what was tried, is in [plan/aztec.md](plan/aztec.md).
 
 ## 🔬 Micro QR
 
-`@saeris/handoku/microqr` reads the small relative of QR that has one square in its corner and not three, as on circuit boards and components. It has the same shape as the other decoders and is a separate entry point: 39 kB minified, 17 kB gzipped, of which 8 kB is new to an app that has the QR decoder already.
+`@saeris/handoku/microqr` reads the small relative of QR that has one square in its corner and not three, as on circuit boards and components. It has the same shape as the other decoders and is a separate entry point: 40 kB minified, 17 kB gzipped, of which 8 kB is new to an app that has the QR decoder already.
 
 ```ts
 import { createMicroQrDecoder } from "@saeris/handoku/microqr";
