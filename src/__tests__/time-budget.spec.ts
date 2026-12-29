@@ -136,12 +136,12 @@ describe(`steps that take long enough to overrun`, () => {
 });
 
 /** How often the clock is looked at after it jumps past any deadline, which it does at the `count`th look. */
-const lateAt = (count: number): number => {
+const lateAt = (count: number, image = UNREADABLE): number => {
   let looks = 0;
   const clock = vi
     .spyOn(performance, `now`)
     .mockImplementation(() => (++looks >= count ? 1e9 : 0));
-  expect(createQrDecoder({ timeBudgetMs: 120 }).decode(UNREADABLE)).toBeNull();
+  expect(createQrDecoder({ timeBudgetMs: 120 }).decode(image)).toBeNull();
   clock.mockRestore();
   return looks - count;
 };
@@ -168,6 +168,16 @@ describe(`a frame with no time left`, () => {
     // Past the finder search and into the first grids, and then into the repairs of what it leads to, where nothing is left to look at but the way out. Two of the looks are for the readings that were left for later.
     for (const count of [150, 200, 250, 400]) {
       expect(lateAt(count)).toBeLessThanOrEqual(9);
+    }
+  });
+
+  it(`does not go on to the next grid for a symbol that it has come back to, of which there are up to sixteen`, () => {
+    const small = render(
+      scramble(encodeQR(`HI`, { version: 1 }), noise(4)),
+      MODULE
+    );
+    for (const count of [3689, 4471]) {
+      expect(lateAt(count, small)).toBeLessThanOrEqual(12);
     }
   });
 });

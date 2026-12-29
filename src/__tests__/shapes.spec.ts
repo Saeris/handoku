@@ -129,6 +129,17 @@ const cornersOff = (by: number): Landmark[] =>
     };
   });
 
+/** Laid over an image of 100 by 100 so that seven modules and more hang over every side. */
+const OVERHANGING = laid(
+  null,
+  cornersOff(0).map(({ column, row }) => ({
+    column,
+    row,
+    x: 10 * column - 75,
+    y: 10 * row - 75
+  }))
+);
+
 /** The pairs in the first so many rows and columns. */
 const within = (reach: number) =>
   pairsOf(
@@ -286,6 +297,24 @@ describe(`settling a grid`, () => {
       CONTRAST
     );
     expect(apart(right, edged)).toBeLessThan(0.05);
+  });
+
+  it(`takes what lies past any side of the image for more of what is there, and not for the other side of it`, () => {
+    // Dark on the right and light on the left, and the reverse, with a symbol that hangs over each side.
+    for (const darkFrom of [0, 50]) {
+      const image = {
+        data: Uint8ClampedArray.from({ length: 100 * 100 }, (_, i) =>
+          i % 100 >= darkFrom && i % 100 < darkFrom + 50 ? 0 : 255
+        ),
+        width: 100,
+        height: 100
+      };
+      const colours = [...sampleGrid(image, OVERHANGING)].map((gray, i) =>
+        i % SIDE < 12 === (darkFrom === 0) ? gray < 64 : gray > 192
+      );
+      // The column in the middle is half and half.
+      expect(colours.filter((_, i) => i % SIDE !== 12)).not.toContain(false);
+    }
   });
 
   it(`leaves a grid where it is when there are no edges to be seen, because every one of them would be made up`, () => {

@@ -1,6 +1,7 @@
 import { encodeQR } from "etiket/qr";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { createAztecDecoder } from "../aztec/index.js";
+import { dataModules, shapeOf } from "../aztec/layout.js";
 import { decodeModules } from "../datamatrix/decode-matrix.js";
 import { createDataMatrixDecoder } from "../datamatrix/index.js";
 import { placement } from "../datamatrix/placement.js";
@@ -43,7 +44,7 @@ const SAMPLES: readonly Sample[] = [
     name: `Data Matrix`,
     matrix: rowsOf(encodeDataMatrix(TEXT, { version: `16x48` })),
     decoder: createDataMatrixDecoder(PATIENT),
-    turn: 0.45,
+    turn: 0.6,
     ways: [0, 0.4]
   },
   {
@@ -51,7 +52,7 @@ const SAMPLES: readonly Sample[] = [
     matrix: rowsOf(encodeAztec(TEXT, { format: `full`, layers: 6 })),
     decoder: createAztecDecoder(PATIENT),
     turn: 0.8,
-    ways: [1.4]
+    ways: [0.1, 1.4]
   },
   {
     name: `Micro QR symbol`,
@@ -141,6 +142,30 @@ describe(`a repair in a symbol that is read through one guessed grid after anoth
     expect(read(2, GUESS_COST)).toBeUndefined();
     expect(read(1, GUESS_COST)).toBe(`123456`);
   });
+
+  it.runIf(isOn)(
+    `has to leave more in a small Aztec symbol, where a bent grid may repair three codewords and not the four that a flat one may`,
+    () => {
+      const matrix = encodeAztec(TEXT, { format: `compact`, layers: 1 });
+      const modules = [...dataModules(shapeOf(`compact`, 1)!)];
+      const damage = (wrong: number): boolean[][] => {
+        const bits = matrix.bits.slice();
+        for (let word = 0; word < wrong; word++) {
+          // The first two modules are left over from words of six.
+          bits[modules[2 + 6 * (3 * word + 1)]] ^= 1;
+        }
+        return rowsOf({ ...matrix, bits });
+      };
+      const decoder = createAztecDecoder(PATIENT);
+      const read = (wrong: number, turn: number): string | undefined =>
+        decoder.decode(
+          photographWrapped(damage(wrong), { module: 6, way: 2.2, turn })
+        )?.value;
+      expect(read(4, 0.01)).toBe(TEXT);
+      expect(read(3, 0.9)).toBe(TEXT);
+      expect(read(4, 0.9)).toBeUndefined();
+    }
+  );
 
   it(`is not to be had in an M1, whose two check codewords can only just vouch for one reading`, () => {
     const matrix = encodeMicroQr(`12345`, `M1`);

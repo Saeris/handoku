@@ -39,7 +39,6 @@ import {
   type Anchor
 } from "./grid.js";
 import {
-  FINDER_CENTER,
   formatEvidence,
   moduleSize,
   rankSizes,
@@ -54,7 +53,6 @@ import {
 import { Leftovers } from "../readings.js";
 import type { Attempts } from "../patches.js";
 import {
-  apart,
   layShapes,
   outlineGrid,
   sampleGrid,
@@ -142,10 +140,6 @@ const MAX_RETRIES = 4;
 /** Bent grids to read a symbol through when it is first seen, and when it is come back to. */
 const FIRST_BENT = 4;
 const MORE_BENT = 16;
-/** How well what is printed on every symbol has to show through a bent grid for it to be read. It is over 0.5 for every photograph that reads this way. */
-const MIN_SHOWN = 0.4;
-/** Flat grids that are nowhere farther apart than this, in modules, read the same. */
-const SAME = 0.1;
 
 /** Pixels a module should span while its grid is fitted: fine enough to place, coarse enough that each pixel averages out grain. */
 const MIN_MODULE_PIXELS = 3.2;
@@ -306,7 +300,7 @@ const readBent = (
 ): QrSymbol | null => {
   const bent = layShapes(layers, tried, expired);
   for (const settled of bent.slice(0, most)) {
-    if (expired() || settled.score < MIN_SHOWN) return null;
+    if (expired()) return null;
     tried.push(settled.grid);
     const { symbol } = readGrid(
       sighting,
@@ -343,7 +337,6 @@ const readSighting = (
       const settled = lay(null);
       if (settled === null) continue;
       const { grid } = settled;
-      if (tried.some((other) => apart(other, grid) < SAME)) continue;
       tried.push(grid);
       const reading = readGrid(
         sighting,
@@ -365,67 +358,6 @@ const readSighting = (
     if (symbol !== null) return symbol;
     if (format > PRESENT.format && guess.timing > PRESENT.timing) {
       retries.push({ ...seen, evidence: format + guess.timing });
-    }
-  }
-  return null;
-};
-
-/** Distances to move the fourth corner by, in modules. */
-const CORNER_SHIFTS = [1.2, 2.4] as const;
-/** The largest symbol to do that for. Bigger ones have alignment patterns throughout, so their corner is known, and each attempt costs more. */
-const MAX_SHIFTED = 41;
-
-/** Work through the other grids for a symbol that is known to be there. */
-const retryReading = (
-  retry: Retry,
-  leftovers: Leftovers<QrSymbol>,
-  expired: () => boolean
-): QrSymbol | null => {
-  const symbol = readBent(retry, MORE_BENT, leftovers, expired);
-  const { sighting, guess, tried, repaired } = retry;
-  const { size } = guess;
-  if (symbol !== null || size > MAX_SHIFTED) return symbol;
-
-  // Version 1 has no alignment pattern, and its fourth corner can lie modules away from where the other three say.
-  const place = size - FINDER_CENTER;
-  const pose = poseOn(tried[0], place, place);
-  for (const distance of CORNER_SHIFTS) {
-    for (let direction = 0; direction < 8; direction++) {
-      if (expired()) return null;
-      const angle = (direction * Math.PI) / 4;
-      const dx = distance * Math.cos(angle);
-      const dy = distance * Math.sin(angle);
-      const corner = {
-        pose: {
-          ...pose,
-          x: pose.x + dx * pose.ux + dy * pose.vx,
-          y: pose.y + dx * pose.uy + dy * pose.vy,
-          score: 0
-        },
-        column: place,
-        row: place,
-        reach: ALIGNMENT_REACH
-      };
-      const [lay] = createLayers(
-        sighting.image,
-        sighting.trio,
-        size,
-        [corner],
-        expired
-      );
-      const settled = lay(null);
-      if (settled === null) continue;
-      const shifted = readGrid(
-        sighting,
-        guess,
-        settled,
-        retry.layers,
-        repaired,
-        false,
-        leftovers,
-        expired
-      ).symbol;
-      if (shifted !== null) return shifted;
     }
   }
   return null;
@@ -616,7 +548,7 @@ const readFrame = (
     pending.sort((a, b) => b.evidence - a.evidence);
     for (const retry of pending.slice(0, MAX_RETRIES)) {
       if (expired()) return null;
-      const symbol = retryReading(retry, leftovers, expired);
+      const symbol = readBent(retry, MORE_BENT, leftovers, expired);
       if (symbol !== null) return symbol;
     }
     return null;
