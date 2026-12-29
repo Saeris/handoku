@@ -8,6 +8,7 @@ import { createQrDecoder } from "../qr/decoder.js";
 import { certainty, encode, repairBlock } from "../qr/reed-solomon.js";
 import {
   decodeSoft,
+  planOf,
   type RepairedBlocks,
   type SoftReading
 } from "../qr/soft-decode.js";
@@ -294,6 +295,48 @@ describe(`never returning the wrong text`, () => {
       expect(new Set(reads.keys()).difference(new Set(LOTS))).toStrictEqual(
         new Set()
       );
+    });
+
+    describe(`going by how each block was read when it was closest`, () => {
+      const matrix = encodeQR(LOTS[0], { ecLevel: `M`, version: 6 });
+      const { codewordOf, placeOf } = planOf(41, `M`);
+      const modules = Array.from(codewordOf);
+      const starts = placeOf.map((_, i) => modules.indexOf(i));
+      type Side = `left` | `right` | `all` | `none`;
+      /** The symbol with eight codewords wrong at one side of each block, which is as many as can be repaired, or all of them. */
+      const read = (
+        repaired: RepairedBlocks,
+        ...sides: readonly Side[]
+      ): string | undefined => {
+        const soft = softOf(matrix);
+        for (const [block, side] of sides.entries()) {
+          const across = Array.from(placeOf.keys())
+            .filter((i) => placeOf[i][0] === block)
+            .toSorted((a, b) => (starts[a] % 41) - (starts[b] % 41));
+          const wrong = {
+            left: across.slice(0, 8),
+            right: across.slice(-8),
+            all: across,
+            none: []
+          }[side];
+          for (const i of wrong) soft[starts[i]] *= -1;
+        }
+        return decodeSoft(soft, 41, repaired)?.payload.value;
+      };
+
+      it(`reads a symbol after all when a better grid is laid, because it may have been refused for damage that was only in how it was seen`, () => {
+        const repaired: RepairedBlocks = new Map();
+        expect(
+          read(repaired, `left`, `left`, `right`, `right`)
+        ).toBeUndefined();
+        expect(read(repaired, `none`, `none`, `none`, `none`)).toBe(LOTS[0]);
+      });
+
+      it(`does so for blocks that were repaired while others could not be, because by the time those are the grid is another`, () => {
+        const repaired: RepairedBlocks = new Map();
+        expect(read(repaired, `left`, `left`, `all`, `all`)).toBeUndefined();
+        expect(read(repaired, `all`, `all`, `right`, `right`)).toBeUndefined();
+      });
     });
 
     it(`takes one place for what lies over a symbol, because blocks that are repaired by guesses at different ones can be of two labels that have nothing in common`, () => {

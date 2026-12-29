@@ -324,10 +324,10 @@ describe(`decodeDataMatrix`, () => {
     expect(decodeDataMatrix({ ...symbol, bits: restarted })?.value).toBe(text);
 
     if (!GUESSING.isOn) return;
-    // Something over it is over other codewords of each block then.
+    // Something over the check codewords is over those of other blocks then.
     for (const bits of [symbol.bits, restarted]) {
       const covered = bits.map((bit, i) =>
-        i % 144 > 40 && i % 144 < 100 && i > 40 * 144 && i < 100 * 144 ? 0 : bit
+        i % 144 >= 72 && i % 144 < 132 && i >= 84 * 144 ? 0 : bit
       );
       expect(decodeModules(covered, size, {})).toBeNull();
       const attempts = new Attempts();
