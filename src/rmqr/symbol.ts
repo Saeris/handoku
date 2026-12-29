@@ -196,11 +196,11 @@ const cut = (
   );
 
 /** How much longer and higher the piece of the symbol under the grid gets with each step. */
-const GROWTH = 1.5;
+const GROWTH = 2;
 /** Distances to move corners by, in modules: to settle on the finder, after each step outwards, and at the last. */
 const ON_FINDER = [0.2, 0.08] as const;
 const ON_THE_WAY = [0.25, 0.1] as const;
-const AT_LAST = [0.1, 0.05] as const;
+const AT_LAST = [0.05] as const;
 /** The most of the modules with a fixed colour that may have the other one while the grid is let out. Where there is no symbol half of them do. */
 const MAX_WRONG = 0.3;
 /** Rounds of bending the grid to a symbol that would not read flat. */
@@ -482,6 +482,19 @@ const turn = ({ corners }: Fit, { quarters, isMirrored }: Way): Fit | null => {
   return fitThrough(FINDER, isMirrored ? [a, d, c, b] : [a, b, c, d]);
 };
 
+/** How much shorter a strip can look than its finder makes it out to be, leaning away or wrapped round something. */
+const MOST_SHORTENED = 0.5;
+
+/** Whether an image is large enough for a symbol of this size with this finder. */
+const hasRoomFor = (
+  { width, height }: GrayImage,
+  { corners: [a, b] }: Fit,
+  { columns }: Size
+): boolean => {
+  const module = Math.hypot(b.x - a.x, b.y - a.y) / FINDER;
+  return columns * module * MOST_SHORTENED <= Math.hypot(width, height);
+};
+
 /** Every size, the shortest first. */
 const SIZES = Array.from(
   { length: FORMATS / 2 },
@@ -598,6 +611,7 @@ export const readSymbol = (
     const name = `${format.index} ${way.isMirrored} ${way.quarters}`;
     if (tried.has(name) || expired()) return null;
     tried.add(name);
+    if (!hasRoomFor(image, from, format.size)) return null;
     return readStrip(image, from, format, way.isMirrored, contrast, expired);
   };
   for (const { found } of [readAround(plain), readAround(sharp)]) {
