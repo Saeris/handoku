@@ -625,7 +625,7 @@ The labels of the last set say where the symbols are and not what they say. All 
 - **Tight curves are mostly missed,** and so are many symbols with the hard edge of a shadow across them.
 - **It returns one symbol per image**, the first that reads.
 - **In a picture full of QR codes it may not be found.** The search gives up on a view after 48 finder patterns.
-- **The default 120ms is enough for most images.** On one thread of a desktop it read all 17 images worked on, and 470 of the 471 that were read in the first held-out set.
+- **The default 120ms is enough for most images.** On one thread of a desktop it reads all 17 images worked on, and an earlier version read 470 of the 471 that it could in the first held-out set.
 - **The budget can be overrun by the length of one step.** With the default of 120ms, patterns made up to be slow ran over by up to 19ms at three megapixels and by up to 62ms at twelve. With a longer budget it can be more, because it may run out in a longer step: up to 110ms at twelve megapixels, and up to 222ms at 48.
 - **Without a budget, an image made to waste time can take very long:** 19 to 23s for the worst that we made, of three megapixels, and there may be worse. Honest images are quicker: of the 1,500 without a symbol, half took under 0.12s and the worst took 2.5s. For still images set a second or two, not `0`, unless you know what they hold.
 
