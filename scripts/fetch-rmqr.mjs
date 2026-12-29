@@ -283,9 +283,9 @@ const MISPRINTED = new Map([
 ]);
 /** The drawings of strings that begin with a space, which the tables leave out. Checked in the same way, but for 90: bwip-js changes mode elsewhere in that one, and what shows the space is that its first segment says it has nine characters. */
 const SPACED = new Set(
-  [
-    90, 310, 320, 330, 370, 380, 390, 420, 430, 450, 460, 470, 490, 500
-  ].map((number) => `sql-injection-${number}`)
+  [90, 310, 320, 330, 370, 380, 390, 420, 430, 450, 460, 470, 490, 500].map(
+    (number) => `sql-injection-${number}`
+  )
 );
 await fetchSource(`payloads`, `${PAYLOADS}-v3`, async () => {
   const kinds = [
