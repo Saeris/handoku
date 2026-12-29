@@ -58,16 +58,16 @@ Clean renders with one condition varied at a time, so that a limit is attributab
 
 ## Real-photograph coverage
 
-The 718-image BoofCV benchmark (`node bench/corpus.mjs`), which is photographs rather than renders: **695 of 718, 96.8%**, with no time budget. The reader was developed against these images, so the figure is an upper bound. An earlier version of this note set it beside figures published for BoofCV, ZBar, ZXing and jsQR; the BoofCV and ZBar figures were a vendor's re-run that counts results overlapping a labelled outline, per code and averaged per category over 536 images, not payloads read per image over 718, and the ZXing figure is not on either page. They have been removed.
+The 718-image BoofCV benchmark (`node bench/corpus.mjs`), which is photographs rather than renders: **692 of 718, 96.4%**, with no time budget. The reader was developed against these images, so the figure is an upper bound. An earlier version of this note set it beside figures published for BoofCV, ZBar, ZXing and jsQR; the BoofCV and ZBar figures were a vendor's re-run that counts results overlapping a labelled outline, per code and averaged per category over 536 images, not payloads read per image over 718, and the ZXing figure is not on either page. They have been removed.
 
 | category       | images | before | now | rate now |
 | -------------- | ------ | ------ | --- | -------- |
 | `nominal`      | 125    | 120    | 123 | 98.4%    |
 | `curved`       | 67     | 46     | 66  | 98.5%    |
 | `noncompliant` | 67     | 62     | 66  | 98.5%    |
-| `glare`        | 56     | 36     | 50  | 89.3%    |
+| `glare`        | 56     | 36     | 49  | 87.5%    |
 | `blurred`      | 53     | 41     | 51  | 96.2%    |
-| `damaged`      | 48     | 28     | 44  | 91.7%    |
+| `damaged`      | 48     | 28     | 42  | 87.5%    |
 | `rotations`    | 44     | 39     | 44  | 100.0%   |
 | `perspective`  | 43     | 29     | 39  | 90.7%    |
 | `close`        | 42     | 39     | 42  | 100.0%   |
@@ -78,7 +78,7 @@ The 718-image BoofCV benchmark (`node bench/corpus.mjs`), which is photographs r
 | `monitor`      | 25     | 20     | 23  | 92.0%    |
 | `shadows`      | 19     | 17     | 19  | 100.0%   |
 | `lots`         | 8      | 8      | 8   | 100.0%   |
-| **total**      | 718    | 558    | 695 | 96.8%    |
+| **total**      | 718    | 558    | 692 | 96.4%    |
 
 "Before" is the retry ladder with the payload modes added, at commit `0628459`. One image it read is lost: `blurred/image005`. `curved/image012` read, correctly, until version 1 to 3 symbols were held to the standard's error-correction limit; see [Misreads](#misreads).
 
@@ -86,25 +86,25 @@ The bench counts any text as a read, so the text was checked separately against 
 
 ### Misreads
 
-`node bench/false-reads.mjs` runs the QR decoder over 1,834 photographs of other barcodes, with no time budget: **none reads as a QR symbol**. That matters more than it did, because the decoder now makes many attempts at each Reed-Solomon block and each is a chance to land on a valid block that is not the one printed. `isCredible` in `soft-decode.ts` is what prevents it:
+`node bench/false-reads.mjs` runs the QR decoder over 1,834 photographs of other barcodes, with no time budget: **none reads as a QR symbol**. That matters more than it did, because the decoder now makes many attempts at each Reed-Solomon block and each is a chance to land on a valid block that is not the one printed. What prevents it:
 
 - A repair counts its own evidence in bits: 8 for each check codeword, less what the erasures and errors used up. In simulation the rate of false repairs falls as 2 to the power of minus that number, as it should.
 - Versions 1 to 3 hold some check codewords back, as ISO/IEC 18004 requires, and spend none of them on repairs: 3 of 7 in 1-L, 2 of 10 in 1-M and 2-L, 1 in 1-Q, 1-H and 3-L. So 1-L repairs two errors and not three, or four erasures. `decodeMatrix` keeps the same limit. This cost one read of the corpus, and allowing more on the strength of the certainty below was not found to be worth arguing with the standard over.
-- Under 18 bits is refused. Within the standard's limits an error-only repair always has more, 30.9 at the least, in version 2-L. It is erasures that reach this low.
-- From 18 to 28 bits it also has to agree with the image: a true repair overturns modules that were doubtful anyway, and a chance one overturns confident ones too.
-- What is left in simulation is about 1 in 14 million grids with a sticker of random modules over part of a small symbol: 5 wrong texts in 72 million, over versions 1-L, 1-M, 1-Q, 2-L, 2-M and 3-L, at 12 million each. Two of them were in 3-L and none in 1-L or 1-M. Grids of nothing but random modules gave none in 9.6 million, on 1-L. Without the 18-bit floor there are three times as many wrong texts in 2-L.
+- Under 18 bits is refused. Within the standard's limits an error-only repair always has more, 30.9 at the least, in version 2-L. It is leaving codewords out that reaches this low.
+- A repair by a guess at [what lies over the symbol](qr-decoder.md#what-lies-over-a-symbol) needs up to 6 or 8 bits more, by the number of guesses.
+- What is left in simulation is about 1 in 9 million grids with a sticker of random modules over part of a small symbol: 6 wrong texts in 55 million, over versions 1-L, 1-M, 1-Q, 2-L, 2-M and 3-L, at 4 to 12 million each. Three of them were in 1-M and three in 2-L. If a guess needed no more to vouch for it than a repair without one, there would have been 139. Grids of nothing but random modules gave none in a million, over seven versions and levels. Before, when codewords were left out by how doubtful they looked, it was 5 in 72 million, which is too few either way to say which is better.
 - An earlier version of this page put it at 1 in 60,000, for three errors in 1-L. That could not be reproduced, and the repair it blamed is no longer made.
 
-### Where the remaining 23 stop
+### Where the remaining 26 stop
 
-| furthest stage reached                                       | images | which                                                                                 |
-| ------------------------------------------------------------ | ------ | ------------------------------------------------------------------------------------- |
-| No two or three finders that fit together                    | 4      | `pathological` 010; `perspective` 016, 034, 035                                       |
-| Finders posed, but no timing or format pattern between them  | 4      | `glare` 032, 055; `nominal` 043, 044                                                  |
-| Timing and format seen, but no grid whose format is readable | 6      | `blurred` 047; `glare` 053, 054; `monitor` 018; `noncompliant` 026; `perspective` 015 |
-| Grid and format good, too many codewords wrong               | 8      | `blurred` 005; `damaged` 016, 027, 029, 043; `glare` 019, 028; `monitor` 022          |
+| furthest stage reached                                       | images | which                                                                                       |
+| ------------------------------------------------------------ | ------ | ------------------------------------------------------------------------------------------- |
+| No two or three finders that fit together                    | 4      | `pathological` 010; `perspective` 016, 034, 035                                             |
+| Finders posed, but no timing or format pattern between them  | 4      | `glare` 032, 055; `nominal` 043, 044                                                        |
+| Timing and format seen, but no grid whose format is readable | 6      | `blurred` 047; `glare` 053, 054; `monitor` 018; `noncompliant` 026; `perspective` 015       |
+| Grid and format good, too many codewords wrong               | 11     | `blurred` 005; `damaged` 016, 027, 028, 029, 041, 043; `glare` 019, 023, 028; `monitor` 022 |
 
-Given hand-marked corners from the corpus, only four more would read: `glare` 032 and 055, `pathological` 010 and `perspective` 016. For the rest the information does not survive in the photograph as this decoder reads it, and `zxing-wasm` reads none of these 22 either. The other is `curved/image012`, above, which has more damage than a small symbol may repair.
+Given hand-marked corners from the corpus, only four more would read: `glare` 032 and 055, `pathological` 010 and `perspective` 016. For the rest the information does not survive in the photograph as this decoder reads it, and `zxing-wasm` reads none of these 22 either. Of the other four, `curved/image012`, above, has more damage than a small symbol may repair. `damaged` 028 and 041 and `glare` 023 did read when codewords were left out by how doubtful their modules looked, and are what was lost with that. They were not tried with `zxing-wasm`.
 
 `nominal` 043 and 044 are photographs of a symbol with three finders and neither a timing nor an alignment pattern where Model 2 has them. It is not Micro QR or rMQR, which have one finder. It may be Model 1, which was not confirmed.
 
@@ -121,6 +121,7 @@ Each step was kept because the corpus number moved. The totals are from the prot
 | Look for a missing finder from the other two, enlarge small symbols, finders at the edge    | 684   |
 | Come back to symbols that nearly read, and keep the blocks each attempt solved              | 693   |
 | A threshold that ignores low contrast, nine samples a module, finer bends                   | 696   |
+| Guesses at what lies over a symbol instead of erasures by doubt, and shadows evened out     | 692   |
 
 The lesson from the first line to the second: thresholding pixels before the grid is known was the constraint that held everything else down. Earlier rounds here tested soft decisions, erasures, alignment patterns, supplied corners and supplied sizes against the ladder, found each worth nothing, and concluded that the geometric search was exhausted and `high_version` was over its error budget. Each of those was right about the ladder and wrong about the photographs. `high_version` now reads 34 of 34.
 
@@ -183,7 +184,7 @@ Which leaves the choices that jitter does not test: what steps exist, how many r
 Little is left in this corpus: 9 of the 23 have a good grid and more damage than their error correction holds. What would move real scanning now is the camera and not the photograph.
 
 - **Combining frames.** Successive frames of one symbol have glare and blur in different places. Reed-Solomon blocks solved in one frame could be kept for the next, as `RepairedBlocks` already does between attempts on one image, or the soft modules could be averaged. Either needs a way to tell that two frames show the same symbol.
-- **A new corpus.** At 96.8% this one no longer tells good changes from bad. Frames recorded from a phone, with the misses kept, would.
+- **A new corpus.** At 96.4% this one no longer tells good changes from bad. Frames recorded from a phone, with the misses kept, would.
 
 ## Performance
 

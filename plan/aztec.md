@@ -74,7 +74,7 @@ Turning over each module of the mode message of sound 15x15 and 19x19 compact sy
 4. **Settle a grid on the bullseye**, by moving sides and corners for as long as the rings stand out more. What does not look like a bullseye by then is dropped.
 5. **Read the ring** round it, for either kind and all eight ways of lying. If it does not read, take out blur, and then bend the grid.
 6. **Let the grid out from the middle**, half as far again each time, and settle it at each step on the reference grid, the ring, and on modules being of one colour throughout. A symbol on a cylinder is followed by two more values, how much it turns and which way its depth shows.
-7. **Sample and decode**, with modules of unclear colour passed on as doubtful. If it does not read, take out blur, and then bend the grid by its boundaries, up to four times.
+7. **Sample and decode**, as the modules look and with blur taken out, and in the end [as if something lay over the symbol](qr-decoder.md#what-lies-over-a-symbol). If it does not read, bend the grid by its boundaries, up to four times.
 
 ## What each change did
 

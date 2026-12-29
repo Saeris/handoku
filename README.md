@@ -36,9 +36,9 @@ ESM only, Node 22 or later, and no dependencies.
 
 It exists because every JavaScript alternative is unmaintained: jsQR's last code commit was August 2021, qr-scanner's November 2022, and `BarcodeDetector` is still a WICG incubation that Safari has never shipped.
 
-On the 718 photographs of the [BoofCV benchmark][boofcv] it reads 695, or 96.8%, where version 0.1 read 558. The reader was developed against those photographs, so read that figure as an upper bound. It is not set beside other decoders' published figures here, because those were measured in other ways and are not comparable.
+On the 718 photographs of the [BoofCV benchmark][boofcv] it reads 692, or 96.4%, where version 0.1 read 558. The reader was developed against those photographs, so read that figure as an upper bound. It is not set beside other decoders' published figures here, because those were measured in other ways and are not comparable.
 
-The photographs in the next table were never used to develop the reader, and neither version returned wrong text on them: the two readings that differ from the jsQR labels are faults in the labels. The figures are correct reads with no time budget.
+The photographs in the next table were never used to develop the reader, and neither version returned wrong text on them: the two readings that differ from the jsQR labels are faults in the labels. The figures are correct reads with no time budget. They are from before the way it repairs [a symbol that something lies over](plan/qr-decoder.md#what-lies-over-a-symbol) changed, and have not been taken again.
 
 | set                                 | images | 0.1 | now |
 | ----------------------------------- | ------ | --- | --- |
@@ -430,7 +430,7 @@ The measurements per format, and what was tried and rejected, are in [plan/linea
 
 ## 🔳 Data Matrix
 
-`@saeris/handoku/datamatrix` reads the square codes marked on parts, circuit boards, medicine packs and postage. It has the same shape as the other decoders and is a separate entry point: 37 kB minified, 16 kB gzipped.
+`@saeris/handoku/datamatrix` reads the square codes marked on parts, circuit boards, medicine packs and postage. It has the same shape as the other decoders and is a separate entry point: 40 kB minified, 17 kB gzipped.
 
 ```ts
 import { createDataMatrixDecoder } from "@saeris/handoku/datamatrix";
@@ -464,7 +464,7 @@ If you know which sizes are printed, name them. Fewer sizes are fewer ways for s
 
 ### How well it reads
 
-With no time budget. The first group was looked at while the decoder was written, so those figures flatter it. The second was scored once, when it was finished, and nothing was changed afterwards.
+With no time budget. The first group was looked at while the decoder was written, so those figures flatter it. The second was scored once, when it was finished, and nothing was changed afterwards until the way it repairs [a symbol that something lies over](plan/qr-decoder.md#what-lies-over-a-symbol). It has not been scored again with that.
 
 | Set                                                                     | Images | Symbols  | Read    | Misread |
 | ----------------------------------------------------------------------- | ------ | -------- | ------- | ------- |
@@ -500,7 +500,7 @@ How it finds a symbol, and what was tried, is in [plan/data-matrix.md](plan/data
 
 ## 🎯 Aztec
 
-`@saeris/handoku/aztec` reads the square codes with a bullseye in the middle, as on train tickets and boarding passes. It has the same shape as the other decoders and is a separate entry point: 33 kB minified, 14 kB gzipped.
+`@saeris/handoku/aztec` reads the square codes with a bullseye in the middle, as on train tickets and boarding passes. It has the same shape as the other decoders and is a separate entry point: 37 kB minified, 16 kB gzipped.
 
 ```ts
 import { createAztecDecoder } from "@saeris/handoku/aztec";
@@ -534,7 +534,7 @@ Runes, the smallest Aztec symbols, hold a number up to 255. They have to be aske
 
 ### How well it reads
 
-With no time budget and runes asked for. The first group was looked at while the decoder was written, so those figures flatter it. The second was scored when it was finished, and once more after a review led to fixes, which is what is shown. [The notes](plan/aztec.md#held-out-sets) have both.
+With no time budget and runes asked for. The first group was looked at while the decoder was written, so those figures flatter it. The second was scored when it was finished, and once more after a review led to fixes, which is what is shown. [The notes](plan/aztec.md#held-out-sets) have both. The way it repairs [a symbol that something lies over](plan/qr-decoder.md#what-lies-over-a-symbol) has changed since, and it has not been scored again with that.
 
 | Set                                                                           | Images | Symbols | Read      | Misread |
 | ----------------------------------------------------------------------------- | ------ | ------- | --------- | ------- |
@@ -569,7 +569,7 @@ How it finds a symbol, and what was tried, is in [plan/aztec.md](plan/aztec.md).
 
 ## 🔬 Micro QR
 
-`@saeris/handoku/microqr` reads the small relative of QR that has one square in its corner and not three, as on circuit boards and components. It has the same shape as the other decoders and is a separate entry point: 34 kB minified, 15 kB gzipped, of which 7 kB is new to an app that has the QR decoder already.
+`@saeris/handoku/microqr` reads the small relative of QR that has one square in its corner and not three, as on circuit boards and components. It has the same shape as the other decoders and is a separate entry point: 38 kB minified, 17 kB gzipped, of which 8 kB is new to an app that has the QR decoder already.
 
 ```ts
 import { createMicroQrDecoder } from "@saeris/handoku/microqr";
@@ -603,7 +603,7 @@ M1 holds up to five digits. It has to be asked for because so little in it can b
 
 ### How well it reads
 
-With no time budget and M1 asked for. The first row was looked at while the decoder was written, so that figure flatters it. The others were scored when it was finished, and again after a review had led to changes. Both times gave the same figures, and nothing in the reader was changed after the second.
+With no time budget and M1 asked for. The first row was looked at while the decoder was written, so that figure flatters it. The others were scored when it was finished, and again after a review had led to changes. Both times gave the same figures. The way it repairs [a symbol that something lies over](plan/qr-decoder.md#what-lies-over-a-symbol) has changed since, and they have not been scored again with that.
 
 | Set                                                                      | Images | Symbols | Read      | Misread |
 | ------------------------------------------------------------------------ | ------ | ------- | --------- | ------- |
@@ -619,7 +619,7 @@ The labels of the last set say where the symbols are and not what they say. All 
 
 - **Damage to the finder or to the strip beside it is the weak spot.** The strip says which version and level a symbol is, and there is one copy of it where QR has two. Five of the eight missed in the first held-out set had a patch there.
 - **It needs a little paper on every side.** A symbol cut out with none at all is read if it is the whole image, and one that ends at the edge of a photograph mostly is not.
-- **Tight curves are mostly missed,** and so are many symbols with the hard edge of a shadow across them.
+- **Tight curves are mostly missed,** and so are some symbols with the hard edge of a shadow across them.
 - **It returns one symbol per image**, the first that reads.
 - **In a picture full of QR codes it may not be found.** The search gives up on a view after 48 finder patterns.
 - **The default 120ms is enough for most images.** On one thread of a desktop it read all 17 images worked on, and 470 of the 471 that were read in the first held-out set.
@@ -686,13 +686,13 @@ With no time budget. The first group was looked at while the decoder was written
 | **Held out:** [Dynamsoft's test sheet][dynamsoft-sheet]          | 5      | 8       | **6**   | 0       |
 | **Held out:** [SE-barcode][se-barcode], photographs              | 3      | 3       | **3**   | 0       |
 
-**The decoder has changed since, because of what it missed there.** A search for blurred sides was added, and what is released reads 467 of the 497 with no budget. That is no longer an independent figure, and neither is any given below for the default budget. [The notes](plan/pdf417.md#held-out-sets) have every time it was scored.
+**The decoder has changed since, because of what it missed there.** A search for blurred sides was added, and what is released reads 467 of the 497 with no budget. That is no longer an independent figure, and neither is any given below for the default budget. [The notes](plan/pdf417.md#held-out-sets) have every time it was scored. Codewords that were read but looked unsure are no longer left out, and it has not been scored again without that.
 
 Nearly all of the held-out symbols are made up, because few photographs of PDF417 are published with their text. The labels of the small print are what another reader made of it, so they are only as right as that was. The page that the test sheet is on states no licence, so the script fetches it for measuring and it is not to be passed on.
 
 **Nothing was read that was not there** in 1,500 images picked from our other sets, which hold QR codes, Data Matrix, Aztec, linear barcodes and product photographs, with a budget of one second. That is a sample, so it says that false reads are rare and not that there are none.
 
-**A symbol damaged past repair can come out as other text, about once in a million tries.** That was measured at error correction levels 0 to 2: 31 times in 37.7 million. Nothing is accepted with less than 18 bits of certainty, which is what random codewords pass once in 260,000 times, and this is what is left. Higher levels have more to spare.
+**A symbol damaged past repair can come out as other text, less than once in a million tries.** An earlier version, which tried each reading several times over, did so 31 times in 37.7 million at error correction levels 0 to 2. This one did once in 23 million at levels 1 to 3, and was not measured at 0. Nothing is accepted with less than 18 bits of certainty, which is what random codewords pass once in 260,000 times, and this is what is left. Higher levels have more to spare.
 
 ### Limits
 
