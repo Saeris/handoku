@@ -220,7 +220,7 @@ describe(`reading an Aztec symbol from an image`, () => {
     }
   });
 
-  it(`does not take blur for a bend, though a bent grid goes with a blurred image about as well`, () => {
+  it(`does not take blur for a bend, though the rings of a blurred one show through a bent grid about as well`, () => {
     const { image } = place(encode(`compact 4`), 6, 20);
     const blurred = grainy(blur(blur(blur(image, 2), 2), 2), 4);
     expect(decoder.decode(blurred)?.value).toBe(TEXT);
@@ -273,7 +273,7 @@ describe(`reading an Aztec symbol from an image`, () => {
   );
 
   it.skipIf(!GUESSING.isOn)(
-    `reads one wrapped nearly out of sight at the sides, by bending the grid to what it has made out and treating the rest as unknown`,
+    `reads one wrapped nearly out of sight at the sides, where a guessed shape is right about most of it and the rest is treated as unknown`,
     () => {
       const { image } = wrap(place(encode(`compact 4`), 6), 1.1);
       expect(decoder.decode(image)?.value).toBe(TEXT);

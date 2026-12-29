@@ -1,13 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { decodeData } from "../aztec/decode-matrix.js";
 import { countOf, findBullseyes, squareOf } from "../aztec/finder.js";
-import {
-  cornersOf,
-  fitThrough,
-  resize,
-  settle,
-  type Fit
-} from "../aztec/grid.js";
+import { fitThrough, resize, settle, type Fit } from "../aztec/grid.js";
 import { createAztecDecoder } from "../aztec/index.js";
 import {
   fieldOf,
@@ -15,7 +9,7 @@ import {
   shapeOf,
   type Offset
 } from "../aztec/layout.js";
-import { readSymbol } from "../aztec/symbol.js";
+import { readSymbol, type Reading } from "../aztec/symbol.js";
 import { binarize, invertGray } from "../binarize.js";
 import type { Corners } from "../datamatrix/grid.js";
 import { Attempts } from "../patches.js";
@@ -143,16 +137,21 @@ const repairNoise =
     });
   };
 
+/** Read the symbol that has this bullseye, flat and then as one that is not. */
+const readFully = (
+  image: GrayImage,
+  bullseye: Parameters<typeof readSymbol>[1],
+  expired: () => boolean
+): void => {
+  const leftovers = new Leftovers<Reading>();
+  const found = readSymbol(image, bullseye, [`full`], leftovers, expired);
+  if (found === null) leftovers.readBent(expired);
+};
+
 /** How often the image is read while the symbol round the middle of it is. */
 const costOf = (image: GrayImage): number => {
   const { watch, read } = makeMeter();
-  readSymbol(
-    { ...image, data: watch(image.data) },
-    cornersAt(6),
-    [`full`],
-    new Leftovers(),
-    never
-  );
+  readFully({ ...image, data: watch(image.data) }, cornersAt(6), never);
   return read().total;
 };
 
@@ -183,7 +182,7 @@ const lateFor = (stopAt: number): { late: number; repairs: number } => {
     return tanh(value);
   });
   watchRepairs(() => {
-    readSymbol(SPOILT, middleOf(SPOILT), [`full`], new Leftovers(), clock);
+    readFully(SPOILT, middleOf(SPOILT), clock);
   });
   spy.mockRestore();
   return { late, repairs };
@@ -238,7 +237,6 @@ describe(`steps of the Aztec decoder that take long enough to overrun`, () => {
           200,
           [0.1, 0.05],
           -1,
-          true,
           expired
         )
     ],
@@ -246,13 +244,7 @@ describe(`steps of the Aztec decoder that take long enough to overrun`, () => {
       `reading the symbol round a bullseye, in all its steps`,
       1 / 5,
       ({ watch, expired }) =>
-        readSymbol(
-          { ...IMAGE, data: watch(IMAGE.data) },
-          cornersAt(6),
-          [`full`],
-          new Leftovers(),
-          expired
-        )
+        readFully({ ...IMAGE, data: watch(IMAGE.data) }, cornersAt(6), expired)
     ],
     // The largest share is to find out whether there is any damage, which is quick for what it counts.
     [`looking for errors in codewords`, 1 / 4, repairNoise(0)],
@@ -262,17 +254,11 @@ describe(`steps of the Aztec decoder that take long enough to overrun`, () => {
       repairNoise(450)
     ],
     [
-      `trying to repair the data of a symbol, again each time the grid is bent to it`,
+      `trying to repair the data of a symbol, again for each shape that it could have`,
       1 / 100,
       ({ watchRepairs, expired }) => {
         watchRepairs(() => {
-          readSymbol(
-            SPOILT,
-            middleOf(SPOILT),
-            [`full`],
-            new Leftovers(),
-            expired
-          );
+          readFully(SPOILT, middleOf(SPOILT), expired);
         });
       }
     ]
@@ -440,12 +426,6 @@ describe(`numbers that are not numbers`, () => {
     expect(fit).not.toBeNull();
     expect(resize(fit!, 11)).not.toBeNull();
     expect(resize(fit!, 151)).toBeNull();
-  });
-
-  it(`do not come of a grid that is flat, whose turn there is nothing to divide by`, () => {
-    for (const { x, y } of cornersOf(fitAt(SIZE))) {
-      expect(Number.isFinite(x) && Number.isFinite(y)).toBe(true);
-    }
   });
 
   it.each<[string, Offset]>([

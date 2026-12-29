@@ -228,7 +228,7 @@ const readFrame = (
               kinds,
               some,
               expired
-            ),
+            ) ?? some.retry(expired, 1),
           ({ payload, corners }: Reading): AztecSymbol => ({
             ...payload,
             format: `aztec`,
@@ -237,6 +237,8 @@ const readFrame = (
         );
         if (symbol !== null) return symbol;
       }
+      const bent = leftovers.readBent(expired);
+      if (bent !== null) return bent;
     }
   }
   return leftovers.retry(expired);

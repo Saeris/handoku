@@ -72,26 +72,6 @@ export const project = (t: Transform, x: number, y: number): Point => {
   };
 };
 
-/** Where a point of the image falls in the symbol: the inverse of {@link project}. `null` on the horizon, where nothing does. */
-export const locate = (
-  { a11, a12, a13, a21, a22, a23, a31, a32, a33 }: Transform,
-  { x, y }: Point
-): Point | null => {
-  // The point gives two equations that are linear in the answer.
-  const ax = a11 - a13 * x;
-  const ay = a21 - a23 * x;
-  const bx = a12 - a13 * y;
-  const by = a22 - a23 * y;
-  const cx = a33 * x - a31;
-  const cy = a33 * y - a32;
-  const determinant = ax * by - ay * bx;
-  if (determinant === 0) return null;
-  return {
-    x: (cx * by - ay * cy) / determinant,
-    y: (ax * cy - cx * bx) / determinant
-  };
-};
-
 /** Modules whose colour is known from the size alone: 1 for dark, 0 for light, and 2 for the rest. */
 export const knownModules = ({
   rows,

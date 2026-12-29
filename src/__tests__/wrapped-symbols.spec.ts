@@ -1,0 +1,152 @@
+import { encodeQR } from "etiket/qr";
+import { afterEach, describe, expect, it } from "vite-plus/test";
+import { createAztecDecoder } from "../aztec/index.js";
+import { decodeModules } from "../datamatrix/decode-matrix.js";
+import { createDataMatrixDecoder } from "../datamatrix/index.js";
+import { placement } from "../datamatrix/placement.js";
+import { SYMBOL_SIZES } from "../datamatrix/sizes.js";
+import { decodeData, readFormats, fieldOf } from "../microqr/decode-matrix.js";
+import { createMicroQrDecoder } from "../microqr/index.js";
+import { createQrDecoder } from "../qr/decoder.js";
+import { GUESS_COST, SHAPES } from "../shapes.js";
+import type { BitMatrix, SymbolDecoder } from "../types.js";
+import { encodeWithBwip as encodeAztec } from "./helpers/aztec.js";
+import { encodeWithBwip as encodeDataMatrix } from "./helpers/data-matrix.js";
+import { encodeWithBwip as encodeMicroQr } from "./helpers/micro-qr.js";
+import { photograph, photographWrapped } from "./render.js";
+
+const TEXT = `HANDOKU 7`;
+const PATIENT = { timeBudgetMs: 0 };
+
+const rowsOf = ({ bits, width, height }: BitMatrix): boolean[][] =>
+  Array.from({ length: height }, (_, y) =>
+    Array.from({ length: width }, (__, x) => bits[y * width + x] === 1)
+  );
+
+/** A symbol for each reader, and how it is wrapped so that no flat grid reads it. */
+interface Sample {
+  readonly name: string;
+  readonly matrix: readonly (readonly boolean[])[];
+  readonly decoder: SymbolDecoder;
+  readonly turn: number;
+  readonly ways: readonly number[];
+}
+const SAMPLES: readonly Sample[] = [
+  {
+    name: `QR code`,
+    matrix: encodeQR(TEXT, { version: 5 }),
+    decoder: createQrDecoder(PATIENT),
+    turn: 0.7,
+    ways: [0, 0.6, 1.1, 2.2]
+  },
+  {
+    name: `Data Matrix`,
+    matrix: rowsOf(encodeDataMatrix(TEXT, { version: `16x48` })),
+    decoder: createDataMatrixDecoder(PATIENT),
+    turn: 0.45,
+    ways: [0, 0.4]
+  },
+  {
+    name: `Aztec symbol`,
+    matrix: rowsOf(encodeAztec(TEXT, { format: `full`, layers: 6 })),
+    decoder: createAztecDecoder(PATIENT),
+    turn: 0.8,
+    ways: [1.4]
+  },
+  {
+    name: `Micro QR symbol`,
+    matrix: rowsOf(encodeMicroQr(TEXT, `M4-L`)),
+    decoder: createMicroQrDecoder(PATIENT),
+    turn: 0.4,
+    ways: [0.4, 2.2]
+  }
+];
+
+const { isOn } = SHAPES;
+const turnOff = (): void => {
+  Object.assign(SHAPES, { isOn: false });
+};
+
+describe(`symbols wrapped round something`, () => {
+  afterEach(() => {
+    Object.assign(SHAPES, { isOn });
+  });
+
+  describe.runIf(isOn).each(SAMPLES)(
+    `a $name`,
+    ({ matrix, decoder, turn, ways }) => {
+      it.each(ways)(
+        `reads at an angle of %f, because nobody holds a bottle so that its label is straight`,
+        (way) => {
+          const image = photographWrapped(matrix, { module: 5, way, turn });
+          expect(decoder.decode(image)?.value).toBe(TEXT);
+          // So that it is known to be the shapes that read it.
+          turnOff();
+          expect(decoder.decode(image)).toBeNull();
+        }
+      );
+    }
+  );
+
+  describe.each(SAMPLES)(`a $name, with shapes turned off`, (sample) => {
+    const { matrix, decoder, turn, ways } = sample;
+    const width = matrix[0].length * 5;
+    const height = matrix.length * 5;
+    const draw = (lean: number) =>
+      photograph(matrix, {
+        width: width + 80,
+        height: height + 80,
+        corners: [
+          { x: 40, y: 40 },
+          { x: 40 + width, y: 40 + lean * height },
+          { x: 40 + width, y: 40 + (1 - lean) * height },
+          { x: 40, y: 40 + height }
+        ]
+      });
+
+    it.each([0, 0.08])(
+      `still reads where it is flat, seen at a slant of %f, because one grid in perspective is all that takes`,
+      (lean) => {
+        turnOff();
+        expect(decoder.decode(draw(lean))?.value).toBe(TEXT);
+      }
+    );
+
+    it(`comes to an end without a text where it is not`, () => {
+      turnOff();
+      const [way] = ways;
+      const image = photographWrapped(matrix, { module: 5, way, turn });
+      expect(decoder.decode(image)).toBeNull();
+    });
+  });
+});
+
+describe(`a repair in a symbol that is read through one guessed grid after another`, () => {
+  it(`has to leave more in a small Data Matrix, or every guess would add to the chance of a text that is not there`, () => {
+    const size = SYMBOL_SIZES.find(
+      ({ rows, columns }) => rows === 10 && columns === 10
+    );
+    if (size === undefined) throw new Error(`There is no such size`);
+    const { bits } = encodeDataMatrix(`123456`, { version: `10x10` });
+    const read = (wrong: number, cost: number): string | undefined => {
+      const damaged = bits.slice();
+      for (const module of placement(size).filter(
+        (_, bit) => bit % 8 === 0 && bit < 8 * wrong
+      )) {
+        damaged[module] ^= 1;
+      }
+      return decodeModules(damaged, size, { cost })?.value;
+    };
+    expect(read(2, 0)).toBe(`123456`);
+    expect(read(2, GUESS_COST)).toBeUndefined();
+    expect(read(1, GUESS_COST)).toBe(`123456`);
+  });
+
+  it(`is not to be had in an M1, whose two check codewords can only just vouch for one reading`, () => {
+    const matrix = encodeMicroQr(`12345`, `M1`);
+    const soft = Float32Array.from(matrix.bits, (bit) => bit * 2 - 1);
+    const [format] = readFormats(fieldOf(soft, matrix.width), [`M1`]);
+    expect(decodeData(soft, format)?.value).toBe(`12345`);
+    expect(decodeData(soft, format, { cost: GUESS_COST })).toBeNull();
+  });
+});

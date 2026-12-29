@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { fitThrough, settle } from "../aztec/grid.js";
+import { fitThrough, settle } from "../rmqr/grid.js";
 import { softModules } from "../qr/soft-modules.js";
 import type { GrayImage } from "../types.js";
 import { randoms } from "./helpers/linear.js";

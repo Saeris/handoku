@@ -189,7 +189,7 @@ describe(`reading a Micro QR symbol from an image`, () => {
     }
   });
 
-  it(`reads through blur that leaves next to nothing of single modules, by laying the grid on the format field as well, whose colours are known`, () => {
+  it(`reads through blur that leaves next to nothing of single modules, by guessing where the far corner is, which nothing in a small symbol says`, () => {
     for (const degrees of [5, 20, 65]) {
       const { image } = place(encode(`M4-L`), 8, degrees);
       const blurred = [1, 2, 3, 4].reduce((drawn) => blur(drawn, 4), image);
@@ -253,12 +253,12 @@ describe(`reading a Micro QR symbol from an image`, () => {
     expect(decoder.decode(covered)?.value).toBe(TEXT);
   });
 
-  it(`reads one wrapped nearly out of sight at one side, by bending the grid to what it has made out`, () => {
+  it(`reads one wrapped nearly out of sight at one side, of which the timing patterns show how it curves`, () => {
     const image = wrap(place(encode(`M4-L`), 8, 90), 0.9);
     expect(decoder.decode(image)?.value).toBe(TEXT);
   });
 
-  it(`says where a blurred one is to a third of a module, by laying the grid again once it is known what is under it`, () => {
+  it(`says where a blurred one is to a third of a module, because the grid that reads is the one that its patterns show through best`, () => {
     const { image, corners } = place(encode(`M4-L`), 6, 20);
     const blurred = grainy(blur(blur(blur(image, 3), 3), 3), 4);
     const symbol = decoder.decode(blurred);

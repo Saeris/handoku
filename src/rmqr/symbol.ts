@@ -4,7 +4,7 @@
  * The finder looks the same from every side. What says which way the strip runs from it is what stands beside it: paper on two sides, and next to a third the format field under the start of an alternating edge. The field also says how many rows and columns there are. From there the grid is let out along the strip a step at a time, settling at each on the alternating edges and columns, on the paper beyond them, and on every module being of one colour. At the far end the smaller finder and the second format field say whether it got there.
  */
 
-import { fitThrough, resize, sample, settle, type Fit } from "../aztec/grid.js";
+import { fitThrough, resize, sample, settle, type Fit } from "./grid.js";
 import { brightness, project, type Corners } from "../datamatrix/grid.js";
 import { sharpen } from "../datamatrix/sharpen.js";
 import { softModules } from "../qr/soft-modules.js";

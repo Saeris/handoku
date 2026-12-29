@@ -5,11 +5,26 @@
  */
 
 import { sharpen } from "../datamatrix/sharpen.js";
-import { bendToModules, flatWarp, sampleWarped } from "../datamatrix/warp.js";
 import { brightness, project, type Corners } from "../datamatrix/grid.js";
 import { softModules } from "../qr/soft-modules.js";
 import { readEachWay, shareWrong, type Leftovers } from "../readings.js";
 import type { Attempts } from "../patches.js";
+import {
+  GUESS_COST,
+  gridThrough,
+  layShapes,
+  outlineGrid,
+  pairsOf,
+  placeOn,
+  sampleGrid,
+  settle,
+  settleOnEdges,
+  settleOutwards,
+  type Landmark,
+  type Layer,
+  type Pairs,
+  type Settled
+} from "../shapes.js";
 import type { AztecKind, GrayImage } from "../types.js";
 import {
   bitsOfMode,
@@ -24,16 +39,14 @@ import {
   type ModuleAt
 } from "./decode-matrix.js";
 import {
-  cornersOf,
   fitThrough,
   resize,
   sample,
-  settle,
-  straighten,
-  type Fit,
-  type Straightened
+  settle as settleCorners,
+  type Fit
 } from "./grid.js";
 import {
+  POSES,
   RING,
   knownModules,
   posed,
@@ -58,6 +71,12 @@ const CORE = 15;
 const MIN_START = 0.4;
 const MIN_BULLSEYE = 0.45;
 
+/** The most pairs a grid is settled on in one step, and the middle of a symbol for each way that it could lie. */
+const MOST_PAIRS = 400;
+const MOST_CORE_PAIRS = 400;
+/** How much a pair counts in the marks and the lines round the bullseye, where one of the bullseye counts 1. */
+const OUTER_WEIGHT = 2;
+
 const BULLSEYE_COLOURS = knownModules({ kind: `full`, size: BULLSEYE });
 
 /** How much lighter the light rings of a bullseye are than the dark ones. */
@@ -75,6 +94,14 @@ const contrastOf = (image: GrayImage, { grid }: Fit): number => {
   }
   return sums[0] / counts[0] - sums[1] / counts[1];
 };
+
+/** Nine points of a square that has been placed, in a symbol that it lies so many modules inside of. */
+const landmarksOf = ({ size, grid }: Fit, inset: number): Landmark[] =>
+  Array.from({ length: 9 }, (_, i) => {
+    const x = (size * (i % 3)) / 2;
+    const y = (size * Math.trunc(i / 3)) / 2;
+    return { column: inset + x, row: inset + y, ...project(grid, x, y) };
+  });
 
 /** What the ring said, and which way round. */
 type Found =
@@ -135,6 +162,70 @@ const isInView = (
       inView((a.y + b.y + c.y + d.y) / 4, height) >=
     LEAST_IN_VIEW * side * side
   );
+};
+
+/** What is printed in the middle of every symbol, for either kind and each way that it can lie. */
+const CORES: readonly Pairs[] = ([`compact`, `full`] as const).flatMap(
+  (kind) => {
+    const known = knownModules({ kind, size: CORE });
+    return POSES.map((pose) => {
+      const seen = new Uint8Array(known.length);
+      for (const [i, colour] of known.entries()) {
+        const [x, y] = posed([(i % CORE) - 7, Math.trunc(i / CORE) - 7], pose);
+        seen[(7 + y) * CORE + 7 + x] = colour;
+      }
+      return pairsOf(
+        { columns: CORE, rows: CORE },
+        (x, y) => seen[y * CORE + x] ?? 2,
+        MOST_CORE_PAIRS,
+        (x, y) =>
+          Math.max(Math.abs(x - 7), Math.abs(y - 7)) > 4 ? OUTER_WEIGHT : 1
+      );
+    });
+  }
+);
+
+/** The most ways for it to lie that the grid is settled for, of the sixteen, and the rounds that each of those gets first. In a blurred image the bullseye alone puts the marks so far off that with no round at all the right way is often not among the best. */
+const MOST_POSES = 4;
+const FIRST_ROUNDS = 2;
+
+/**
+ * The middle of a symbol, settled on the marks round its bullseye as well.
+ *
+ * Which way they lie is not known yet, so the grid is moved once for each, then settled for the few ways that show best, and the one that shows best in the end is kept. A bullseye by itself is too small to say where the ring round it is when the modules run into each other.
+ */
+const placeCore = (
+  image: GrayImage,
+  bullseye: Fit,
+  contrast: number,
+  expired: () => boolean
+): Fit | null => {
+  const inset = (CORE - bullseye.size) / 2;
+  const start = gridThrough(
+    { columns: CORE, rows: CORE },
+    null,
+    landmarksOf(bullseye, inset)
+  );
+  if (start === null) return null;
+  const likeliest = CORES.map((pairs) => ({
+    pairs,
+    score: settle(image, start, pairs, contrast, FIRST_ROUNDS).score
+  }))
+    .toSorted((a, b) => b.score - a.score)
+    .slice(0, MOST_POSES);
+  let best: Settled = { grid: start, score: -Infinity };
+  for (const { pairs } of likeliest) {
+    if (expired()) return null;
+    const settled = settle(image, start, pairs, contrast);
+    if (settled.score > best.score) best = settled;
+  }
+  const { grid } = best;
+  return fitThrough(CORE, [
+    placeOn(grid, 0, 0),
+    placeOn(grid, CORE, 0),
+    placeOn(grid, CORE, CORE),
+    placeOn(grid, 0, CORE)
+  ]);
 };
 
 /** Every symbol that the ring could be the middle of. */
@@ -205,128 +296,151 @@ const CORE_COLOURS = knownModules({ kind: `compact`, size: CORE }).map(
 
 /** How much further out each step goes than the last. */
 const GROWTH = 1.5;
-/** Distances to move corners by, in modules: to settle on the bullseye, after each step outwards, and at the last. */
+/** Distances to move corners by, in modules, to settle on the bullseye. */
 const ON_BULLSEYE = [0.2, 0.08] as const;
-const ON_THE_WAY = [0.25, 0.1] as const;
-const AT_LAST = [0.1, 0.05] as const;
+/** Bent grids to read a symbol through that would not read flat, and how well what is printed on every symbol of its kind has to show through one. */
+const MOST_BENT = 8;
+const MIN_SHOWN = 0.4;
 
-/** Rounds of bending the grid to a ring that would not read flat. */
-const MAX_CORE_BENDS = 2;
-/** Rounds of bending the grid to a symbol that would not read flat. */
-const MAX_BENDS = 4;
+const STEPS = new Map<string, readonly Pairs[]>();
+/** What a symbol is settled on as its grid is let out from the ring: the bullseye and the marks, and in a full-range one more and more of the reference grid. */
+const stepsFor = (kind: LayeredKind, size: number): readonly Pairs[] => {
+  const name = `${kind} ${size}`;
+  const made = STEPS.get(name);
+  if (made !== undefined) return made;
+  const known = knownModules({ kind, size });
+  const middle = (size - 1) / 2;
+  const steps: Pairs[] = [];
+  for (let reach: number = RING[kind]; ; reach *= GROWTH) {
+    const isPrinted = (x: number, y: number): boolean =>
+      Math.max(Math.abs(x - middle), Math.abs(y - middle)) <= reach &&
+      Math.min(x, y) >= 0 &&
+      Math.max(x, y) < size;
+    const pairs = pairsOf(
+      { columns: size, rows: size },
+      (x, y) => (isPrinted(x, y) ? known[y * size + x] : 2),
+      MOST_PAIRS
+    );
+    steps.push(pairs);
+    // Nothing outside the ring of a compact symbol is the same in all of them.
+    if (kind === `compact` || reach >= middle) break;
+  }
+  STEPS.set(name, steps);
+  return steps;
+};
+
+/** Lays a symbol by its ring, and from there outwards. */
+const createLayer = (
+  image: GrayImage,
+  ring: Fit,
+  { kind, size }: { readonly kind: LayeredKind; readonly size: number },
+  contrast: number,
+  expired: () => boolean
+): Layer => {
+  const extent = { columns: size, rows: size };
+  const landmarks = landmarksOf(ring, (size - ring.size) / 2);
+  return (shape) => {
+    const grid = gridThrough(extent, shape, landmarks);
+    return (
+      grid &&
+      settleOutwards(image, grid, stepsFor(kind, size), contrast, expired)
+    );
+  };
+};
 
 /** Read the data of a symbol whose ring has been read, or return `null`. */
 const readLayers = (
   image: GrayImage,
-  bullseye: Fit,
+  core: Fit,
   { kind, mode, pose, format }: Extract<Found, { format: Format }>,
   contrast: number,
   leftovers: Leftovers<Reading>,
   expired: () => boolean
 ): Reading | null => {
   const { size } = format.shape;
-  const message = bitsOfMode(mode);
-  const coloursOf = (side: number): Uint8Array =>
-    knownModules({ kind, size: side }, message);
-
-  const ring = resize(bullseye, 2 * RING[kind] + 1);
+  const outer = resize(core, 2 * RING[kind] + 1);
+  const ring =
+    outer && fitThrough(outer.size, turnCorners(outer.corners, pose));
   if (ring === null) return null;
-  let fit = fitThrough(ring.size, turnCorners(ring.corners, pose), ring.bow);
-  while (fit !== null) {
-    if (expired()) return null;
-    const isWhole = fit.size === size;
-    fit = settle(
-      image,
-      fit,
-      coloursOf(fit.size),
-      contrast,
-      isWhole ? AT_LAST : ON_THE_WAY,
-      -1,
-      true,
-      expired
-    ).fit;
-    if (isWhole) break;
-    fit = resize(
-      fit,
-      Math.min(size, Math.round((fit.size * GROWTH) / 2) * 2 + 1)
-    );
-  }
-  if (fit === null || expired()) return null;
+  const layer = createLayer(image, ring, { kind, size }, contrast, expired);
 
-  const known = coloursOf(size);
-  const corners = nameCorners(cornersOf(fit), pose);
-  const decode = (
-    soft: Float32Array,
-    isLate: () => boolean,
-    attempts?: Attempts
+  const known = knownModules({ kind, size }, bitsOfMode(mode));
+  const read = (
+    laid: Settled,
+    cost: number,
+    kept: Leftovers<Reading>,
+    late: () => boolean
   ): Reading | null => {
-    const payload = decodeData(
-      Uint8Array.from(soft, (value) => (value > 0 ? 1 : 0)),
-      format,
-      { attempts },
-      isLate
-    );
-    return payload && { payload, corners };
-  };
-  const square = { rows: size, columns: size };
-  let grays = sample(image, fit);
-  let warp = flatWarp(square);
-  let flat: Straightened | null = null;
-  for (let round = 0; ; round++) {
-    if (expired()) return null;
-    const reading = readEachWay(
-      grays,
+    const outline = (isLate: () => boolean): Corners => {
+      const grid = outlineGrid([layer], laid, isLate);
+      const pairs = stepsFor(kind, size).at(-1) ?? new Float64Array(0);
+      const settled = settleOnEdges(image, grid, pairs, contrast);
+      return nameCorners(
+        [
+          placeOn(settled, 0, 0),
+          placeOn(settled, size, 0),
+          placeOn(settled, size, size),
+          placeOn(settled, 0, size)
+        ],
+        pose
+      );
+    };
+    const decode = (
+      soft: Float32Array,
+      isLate: () => boolean,
+      attempts?: Attempts
+    ): Reading | null => {
+      const payload = decodeData(
+        Uint8Array.from(soft, (value) => (value > 0 ? 1 : 0)),
+        format,
+        { attempts, cost },
+        isLate
+      );
+      return payload && { payload, corners: outline(isLate) };
+    };
+    return readEachWay(
+      sampleGrid(image, laid.grid),
       {
         judge: (seen) => softModules(seen, size),
         sharpen: (plain) => sharpen(plain, known, size),
-        decode: (soft) => decode(soft, expired),
+        decode: (soft) => decode(soft, late),
         leave: (soft) =>
-          leftovers.leave(shareWrong(soft, known), (attempts, isLate) =>
+          kept.leave(shareWrong(soft, known), (attempts, isLate) =>
             decode(soft, isLate, attempts)
           )
       },
-      expired
+      late
     );
-    if (reading !== null) return reading;
-    // Bending the grid takes far longer than this, and what lies over a symbol is likelier than that it does not lie flat.
-    const covered = round === 0 ? leftovers.retry(expired, 1) : null;
-    if (covered !== null) return covered;
-    if (round === MAX_BENDS || expired()) return null;
-    const soft = sharpen(softModules(grays, size), known, size);
-    flat ??= straighten(image, fit);
-    const bent = bendToModules(
-      flat.image,
-      square,
-      flat.grid,
-      warp,
-      soft,
-      known,
-      expired
-    );
-    if (bent === null) return null;
-    warp = bent;
-    grays = sampleWarped(flat.image, square, flat.grid, warp);
-  }
+  };
+
+  const flat = layer(null);
+  if (flat === null || expired()) return null;
+  const reading = read(flat, 0, leftovers, expired);
+  if (reading !== null) return reading;
+  leftovers.bend((kept, isLate) => {
+    const bent = layShapes([layer], [flat.grid], isLate);
+    for (const settled of bent.slice(0, MOST_BENT)) {
+      if (isLate() || settled.score < MIN_SHOWN) return null;
+      const found = read(settled, GUESS_COST, kept, isLate);
+      if (found !== null) return found;
+    }
+    return null;
+  });
+  return null;
 };
 
 /** Where a rune is whose ring has been read, and what it says. */
 const readRune = (
-  bullseye: Fit,
+  core: Fit,
   { mode, pose }: Extract<Found, { kind: `rune` }>
 ): Reading | null => {
-  const fit = resize(bullseye, 2 * RING.compact + 1);
+  const fit = resize(core, 2 * RING.compact + 1);
   return (
     fit && {
       payload: decodeRune(mode),
       corners: nameCorners(turnCorners(fit.corners, pose), pose)
     }
   );
-};
-
-/** Whether the orientation marks of either kind are there. */
-const hasMarks = (soft: Float32Array): boolean => {
-  const at = lookAt(soft);
-  return posesOf(`compact`, at).length + posesOf(`full`, at).length > 0;
 };
 
 /** Read the symbol round the square of 6 modules in the middle of its bullseye, or return `null` if it is not one or is past reading. */
@@ -342,52 +456,30 @@ export const readSymbol = (
   if (rough === null) return null;
   const contrast = contrastOf(image, rough);
   if (!(contrast > 0)) return null;
-  const { fit, score } = settle(
+  const { fit, score } = settleCorners(
     image,
     rough,
     BULLSEYE_COLOURS,
     contrast,
     ON_BULLSEYE,
     MIN_START,
-    false,
     expired
   );
   if (score < MIN_BULLSEYE) return null;
-  const core = resize(fit, CORE);
-  if (core === null || expired()) return null;
+  const core = placeCore(image, fit, contrast, expired);
+  if (core === null) return null;
 
-  const square = { rows: CORE, columns: CORE };
-  let warp = flatWarp(square);
-  for (let round = 0; ; round++) {
-    const plain = softModules(
-      sampleWarped(image, square, core.grid, warp),
-      CORE
-    );
-    let soft = plain;
-    for (const isSharpened of [false, true]) {
-      if (isSharpened) soft = sharpen(plain, CORE_COLOURS, CORE);
-      for (const found of readRing(soft, image, core, kinds)) {
-        if (expired()) return null;
-        const reading =
-          found.kind === `rune`
-            ? readRune(fit, found)
-            : readLayers(image, fit, found, contrast, leftovers, expired);
-        if (reading !== null) return reading;
-      }
+  const plain = softModules(sample(image, core), CORE);
+  for (const isSharpened of [false, true]) {
+    const soft = isSharpened ? sharpen(plain, CORE_COLOURS, CORE) : plain;
+    for (const found of readRing(soft, image, core, kinds)) {
+      if (expired()) return null;
+      const reading =
+        found.kind === `rune`
+          ? readRune(core, found)
+          : readLayers(image, core, found, contrast, leftovers, expired);
+      if (reading !== null) return reading;
     }
-    if (round === MAX_CORE_BENDS) return null;
-    // One round may be what brings the marks out, and without them a second is wasted.
-    if (round > 0 && !hasMarks(soft)) return null;
-    const bent = bendToModules(
-      image,
-      square,
-      core.grid,
-      warp,
-      soft,
-      CORE_COLOURS,
-      expired
-    );
-    if (bent === null) return null;
-    warp = bent;
   }
+  return null;
 };

@@ -74,7 +74,7 @@ vi.mock(import(`../qr/finders.js`), async (original) =>
 vi.mock(import(`../aztec/finder.js`), async (original) =>
   timed(await original(), [`squareOf`])
 );
-vi.mock(import(`../aztec/grid.js`), async (original) =>
+vi.mock(import(`../rmqr/grid.js`), async (original) =>
   timed(await original(), [`settle`, `sample`], true)
 );
 
