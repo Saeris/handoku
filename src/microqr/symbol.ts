@@ -17,7 +17,7 @@ import {
 import { brightness, project, type Corners } from "../datamatrix/grid.js";
 import { sharpen } from "../datamatrix/sharpen.js";
 import { bendToModules, flatWarp, sampleWarped } from "../datamatrix/warp.js";
-import { evenShade, softModules } from "../qr/soft-modules.js";
+import { softModules } from "../qr/soft-modules.js";
 import { readEachWay } from "../readings.js";
 import type { GrayImage, MicroQrVersion } from "../types.js";
 import {
@@ -247,7 +247,7 @@ const readFormat = (
     const sharp = sharpen(plain, known, side);
     if (!isAlone(plain, side) && !isAlone(sharp, side)) return null;
     const read = readEachWay(
-      [grays, evenShade(grays)],
+      [grays],
       {
         judge: (seen) => softModules(seen, side),
         sharpen: (soft) => sharpen(soft, known, side),

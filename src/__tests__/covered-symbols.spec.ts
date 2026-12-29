@@ -66,21 +66,6 @@ const patch = (
   );
 };
 
-/** Take away light from one side of a slanting line through the middle. */
-const shade = (
-  { data, width, height }: GrayImage,
-  left: number,
-  slant: number
-): GrayImage => ({
-  data: data.map((gray, i) =>
-    (i % width) + slant * Math.trunc(i / width) < ((1 + slant) * width) / 2
-      ? gray * left
-      : gray
-  ),
-  width,
-  height
-});
-
 const LONG = `READ WHAT IS COVERED `.repeat(8).trim();
 const qr = encodeQR(`HANDOKU`, { ecLevel: `M`, version: 2 });
 
@@ -168,7 +153,7 @@ const looksUntil = (sample: Sample, stopAt: number): number => {
   return looks;
 };
 
-describe(`symbols that are partly covered or shaded`, () => {
+describe(`symbols that are partly covered`, () => {
   afterEach(() => {
     without.patches = false;
     vi.restoreAllMocks();
@@ -238,22 +223,6 @@ describe(`symbols that are partly covered or shaded`, () => {
           // The rest are callers that notice.
           expect(looksUntil(sample, stopAt) - stopAt).toBeLessThan(20);
         }
-      }
-    );
-  });
-
-  describe(`a symbol with the hard edge of a shadow across it`, () => {
-    it.each([
-      [`QR code`, 0.2, 0.25],
-      [`Micro QR`, 0.25, 1]
-    ])(
-      `reads if it is a %s, though paper in the shade is nearer to ink in the light than to paper there`,
-      (name, left, slant) => {
-        // WHY: a threshold midway between the brightest and the darkest takes the paper beside the edge for ink.
-        const sample = new Map(SAMPLES).get(name)!;
-        expect(sample.decode(shade(sample.image, left, slant))).toBe(
-          sample.text
-        );
       }
     );
   });

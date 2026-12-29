@@ -129,14 +129,6 @@ export const softModules = (
   return soft;
 };
 
-/**
- * The same brightness on a scale that a shadow moves evenly.
- *
- * A shadow leaves everything under it so many times darker, paper more than ink. Beside its edge, paper in the shade can be nearer to ink in the light than to paper in the light, and a threshold midway takes it for ink. On this scale the shadow takes the same off both, and what is printed stands out further than what is shaded.
- */
-export const evenShade = (grays: Float32Array): Float32Array =>
-  grays.map((gray) => (255 * Math.log1p(gray)) / Math.log1p(255));
-
 /** Neighbours that spill into a module, itself included, and a constant. */
 const NEIGHBOURS = 9;
 const CENTER = 4;
