@@ -21,8 +21,8 @@ For the reason Micro QR has one: an app that reads one kind should not ship the 
 ## What vouches for a reading
 
 - **A format may have three modules of a field wrong**, as any two differ in at least eight. There are two fields, one beside each finder. Of whatever fits the size, the one that goes best with both together counts, and if both levels go equally well neither does. Swapping one level for the other therefore takes eight wrong modules.
-- **18 bits have to be left over** after a repair, as for every other symbol here, in each block.
-- **What would be sound as level H is refused as level M.** In half of the sizes the check codewords of level M are some of those of level H, so a sound symbol of level H whose fields both say M would pass, with check codewords read as text. Without this rule 728 of 300,000 symbols whose level was swapped in both fields read as something else, and with it none.
+- **18 bits have to be left over** after a repair, as for every other symbol here, in each block. That is for the first try. A block gets up to three, with none, half and all of the doubtful codewords given up, and a finder whose modules came to nothing may have them sampled again, sharpened or along a bent grid. Each try is another chance for random modules to pass, so the floor goes up by the binary logarithm of how many there have been: to 19 bits at the second, and to 21.6 at the twelfth. It is counted for each finder, and not for a whole image, which may have hundreds.
+- **What would be sound as level H is refused as level M.** In 11 of the 32 sizes the check codewords of level M are some of those of level H, so a sound symbol of level H whose fields both say M would pass, with check codewords read as text. Without this rule 728 of 300,000 symbols whose level was swapped in both fields read as something else, and with it none.
 - **A quarter of the modules that every symbol of the size has in common may be wrong**, for modules a caller has sampled, and no more.
 
 Rates of wrong text, for modules made up from random numbers, spread evenly over the 64 formats:
@@ -32,16 +32,18 @@ Rates of wrong text, for modules made up from random numbers, spread evenly over
 | Data at random, everything else sound                                    | 2,000,000 |              | 0            |
 | The same, only the smallest sizes                                        | 2,000,000 |              | 0            |
 | The same in every size, with up to 10% of the modules marked as doubtful | 1,000,000 |              | 0            |
-| Sound symbols, 3 to 30% of the data modules turned over                  | 600,000   | 119,059      | 0            |
-| Sound symbols, a rectangle of the data covered or at random              | 600,000   | 289,034      | 0            |
+| Sound symbols, 3 to 30% of the data modules turned over                  | 600,000   | 118,201      | 0            |
+| Sound symbols, a rectangle of the data covered or at random              | 600,000   | 288,980      | 0            |
 | Sound symbols, the other level in both fields                            | 600,000   | 0            | 0            |
-| The same, with one to three more modules of each field turned over       | 600,000   | 0            | 0            |
+| The same, with one to three more modules of each field turned over       | 600,000   | 1            | 0            |
 | Sound symbols, the other level in one field only, each                   | 600,000   |              | 0            |
 | Sound symbols, a random format in both fields                            | 600,000   |              | 0            |
-| Sound symbols, a random format in the field beside the finder            | 600,000   | 590,711      | 0            |
-| The same at the far end, with modules turned over                        | 600,000   | 440,156      | 0            |
+| Sound symbols, a random format in the field beside the finder            | 600,000   | 590,778      | 0            |
+| The same at the far end, with modules turned over                        | 600,000   | 440,164      | 0            |
 
 Two million symbols and none wrong says that the rate is below about 1.5 in a million, and 600,000 that it is below about 5. Neither says that it is zero.
+
+**Parts of two symbols can read as a text that neither says.** Each block vouches for itself and nothing vouches for the symbol, so where two labels of one size and level lie over each other module for module, one block can be repaired to the one and the next to the other. Of 400,000 pairs made up as modules, the left part from one and the right part from the other, cut at a random place, 43 read as a mixture, or 107 in a million. The worst was R15x43-H, with 13 of 6,240. All 43 were in formats with more than one block, and the cuts were mostly 26 to 41% of the way along. Drawn as clean images, 31 of 40 such modules still read as the mixture. As images of one label beside or above another that covers part of it, 1 of 6,000 did in an independent run, and none of 3,000 in this one. The QR decoder does the same, 1 of 40 in a like trial of version 10-H. It is left as it is, and is among the limits in the README.
 
 ## Pixels to modules: how it works
 
@@ -51,7 +53,7 @@ Two million symbols and none wrong says that the rate is below about 1.5 in a mi
 4. **Lay a grid over the first 15 columns**, by letting it out from the finder and settling it on the alternating edges, the format field, the paper above and below, and modules being of one colour throughout.
 5. **Let it out to the far end**, to twice its length at each step. If the last 15 columns go with it, the smaller finder and the second format field included, the strip is flat and is read.
 6. **If they do not, follow the strip.** From the first 15 columns on, a piece of the same length is laid five columns further along each time, starts where the one before it would put it, and settles on the two alternating edges. Each module is then taken from the piece whose middle is nearest. Up to three pieces on end may have nothing of the symbol under them, for what is covered.
-7. **If no format was found beside the finder, go to the far end for the other.** The edges say how high the symbol is, by how far apart they are. The grid is let out along them to the length of each size of that height in turn, until the end of one reads as that size.
+7. **If no format was found beside the finder, go to the far end for the other.** The edges say how high the symbol is, by how far apart they are. The grid is let out along them to the length of each size of that height in turn, until the end of one reads as that size or the image has no room for the next. A finder whose symbol was already followed to a far end that was all in its place is done with, and does not come to this.
 8. **Sample and decode**, as it is and then with blur taken out. Modules of unclear colour are passed on as doubtful.
 
 How well a grid fits is judged without the finder. Every QR code has one, and with it counted a grid over any QR code looks half right.
@@ -64,7 +66,10 @@ An image without any margin is laid on paper and tried once more, if it is at le
 - **Checking the far end** is for the corners. On gentle curves error correction made up for a flat grid that missed the end, so the text was right and the corners were up to 14 modules out.
 - **Going to the far end for the format** is what reads symbols whose finder is whole and whose format field is not.
 - **Giving up sooner**, by judging a grid without the finder, with fewer points on the way, and by refusing a strip that the image has no room for, took 24 photographs with nothing to find from 111 s to 13 s.
-- **Tried and taken out again**, because leaving them out read as much: bending the grid to the modules after it is laid, as for Aztec; laying a flat grid a second time after blur is taken out; going between two pieces and not to the nearest; and asking for the alternating edges beside the finder before anything is laid, which read less of what is heavily blurred.
+- **Charging for each try at a block** cost nothing that is known: the same 1,770 of the 1,900 drawings below are read, and all that was worked on. Of 1,400 harder drawings one was lost, 1,153 for 1,154.
+- **Stopping at a far end that was found**, and not going to look for one where the image has no room, took an image of 220x200 full of spoilt R7x43 at 1.5 px from about 30 s to 3 s, and lost no drawing.
+- **Leaving the paper out** when a grid is let out along the edges alone. There is paper beside anything narrow, and with it counted the edges could be all wrong and still pass. Leaving it out everywhere lost 9 of the 1,900.
+- **Tried and taken out again**, because leaving them out read as much: bending the grid to the modules after it is laid, as for Aztec; laying a flat grid a second time after blur is taken out; going between two pieces and not to the nearest; asking for the alternating edges beside the finder before anything is laid, which read less of what is heavily blurred; trying the formats beside a finder in order of how well they go; looking at the far end again after blur is taken out; and asking more of a finder once its grid is settled.
 
 ## Symbols of our own drawing
 
@@ -85,7 +90,7 @@ An image without any margin is laid on paper and tried once more, if it is at le
 
 The corners it gives were within 0.7 of a module for 95 of 100 of every kind, and 2 modules out at the worst, on a tight curve.
 
-With the default budget of 120 ms, on two threads, it read 445 of 480 others: all but four of 240 that were plain, turned, at a slant, noisy, light on dark or gently curved, 34 of 40 with the lesser blur and 25 of 40 on tight curves.
+With the default budget of 120 ms, on two threads, it read 441 of 480 others: all but five of 240 that were plain, turned, at a slant, noisy, light on dark or gently curved, 34 of 40 with the lesser blur and 24 of 40 on tight curves. That depends on what else the machine is doing: another run read 445.
 
 ## Images made by others
 
@@ -114,18 +119,20 @@ Scored when the decoder was finished, and it was not changed after. **The labels
 
 Scored again with those labels, it read 462 of the 468 that can be read, and misread none.
 
+**Scored a second time after a review.** The bench used to leave out spaces at the ends of what it compared, and 14 labels of malicious-rMQR-Codes had lost the space that their string begins with. The labels were put right, by drawing the strings with bwip-js as above, the bench now compares every character, and the decoder was changed as [above](#what-each-change-did). These sets were not looked at for that. It read the same 462 of 468, and misread none.
+
 **The six missed are all on the wall of bins,** which has modules of just over two pixels. Two are in full view, and the edge of a lid lies over part of the other four. One more, which is all glare, was not counted.
 
-**These sets are easy, and not quite independent.** Three quarters of the symbols are clean drawings. 23 of the bins on the wall are in the photograph that was worked on, though that was taken closer. None of the photographs has a curve, a steep slant or blur to speak of.
+**These sets are easy, and not quite independent.** Three quarters of the symbols are clean drawings. 23 of the bins on the wall are in the photograph that was worked on, though that was taken closer. None of the photographs has a curve, a steep slant or blur to speak of. The wall goes on below the rows that were labelled: about 35 more symbols in the lower three rows are partly covered, and they are not counted, neither as read nor as missed.
 
-With the default budget and on one thread it found a symbol in every one of these images, and every one that is alone in its image. Of the 89 on the sheet and the wall it found 24, because the bench looks for the next until a frame gives none.
+With the default budget and on one thread it found a symbol in every one of these images, and every one that is alone in its image. Of the 89 on the sheet and the wall it found 29, because the bench looks for the next until a frame gives none.
 
 ## False reads
 
 None, without a budget, in either of these:
 
-- 1,500 images without an rMQR symbol, the first of all our sets in the order of the MD5 of their path. Half took under 0.12 s and the worst 3.1 s.
-- All 1,202 images of four sets of QR and Micro QR codes, which have the same finder and so are the likeliest to be taken for one. Half took under 0.4 to 0.7 s, depending on the set, and the worst are under [Time](#time).
+- 1,500 images without an rMQR symbol, the first of all our sets in the order of the MD5 of their path. Half took under 0.11 s and the worst 2.9 s.
+- All 1,202 images of four sets of QR and Micro QR codes, which have the same finder and so are the likeliest to be taken for one. Half took under 0.33 to 0.63 s, depending on the set, and the worst are under [Time](#time).
 
 Two images of the zxing-cpp sets do hold rMQR, the ones that `bins` and `more-bins` are copies of. The bench leaves them out here.
 
@@ -137,25 +144,42 @@ Patterns made up to be slow, the worst of four runs on one thread with a budget 
 
 | Pattern                                              | 1280x720 | 2000x1500 | 4000x3000 | 1280x720, no budget |
 | ---------------------------------------------------- | -------- | --------- | --------- | ------------------- |
-| Noise                                                | 127 ms   | 120 ms    | 120 ms    | 1.2 s               |
-| Noise of 3 px                                        | 133 ms   | 120 ms    | 120 ms    | 0.6 s               |
-| Stripes of 2 px                                      | 143 ms   | 79 ms     | 151 ms    | 0.2 s               |
-| Checks of 2 px                                       | 139 ms   | 81 ms     | 133 ms    | 0.2 s               |
-| Checks of 8 px                                       | 138 ms   | 66 ms     | 129 ms    | 0.2 s               |
-| Round rings                                          | 120 ms   | 137 ms    | 123 ms    | 0.5 s               |
-| Finders side by side                                 | 122 ms   | 121 ms    | 122 ms    | 2.4 s               |
-| Finders with noise between them                      | 122 ms   | 121 ms    | 129 ms    | 3.7 s               |
-| R17x139 with spoilt data, side by side, modules 3 px | 127 ms   | 121 ms    | 121 ms    | 9.0 s               |
-| The same, cut off after 60 columns                   | 121 ms   | 121 ms    | 120 ms    | 10.7 s              |
-| R11x27 with spoilt data, side by side, modules 3 px  | 122 ms   | 124 ms    | 132 ms    | 5.9 s               |
-| Blank                                                | 123 ms   | 61 ms     | 120 ms    | 0.2 s               |
-| A slope from dark to light                           | 133 ms   | 58 ms     | 132 ms    | 0.2 s               |
+| Noise                                                | 120 ms   | 120 ms    | 120 ms    | 1.2 s               |
+| Noise of 3 px                                        | 123 ms   | 120 ms    | 120 ms    | 0.6 s               |
+| Stripes of 2 px                                      | 149 ms   | 84 ms     | 133 ms    | 0.2 s               |
+| Checks of 2 px                                       | 159 ms   | 73 ms     | 137 ms    | 0.2 s               |
+| Checks of 8 px                                       | 136 ms   | 64 ms     | 123 ms    | 0.2 s               |
+| Round rings                                          | 120 ms   | 132 ms    | 120 ms    | 0.5 s               |
+| Finders side by side                                 | 120 ms   | 120 ms    | 120 ms    | 2.5 s               |
+| Finders with noise between them                      | 120 ms   | 121 ms    | 130 ms    | 3.7 s               |
+| R17x139 with spoilt data, side by side, modules 3 px | 124 ms   | 121 ms    | 144 ms    | 4.8 s               |
+| The same, cut off after 60 columns                   | 121 ms   | 121 ms    | 120 ms    | 7.1 s               |
+| R11x27 with spoilt data, side by side, modules 3 px  | 121 ms   | 121 ms    | 135 ms    | 2.9 s               |
+| Blank                                                | 127 ms   | 58 ms     | 120 ms    | 0.2 s               |
+| A slope from dark to light                           | 129 ms   | 65 ms     | 126 ms    | 0.2 s               |
 
-**A longer budget is overrun by more on a large image,** as for Micro QR, because it runs out in a longer step. Of 14 budgets from 20 to 1,000 ms at twelve megapixels, the worst was 70 ms over, at 800 ms.
+**The worst overrun is the longest step, and that grows with the image.** It is the threshold over the whole image, which every reader here shares and which does not look at the clock. With the budget set to end just after it begins, on one thread:
 
-**A tiny image that claims the largest symbol costs little.** Images of 30 to 60 pixels with the first columns of an R17x139 take under 0.1 s without a budget, because a strip that the image has no room for is not gone into. A single R17x139 with spoilt data takes 0.5 to 0.7 s.
+| Image             | 4032x3024 | 8000x6000 |
+| ----------------- | --------- | --------- |
+| Noise             | 87 ms     | 349 ms    |
+| Like a photograph | 103 ms    | 418 ms    |
+| Blank             | 61 ms     | 214 ms    |
 
-**Without a budget nothing keeps it short.** The worst seen was not made up: a photograph of a sheet with hundreds of Micro QR symbols, whose finders all look right, took 52 s. For still images set a budget of a second or two and not 0, unless you know what they hold.
+The last figure is from an independent run before the last changes, which left that step alone; this one missed the step there. That independent run also had a blank image of 48 megapixels overrun the default budget by up to 79 ms. Budgets that are not aimed at it do better: of 14 from 20 to 1,000 ms at twelve megapixels, the worst was 84 ms over, at 800 ms. Handing over a smaller image is what helps.
+
+**A tiny image that claims the largest symbol costs little.** Images of 30 to 60 pixels with the first columns of an R17x139 take under 0.1 s without a budget, because a strip that the image has no room for is not gone into, beside its finder or on the way to the far end. A single R17x139 with spoilt data takes 0.3 s.
+
+**Without a budget nothing keeps it short.** The time goes up with the number of finders that lead somewhere, and small symbols side by side put many into a small image. The worst of twelve such patterns at each size, on one thread:
+
+| Image   | Worst  | Pattern                                     |
+| ------- | ------ | ------------------------------------------- |
+| 640x480 | 37.0 s | R17x139 at 1.5 px, cut off after 45 columns |
+| 220x200 | 9.3 s  | the same                                    |
+| 160x120 | 4.1 s  | R7x139 with spoilt data at 1.5 px           |
+| 60x60   | 1.2 s  | R7x43 with spoilt data at 1.5 px            |
+
+Larger images can take longer than any of these, and there may be worse patterns. Of real ones, a photograph of a sheet with hundreds of Micro QR symbols, whose finders all look right, took 20 s, and 52 s before the last changes. For still images set a budget of a second or two and not 0, unless you know what they hold.
 
 ## What is left
 
