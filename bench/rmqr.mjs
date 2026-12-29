@@ -3,7 +3,7 @@
  *
  * There are few images and only a handful of photographs, so what this says about a camera is little. `plan/rmqr.md` has what was measured on made-up pictures instead.
  *
- * A symbol counts as read when its text is one the image is labelled with and has not been read already. To count more than one to an image, each symbol found is painted over and the image decoded again, until nothing more is found. Text that is not on the label counts as wrong, and is always listed. A further copy of a text that is on it counts as neither and is listed too. What an image without a label reads as is only listed.
+ * A symbol counts as read when its text is one the image is labelled with, to the last space, and has not been read already. To count more than one to an image, each symbol found is painted over and the image decoded again, until nothing more is found. Text that is not on the label counts as wrong, and is always listed. A further copy of a text that is on it counts as neither and is listed too. What an image without a label reads as is only listed.
  *
  * Two kinds of set. The development sets were looked at while the decoder was written, so their scores flatter it. The held-out ones were not, and are only scored when asked for, so that they stay that way.
  *
@@ -60,9 +60,6 @@ const labelled = async (name) => {
     isUnlabelled: texts === undefined
   }));
 };
-
-/** One spelling for both sides. A line break at the end of a label is the editor's. */
-const plain = (text) => text.replaceAll(/[\r\n]+/g, ` `).trim();
 
 const load = async (path) => {
   const { data, info } = await sharp(path)
@@ -254,8 +251,7 @@ if (isMainThread) {
   const results = [];
   for (const { set, path, texts, isUnlabelled } of jobs) {
     parentPort.postMessage(`image`);
-    const known = texts.map(plain);
-    const left = [...known];
+    const left = [...texts];
     const expected = texts.length;
     const result = {
       set,
@@ -290,11 +286,11 @@ if (isMainThread) {
       const where = cornerPoints
         .map(({ x, y }) => `${x.toFixed(0)},${y.toFixed(0)}`)
         .join(` `);
-      const at = left.indexOf(plain(value));
+      const at = left.indexOf(value);
       if (at >= 0) {
         left.splice(at, 1);
         result.read++;
-      } else if (known.includes(plain(value))) {
+      } else if (texts.includes(value)) {
         result.extra++;
       } else if (isUnlabelled) {
         result.unlabelled.push({ value, where });

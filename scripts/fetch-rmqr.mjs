@@ -281,7 +281,13 @@ const MISPRINTED = new Map([
   ],
   [`xss-90`, `--><!-- --\\x00> <img src=xxx:x onerror=javascript:alert(1)> -->`]
 ]);
-await fetchSource(`payloads`, `${PAYLOADS}-v2`, async () => {
+/** The drawings of strings that begin with a space, which the tables leave out. Checked in the same way, but for 90: bwip-js changes mode elsewhere in that one, and what shows the space is that its first segment says it has nine characters. */
+const SPACED = new Set(
+  [
+    90, 310, 320, 330, 370, 380, 390, 420, 430, 450, 460, 470, 490, 500
+  ].map((number) => `sql-injection-${number}`)
+);
+await fetchSource(`payloads`, `${PAYLOADS}-v3`, async () => {
   const kinds = [
     `command-injection`,
     `open-redirect`,
@@ -305,11 +311,12 @@ await fetchSource(`payloads`, `${PAYLOADS}-v2`, async () => {
         )?.groups;
       if (found === undefined || Number(found.number) % EVERY !== 0) continue;
       const name = `${kind}-${found.number}`;
+      // A table in Markdown has to escape the lines between its columns.
+      const text = MISPRINTED.get(name) ?? found.text.replaceAll(`\\|`, `|`);
       images.push({
         file: `${name}.png`,
         url: at(`data/${found.number}.png`),
-        // A table in Markdown has to escape the lines between its columns.
-        texts: [MISPRINTED.get(name) ?? found.text.replaceAll(`\\|`, `|`)]
+        texts: [SPACED.has(name) ? ` ${text}` : text]
       });
     }
   }
