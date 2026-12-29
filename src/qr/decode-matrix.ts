@@ -24,11 +24,12 @@ import {
 } from "./format.js";
 import { dataBitOrigins, readDataBits } from "./mask.js";
 import {
+  certainty,
   decode as correctBlock,
   encode,
   ReedSolomonError
 } from "./reed-solomon.js";
-import { planOf } from "./soft-decode.js";
+import { MIN_CERTAINTY, planOf } from "./soft-decode.js";
 
 /** What a successful matrix decode yields. */
 export interface MatrixDecodeResult extends QrPayload {
@@ -130,8 +131,18 @@ export const decodeMatrix = (
     }
   }
 
-  // Each block may be sound and the text still be on no label, if one lies half over another.
+  // Marks can use up all check codewords, and then any block at all can be repaired. And each block may be sound and the text still be on no label, if one lies half over another.
   const whole = repairs.map((data) => Uint8Array.from(encode(data, checks)));
+  const isCertain = whole.every((block, index) => {
+    const erased = new Set(erasures[index]);
+    const errors = block.filter(
+      (value, at) => value !== read[index][at] && !erased.has(at)
+    ).length;
+    return (
+      certainty(block.length, checks, erased.size, errors) >= MIN_CERTAINTY
+    );
+  });
+  if (!isCertain) return null;
   const plan = planOf(matrix.width, format.errorCorrectionLevel);
   if (!agree(read, whole, plan)) return null;
   const repaired = repairs.flat();

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { blockStructure, totalCodewords } from "../qr/blocks.js";
 import { decodeMatrix } from "../qr/decode-matrix.js";
 import type { ErrorCorrectionLevel } from "../qr/format.js";
+import { planOf } from "../qr/soft-decode.js";
 import type { BitMatrix } from "../types.js";
 
 /**
@@ -213,6 +214,25 @@ describe(`decodeMatrix`, () => {
       height: 20
     };
     expect(decodeMatrix(wrongSize)).toBeNull();
+  });
+
+  it(`takes no more marks than leave 18 bits of check, because with every check codeword given up any modules at all can be repaired into a text`, () => {
+    // WHY: whoever marks modules may mark what is of another label, and then the marks fit and the text does not. Version 1-M has ten check codewords, of which seven marked leave 24 bits, and eight leave 16.
+    const matrix = toBitMatrix(
+      encodeQR(`HANDOKU`, { ecLevel: `M`, version: 1 })
+    );
+    const { moduleOf } = planOf(21, `M`);
+    const read = (marked: number): string | undefined => {
+      const bits = matrix.bits.slice();
+      const unreliable = new Uint8Array(bits.length);
+      for (const module of moduleOf.slice(0, 8 * marked)) {
+        bits[module] ^= 1;
+        unreliable[module] = 1;
+      }
+      return decodeMatrix({ ...matrix, bits }, unreliable)?.value;
+    };
+    expect(read(7)).toBe(`HANDOKU`);
+    expect(read(8)).toBeUndefined();
   });
 
   it(`describes every block layout consistently with symbol capacity`, () => {
