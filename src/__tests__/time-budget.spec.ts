@@ -176,8 +176,8 @@ describe(`a frame with no time left`, () => {
       scramble(encodeQR(`HI`, { version: 1 }), noise(4)),
       MODULE
     );
-    for (const count of [3689, 4471]) {
-      expect(lateAt(count, small)).toBeLessThanOrEqual(12);
+    for (const count of [4587, 4817, 4955]) {
+      expect(lateAt(count, small)).toBeLessThanOrEqual(9);
     }
   });
 });
