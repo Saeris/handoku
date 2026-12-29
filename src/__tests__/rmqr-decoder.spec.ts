@@ -183,6 +183,26 @@ describe(`reading an rMQR symbol from an image`, () => {
     }
   );
 
+  it(`reads a full one round a thin cable and out of focus, by taking each module from the piece of the grid that it is in the middle of`, () => {
+    for (const [version, text] of [
+      [`R9x43`, `40721531`],
+      [`R13x43`, `407215312345678901234567`]
+    ] as const) {
+      const matrix = encodeWithBwip(text, formatNamed(version, `M`));
+      const bent = wrap(place(matrix, 6), version === `R9x43` ? 0.8 : 0.7);
+      const blurred = grainy(blur(blur(blur(bent, 3), 3), 3), 6);
+      expect(decoder.decode(blurred)?.value).toBe(text);
+    }
+  });
+
+  it(`reads a long one out of focus, by letting the grid out a little at a time so that it never starts far from where it belongs`, () => {
+    for (const degrees of [17, 40]) {
+      const { image } = place(encode(`R7x77`, `H`), 4, degrees);
+      const blurred = grainy(blur(blur(blur(image, 2), 2), 2), 4);
+      expect(decoder.decode(blurred)?.value).toBe(TEXT);
+    }
+  });
+
   it(`reads one lengthwise round a cable that has a thumb on a part of it`, () => {
     const placed = place(encode(`R11x139`, `H`), 6);
     const { image, corners } = placed;
@@ -196,6 +216,50 @@ describe(`reading an rMQR symbol from an image`, () => {
     expect(decoder.decode(wrap({ ...placed, image: held }, 0.6))?.value).toBe(
       TEXT
     );
+  });
+
+  it(`reads one that leans away in an image cut close round it, which is shorter than its near end makes the strip out to be`, () => {
+    const { image } = place(encode(`R7x77`), 5, 0, [0.4, -0.4, -0.4, 0.4], 2);
+    expect(decoder.decode(image)?.value).toBe(TEXT);
+  });
+
+  it(`reads one lying flat with things over the middle and the far end, which a strip that is followed piece by piece is lost under`, () => {
+    const { image, corners } = place(encode(`R11x139`, `H`), 5);
+    const [left, top, right, bottom] = [corners[0], corners[2]]
+      .flatMap(({ x, y }) => [x, y])
+      .map(Math.round);
+    const [from, to] = [0.35, 0.62].map((share) =>
+      Math.round(left + share * (right - left))
+    );
+    const middle = cover(image, [from, top - 5, to, bottom + 5], 90);
+    const both = cover(
+      middle,
+      [right - 30, bottom - 30, right + 10, bottom + 10],
+      90
+    );
+    expect(decoder.decode(both)?.value).toBe(TEXT);
+  });
+
+  it(`reads through grain where a module spans many pixels, by working on a small copy that averages it out`, () => {
+    for (const version of [`R7x43`, `R11x43`] as const) {
+      const { image } = place(encode(version), 20, 10);
+      expect(decoder.decode(grainy(image, 200))?.value).toBe(TEXT);
+    }
+  });
+
+  it(`looks at a finder again when it settles elsewhere at another scale, because with modules this small the first place may be wrong`, () => {
+    for (const module of [1.5, 1.7]) {
+      const { image } = place(encode(`R7x43`), module, 40);
+      expect(decoder.decode(image)?.value).toBe(TEXT);
+    }
+  });
+
+  it(`takes blur out before it looks for the format field, which is read before anything else and has nothing to repair it`, () => {
+    for (const degrees of [0, 20]) {
+      const { image } = place(encode(`R11x43`), 8, degrees);
+      const blurred = grainy(blur(blur(blur(blur(image, 4), 4), 4), 4), 4);
+      expect(decoder.decode(blurred)?.value).toBe(TEXT);
+    }
   });
 
   it(`reads through blur that takes single modules to the colour of their neighbours`, () => {
@@ -226,10 +290,30 @@ describe(`reading an rMQR symbol from an image`, () => {
         x: Math.round(point.x),
         y: Math.round(point.y)
       }));
-      const covered = cover(image, [x + 48, y + 6, x + 72, y + 36], 255);
-      expect(decoder.decode(covered)?.value).toBe(TEXT);
+      // The field alone, and with a piece of the edge above it.
+      for (const top of [y + 6, y - 6]) {
+        const covered = cover(image, [x + 48, top, x + 72, y + 36], 255);
+        expect({ top, value: decoder.decode(covered)?.value }).toStrictEqual({
+          top,
+          value: TEXT
+        });
+      }
     }
   );
+
+  it(`does not take the first thing that looks like a format for the far end, because data can spell one where a shorter symbol would have it`, () => {
+    // WHY: the data of these happens to be within three modules of a format at the place where an R9x43 or an R13x27 has its second field. With the first field gone, stopping there would lose the symbol.
+    for (const [version, text] of [
+      [`R9x59`, `40001`],
+      [`R13x77`, `40094`]
+    ] as const) {
+      const matrix = encodeWithBwip(text, formatNamed(version, `H`));
+      const { image, corners } = place(matrix, 6);
+      const [x, y] = [corners[0].x, corners[0].y].map(Math.round);
+      const covered = cover(image, [x + 48, y + 6, x + 72, y + 36], 255);
+      expect(decoder.decode(covered)?.value).toBe(text);
+    }
+  });
 
   it(`reads the one that can be read of several, however many spoilt ones come first`, () => {
     const format = formatNamed(`R9x43`, `M`);
