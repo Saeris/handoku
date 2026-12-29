@@ -5,6 +5,7 @@ import {
   createDataMatrixDecoder,
   type DataMatrixSize
 } from "../datamatrix/index.js";
+import { GUESSING } from "../patches.js";
 import type { BitMatrix, GrayImage, Point } from "../types.js";
 import { serveDecoder } from "../worker.js";
 import { encodeWithBwip } from "./helpers/data-matrix.js";
@@ -217,14 +218,17 @@ describe(`reading a Data Matrix from an image`, () => {
     expect(decoder.decode(ruled)?.value).toBe(TEXT);
   });
 
-  it(`reads one with more of it covered than could be put right as errors, by treating what is unclear as unknown`, () => {
-    const { image, corners } = place(encode(`26x26`), 6);
-    const [{ x, y }] = corners;
-    const left = Math.round(x) + 60;
-    const top = Math.round(y) + 54;
-    const covered = cover(image, [left, top, left + 59, top + 59], 128);
-    expect(decoder.decode(covered)?.value).toBe(TEXT);
-  });
+  it.skipIf(!GUESSING.isOn)(
+    `reads one with more of it covered than could be put right as errors, by treating what is unclear as unknown`,
+    () => {
+      const { image, corners } = place(encode(`26x26`), 6);
+      const [{ x, y }] = corners;
+      const left = Math.round(x) + 60;
+      const top = Math.round(y) + 54;
+      const covered = cover(image, [left, top, left + 59, top + 59], 128);
+      expect(decoder.decode(covered)?.value).toBe(TEXT);
+    }
+  );
 
   it.each([`both`, `light-on-dark`] as const)(
     `reads light modules on a dark ground with polarity %s, which is how metal is often marked`,

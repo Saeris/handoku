@@ -18,7 +18,9 @@ import {
 import { readSymbol } from "../aztec/symbol.js";
 import { binarize, invertGray } from "../binarize.js";
 import type { Corners } from "../datamatrix/grid.js";
+import { Attempts } from "../patches.js";
 import { repairBlock } from "../qr/reed-solomon.js";
+import { Leftovers } from "../readings.js";
 import type { BitMatrix, GrayImage } from "../types.js";
 import { encodeWithBwip, scrambleData } from "./helpers/aztec.js";
 import { randoms } from "./helpers/linear.js";
@@ -148,6 +150,7 @@ const costOf = (image: GrayImage): number => {
     { ...image, data: watch(image.data) },
     cornersAt(6),
     [`full`],
+    new Leftovers(),
     never
   );
   return read().total;
@@ -180,7 +183,7 @@ const lateFor = (stopAt: number): { late: number; repairs: number } => {
     return tanh(value);
   });
   watchRepairs(() => {
-    readSymbol(SPOILT, middleOf(SPOILT), [`full`], clock);
+    readSymbol(SPOILT, middleOf(SPOILT), [`full`], new Leftovers(), clock);
   });
   spy.mockRestore();
   return { late, repairs };
@@ -247,6 +250,7 @@ describe(`steps of the Aztec decoder that take long enough to overrun`, () => {
           { ...IMAGE, data: watch(IMAGE.data) },
           cornersAt(6),
           [`full`],
+          new Leftovers(),
           expired
         )
     ],
@@ -262,7 +266,13 @@ describe(`steps of the Aztec decoder that take long enough to overrun`, () => {
       1 / 100,
       ({ watchRepairs, expired }) => {
         watchRepairs(() => {
-          readSymbol(SPOILT, middleOf(SPOILT), [`full`], expired);
+          readSymbol(
+            SPOILT,
+            middleOf(SPOILT),
+            [`full`],
+            new Leftovers(),
+            expired
+          );
         });
       }
     ]
@@ -290,7 +300,7 @@ describe(`steps of the Aztec decoder that take long enough to overrun`, () => {
           dataWords: 10,
           isRepaired: false
         };
-        const aid = { unreliable: mask, isCovered: true };
+        const aid = { unreliable: mask, attempts: new Attempts() };
         const { bits } = SPOILT_MODULES;
         expect(decodeData(bits, format, aid, expired)).toBeNull();
       });

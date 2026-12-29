@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { createAztecDecoder } from "../aztec/index.js";
 import { createDataMatrixDecoder } from "../datamatrix/index.js";
 import { createMicroQrDecoder } from "../microqr/index.js";
+import { GUESSING } from "../patches.js";
 import { createPdf417Decoder } from "../pdf417/index.js";
 import { createQrDecoder } from "../qr-decoder.js";
 import type { BitMatrix, GrayImage } from "../types.js";
@@ -23,6 +24,10 @@ vi.mock(import(`../patches.js`), async (original) => {
   const module = await original();
   return {
     ...module,
+    repairBeside: (blocks, repairs, ...means) =>
+      without.patches
+        ? blocks.every((_, block) => repairs[block] !== undefined)
+        : module.repairBeside(blocks, repairs, ...means),
     repairCovered: (...args) =>
       !without.patches && module.repairCovered(...args),
     unreadOf: (values) => (without.patches ? [] : module.unreadOf(values))
@@ -159,7 +164,7 @@ describe(`symbols that are partly covered`, () => {
     vi.restoreAllMocks();
   });
 
-  describe.each(SAMPLES)(
+  describe.skipIf(!GUESSING.isOn).each(SAMPLES)(
     `a %s with something over part of it`,
     (_, { text, image, decode, side, at }) => {
       it.each([

@@ -87,8 +87,8 @@ describe(`the time budget of the Micro QR decoder`, () => {
     const looks = looksAt(SPOILT);
     expect(looks).toBeGreaterThan(400);
     for (let stopAt = 2; stopAt < looks; stopAt += Math.ceil(looks / 40)) {
-      // A few more looks are callers noticing. Any beyond that is work done after time was up.
-      expect(looksAt(SPOILT, stopAt) - stopAt).toBeLessThanOrEqual(7);
+      // A few more looks are callers noticing, two of them for the readings that were left for later. Any beyond that is work done after time was up.
+      expect(looksAt(SPOILT, stopAt) - stopAt).toBeLessThanOrEqual(8);
     }
   });
 
@@ -104,7 +104,7 @@ describe(`the time budget of the Micro QR decoder`, () => {
 
   it(`is spent once on each finder, because the same one is found again at every scale and with every threshold`, () => {
     // WHY: an ordinary QR code, which is what most cameras are pointed at, took most of a second.
-    expect(looksAt(SPOILT)).toBeLessThan(4000);
+    expect(looksAt(SPOILT)).toBeLessThan(1000);
   });
 
   it(`goes to a small copy of a large photograph first, because a symbol that fills it is found there in a fraction of the time`, () => {

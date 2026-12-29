@@ -5,6 +5,7 @@ import {
 } from "../aztec/index.js";
 import { shapeOf } from "../aztec/layout.js";
 import { blur, invertGray } from "../binarize.js";
+import { GUESSING } from "../patches.js";
 import type { AztecKind, BitMatrix, GrayImage, Point } from "../types.js";
 import { serveDecoder } from "../worker.js";
 import { encodeWithBwip, scrambleData } from "./helpers/aztec.js";
@@ -271,10 +272,13 @@ describe(`reading an Aztec symbol from an image`, () => {
     }
   );
 
-  it(`reads one wrapped nearly out of sight at the sides, by bending the grid to what it has made out and treating the rest as unknown`, () => {
-    const { image } = wrap(place(encode(`compact 4`), 6), 1.1);
-    expect(decoder.decode(image)?.value).toBe(TEXT);
-  });
+  it.skipIf(!GUESSING.isOn)(
+    `reads one wrapped nearly out of sight at the sides, by bending the grid to what it has made out and treating the rest as unknown`,
+    () => {
+      const { image } = wrap(place(encode(`compact 4`), 6), 1.1);
+      expect(decoder.decode(image)?.value).toBe(TEXT);
+    }
+  );
 
   it.each([`compact 2`, `full 8`] as const)(
     `reads a %s-layer one with a corner covered, which has nothing in it to find the symbol by`,

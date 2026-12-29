@@ -149,9 +149,9 @@ describe(`a frame with no time left`, () => {
 
   it(`does not start another attempt at a symbol it has just failed to read`, () => {
     // WHY: every step can stop promptly and the decoder still run on, if what called it goes ahead with the next one.
-    // Past the finder search and into the first mesh, and then into the repairs of what it leads to, where nothing is left to look at but the way out.
-    for (const count of [100, 200, 400]) {
-      expect(lateAt(count)).toBeLessThanOrEqual(8);
+    // Past the finder search and into the first mesh, and then into the repairs of what it leads to, where nothing is left to look at but the way out. Two of the looks are for the readings that were left for later.
+    for (const count of [150, 200, 250, 400]) {
+      expect(lateAt(count)).toBeLessThanOrEqual(9);
     }
   });
 });

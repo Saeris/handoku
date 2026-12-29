@@ -3,6 +3,7 @@ import { PDF417_FIELD } from "../pdf417/field.js";
 import { decodePdf417 } from "../pdf417/index.js";
 import { Votes, decodeVotes } from "../pdf417/votes.js";
 import { encode as addChecks } from "../qr/reed-solomon.js";
+import { GUESSING } from "../patches.js";
 import type { Pdf417Mode } from "../types.js";
 import { randoms } from "./helpers/linear.js";
 import {
@@ -586,18 +587,21 @@ describe(`codewords that were read more than once`, () => {
     expect(votes.best(0)).toBe(6);
   });
 
-  it(`leave out what was never read, because a gap takes half of what an error does to repair`, () => {
-    const votes = new Votes(codewords.length);
-    // As many as can be left out of 16 check codewords, two of which have to be over. Eight errors are already too many.
-    const spoilt = damage(codewords, 14, randoms(5));
-    for (const [i, value] of spoilt.entries()) {
-      if (value === codewords[i]) votes.add(i, value, 1);
+  it.skipIf(!GUESSING.isOn)(
+    `leave out what was never read, because a gap takes half of what an error does to repair`,
+    () => {
+      const votes = new Votes(codewords.length);
+      // As many as can be left out of 16 check codewords, two of which have to be over. Eight errors are already too many.
+      const spoilt = damage(codewords, 14, randoms(5));
+      for (const [i, value] of spoilt.entries()) {
+        if (value === codewords[i]) votes.add(i, value, 1);
+      }
+      expect(decodePdf417(spoilt, level)).toBeNull();
+      expect(decodeVotes(votes, codewords.length, level, never)?.value).toBe(
+        `READ OFTEN`
+      );
     }
-    expect(decodePdf417(spoilt, level)).toBeNull();
-    expect(decodeVotes(votes, codewords.length, level, never)?.value).toBe(
-      `READ OFTEN`
-    );
-  });
+  );
 
   it(`are given up on when time is up, because every try is a whole error correction`, () => {
     const votes = new Votes(codewords.length);

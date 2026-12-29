@@ -4,7 +4,14 @@
  * The counterpart of `qr/decode-matrix.ts`, and pure in the same way: given the modules of a symbol it produces what was encoded, with no pixels involved, which is what lets it be tested against encoders.
  */
 
-import { keepPlans, repairCovered, type Repair } from "../patches.js";
+import { agree } from "../agreement.js";
+import {
+  keepPlans,
+  repairBeside,
+  repairCovered,
+  type Attempts,
+  type Repair
+} from "../patches.js";
 import { BinaryField, type Field } from "../qr/galois.js";
 import { certainty, repairBlock } from "../qr/reed-solomon.js";
 import type { BitMatrix, DataMatrixPayload } from "../types.js";
@@ -104,8 +111,8 @@ const repair = (
 interface Aid {
   /** Modules not to trust, as for {@link decodeDataMatrix}. */
   readonly unreliable?: Uint8Array;
-  /** Whether to try them as if something lay over the symbol. */
-  readonly isCovered?: boolean;
+  /** To try them as if something lay over the symbol. */
+  readonly attempts?: Attempts;
   readonly expired?: () => boolean;
 }
 
@@ -115,7 +122,7 @@ const never = (): boolean => false;
 export const decodeModules = (
   bits: Uint8Array,
   size: SymbolSize,
-  { unreliable, isCovered = false, expired = never }: Aid
+  { unreliable, attempts, expired = never }: Aid
 ): DataMatrixDecodeResult | null => {
   const modules = placement(size);
   const codewords = new Uint8Array(modules.length / 8);
@@ -140,20 +147,26 @@ export const decodeModules = (
         (at) => isDoubtful[positions[at]] === 1
       );
       repairs[i] = repair(blocks[i], checks, doubtful);
-      // One that is past repair is enough, unless there is another way.
-      if (repairs[i] === undefined && !isCovered) break;
     }
-    if (isCovered) {
-      repairCovered(
-        blocks,
-        repairs,
-        planOf(size, deal),
-        { checks, field: DATA_MATRIX_FIELD, least: MIN_CERTAINTY },
-        expired
-      );
-    }
+    const plan = planOf(size, deal);
+    const means = { checks, field: DATA_MATRIX_FIELD, least: MIN_CERTAINTY };
+    const isRepaired =
+      repairBeside(blocks, repairs, plan, means, expired) ||
+      (attempts !== undefined &&
+        repairCovered(blocks, repairs, plan, means, attempts, expired));
+    if (!isRepaired) continue;
     const whole = repairs.filter((block) => block !== undefined);
-    if (whole.length < count) continue;
+    if (
+      !agree(
+        blocks,
+        whole.map((block) => block.codewords),
+        plan,
+        checks,
+        expired
+      )
+    ) {
+      continue;
+    }
 
     const data = new Uint8Array(dataCodewords);
     for (const [i, { codewords: block }] of whole.entries()) {

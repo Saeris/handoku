@@ -6,9 +6,12 @@
  * That makes many more attempts than reading a symbol once, and each is a chance to land on a valid block that is not the one printed. Every repair therefore has to leave enough of the error correction unspent to vouch for itself.
  */
 
+import { agree } from "../agreement.js";
 import {
   keepPlans,
+  repairBeside,
   repairCovered,
+  type Attempts,
   type Block,
   type Repair
 } from "../patches.js";
@@ -96,7 +99,7 @@ const originsFor = (size: number): ReturnType<typeof dataBitOrigins> => {
 };
 
 /** Where the codewords of a symbol are. */
-const planOf = keepPlans((size: number, level: ErrorCorrectionLevel) => {
+export const planOf = keepPlans((size: number, level: ErrorCorrectionLevel) => {
   const structure = blockStructure((size - 17) / 4, level);
   const placeOf = structure === null ? [] : interleaveMap(structure);
   const codewordOf = new Int16Array(size * size).fill(-1);
@@ -186,7 +189,8 @@ export const decodeSoft = (
   soft: Float32Array,
   size: number,
   repaired: RepairedBlocks = new Map(),
-  expired: () => boolean = () => false
+  expired: () => boolean = () => false,
+  attempts?: Attempts
 ): SoftReading | null => {
   const version = (size - 17) / 4;
   // The runner-up is worth a try when damage covers part of the field.
@@ -209,22 +213,20 @@ export const decodeSoft = (
       if (expired()) return null;
       missing++;
     }
-    if (
-      missing > 0 &&
-      (score < MIN_FORMAT ||
-        !repairCovered(
-          read,
-          solved,
-          planOf(size, level),
-          { checks, reserved, field: QR_FIELD, least: MIN_CERTAINTY },
-          expired
-        ))
-    ) {
-      continue;
+    const plan = planOf(size, level);
+    if (missing > 0) {
+      const means = { checks, reserved, field: QR_FIELD, least: MIN_CERTAINTY };
+      const isRepaired =
+        score >= MIN_FORMAT &&
+        (repairBeside(read, solved, plan, means, expired) ||
+          (attempts !== undefined &&
+            repairCovered(read, solved, plan, means, attempts, expired)));
+      if (!isRepaired) continue;
     }
 
     const whole = solved.filter((block) => block !== undefined);
     const blocks = whole.map(({ codewords }) => codewords);
+    if (!agree(read, blocks, plan, checks, expired)) continue;
     const evidence = whole.reduce((total, { bits }) => total + bits, 0);
     if (evidence < AMPLE_EVIDENCE && score < MIN_FORMAT) continue;
 

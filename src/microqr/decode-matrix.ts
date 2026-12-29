@@ -7,6 +7,7 @@
 import {
   keepPlans,
   repairCovered,
+  type Attempts,
   type Block,
   type Repair
 } from "../patches.js";
@@ -160,8 +161,8 @@ const planOf = keepPlans((shape: Shape) => {
 interface Aid {
   /** 1 for each module not to trust. */
   readonly unreliable?: Float32Array;
-  /** Whether to try them as if something lay over the symbol. */
-  readonly isCovered?: boolean;
+  /** To try them as if something lay over the symbol. */
+  readonly attempts?: Attempts;
 }
 
 const never = (): boolean => false;
@@ -204,7 +205,7 @@ const readBlock = (
 export const decodeData = (
   soft: Float32Array,
   format: Format,
-  { unreliable, isCovered = false }: Aid = {},
+  { unreliable, attempts }: Aid = {},
   expired: () => boolean = never
 ): MicroQrDecodeResult | null => {
   const { shape, mask } = format;
@@ -232,7 +233,7 @@ export const decodeData = (
     const result = readBlock(block, format);
     if (result !== null) return result;
   }
-  if (!isCovered) return null;
+  if (attempts === undefined) return null;
 
   const repairs: Array<Repair | undefined> = [];
   const isRepaired = repairCovered(
@@ -240,6 +241,7 @@ export const decodeData = (
     repairs,
     planOf(shape),
     { checks, reserved, field: QR_FIELD, least: MIN_CERTAINTY },
+    attempts,
     expired
   );
   return isRepaired && repairs[0] !== undefined

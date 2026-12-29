@@ -18,7 +18,8 @@ import { brightness, project, type Corners } from "../datamatrix/grid.js";
 import { sharpen } from "../datamatrix/sharpen.js";
 import { bendToModules, flatWarp, sampleWarped } from "../datamatrix/warp.js";
 import { softModules } from "../qr/soft-modules.js";
-import { readEachWay } from "../readings.js";
+import { readEachWay, shareWrong, type Leftovers } from "../readings.js";
+import type { Attempts } from "../patches.js";
 import type { GrayImage, MicroQrVersion } from "../types.js";
 import {
   decodeData,
@@ -185,6 +186,7 @@ const readFormat = (
   finder: Fit,
   { format, quarters }: Found,
   contrast: number,
+  leftovers: Leftovers<Reading>,
   expired: () => boolean
 ): Reading | null => {
   const turned = finder.corners.map(
@@ -246,30 +248,40 @@ const readFormat = (
     const plain = softModules(grays, side);
     const sharp = sharpen(plain, known, side);
     if (!isAlone(plain, side) && !isAlone(sharp, side)) return null;
-    const read = readEachWay(
+    // A grid that had to be bent was not laid well, and once it is read it is known what should be under it.
+    const laid = fit;
+    const decode = (
+      soft: Float32Array,
+      isLate: () => boolean,
+      attempts?: Attempts
+    ): Reading | null => {
+      const payload = decodeData(
+        inner(soft, side),
+        format,
+        { attempts },
+        isLate
+      );
+      return (
+        payload && {
+          payload,
+          corners: cornersFor(round === 0 ? laid : layAgain(laid, known, soft))
+        }
+      );
+    };
+    const reading = readEachWay(
       grays,
       {
         judge: (seen) => softModules(seen, side),
         sharpen: (soft) => sharpen(soft, known, side),
-        decode: (soft, isCovered) => {
-          const payload = decodeData(
-            inner(soft, side),
-            format,
-            { isCovered },
-            expired
-          );
-          return payload && { payload, soft };
-        }
+        decode: (soft) => decode(soft, expired),
+        leave: (soft) =>
+          leftovers.leave(shareWrong(soft, known), (attempts, isLate) =>
+            decode(soft, isLate, attempts)
+          )
       },
       expired
     );
-    if (read !== null) {
-      // A grid that had to be bent was not laid well, and now it is known what should be under it.
-      const corners = cornersFor(
-        round === 0 ? fit : layAgain(fit, known, read.soft)
-      );
-      return { payload: read.payload, corners };
-    }
+    if (reading !== null) return reading;
     if (round > MAX_BENDS || expired()) return null;
     if (round === 0) {
       fit = layAgain(fit, known, sharp);
@@ -302,6 +314,7 @@ export const readSymbol = (
   outline: Corners,
   versions: readonly MicroQrVersion[],
   isKnown: (finder: Corners) => boolean,
+  leftovers: Leftovers<Reading>,
   expired: () => boolean
 ): Reading | null => {
   const start = fitThrough(SQUARE, outline);
@@ -333,7 +346,14 @@ export const readSymbol = (
       if (tried.has(name)) continue;
       tried.add(name);
       if (expired()) return null;
-      const reading = readFormat(image, finder, found, contrast, expired);
+      const reading = readFormat(
+        image,
+        finder,
+        found,
+        contrast,
+        leftovers,
+        expired
+      );
       if (reading !== null) return reading;
     }
   }

@@ -1,12 +1,22 @@
 import { encodeQR } from "etiket/qr";
 import { describe, expect, it } from "vite-plus/test";
+import { decodeModules } from "../datamatrix/decode-matrix.js";
+import { symbolSize } from "../datamatrix/sizes.js";
+import { GUESSING, Attempts } from "../patches.js";
 import { decodeMatrix } from "../qr/decode-matrix.js";
 import { createQrDecoder } from "../qr/decoder.js";
 import { certainty, encode, repairBlock } from "../qr/reed-solomon.js";
-import { decodeSoft } from "../qr/soft-decode.js";
+import { decodeSoft, type SoftReading } from "../qr/soft-decode.js";
 import type { ErrorCorrectionLevel } from "../qr/format.js";
 import type { BitMatrix } from "../types.js";
+import { encodeWithBwip as encodeDataMatrix } from "./helpers/data-matrix.js";
 import { noise, render, scramble } from "./render.js";
+
+const never = (): boolean => false;
+
+/** Read a symbol in every way there is, which includes guesses at what lies over it. */
+const decodeWhole = (soft: Float32Array, size: number): SoftReading | null =>
+  decodeSoft(soft, size, new Map(), never, new Attempts());
 
 /** A symbol as soft modules: 1 for dark, -1 for light. */
 const softOf = (matrix: readonly (readonly boolean[])[]): Float32Array =>
@@ -63,6 +73,52 @@ const stickered = (
  *
  * Reed-Solomon on its own does not promise that. Damage a block past its limit and there is a fair chance that it lands within reach of another valid block, which is then "repaired" without complaint. The decoder makes many attempts at every block, so without a guard it would find those.
  */
+/** The modules of one symbol above a row and of the other below it, or left and right of a column. */
+const joined = (
+  one: Uint8Array,
+  other: Uint8Array,
+  isAcross: boolean,
+  cut: number
+): Uint8Array => {
+  const size = Math.sqrt(one.length);
+  return one.map((module, i) =>
+    (isAcross ? Math.trunc(i / size) : i % size) < cut ? module : other[i]
+  );
+};
+
+const qrPair = (
+  texts: readonly [string, string],
+  version: number,
+  ecLevel: ErrorCorrectionLevel
+): readonly [Uint8Array, Uint8Array] => {
+  const [one, other] = texts.map((text) =>
+    Uint8Array.from(
+      encodeQR(text, { ecLevel, version, mask: 2 }).flat(),
+      Number
+    )
+  );
+  return [one, other];
+};
+
+const softly = (modules: Uint8Array): Float32Array =>
+  Float32Array.from(modules, (module) => (module === 1 ? 1 : -1));
+
+/** What is read of two symbols wherever they meet, and how often. */
+const readsOf = (
+  [one, other]: readonly [Uint8Array, Uint8Array],
+  read: (modules: Uint8Array) => string | undefined
+): Map<string | undefined, number> => {
+  const size = Math.sqrt(one.length);
+  const reads = new Map<string | undefined, number>();
+  for (const isAcross of [false, true]) {
+    for (let cut = 9; cut < size - 8; cut++) {
+      const text = read(joined(one, other, isAcross, cut));
+      reads.set(text, (reads.get(text) ?? 0) + 1);
+    }
+  }
+  return reads;
+};
+
 describe(`never returning the wrong text`, () => {
   it(`rejects noise laid out as a symbol`, () => {
     // WHY: with real function patterns and a perfect format, the codewords are the only thing left to object. Version 1-L has the fewest check codewords, 7 of 26. Spent to the last on three errors they pass about 1 random grid in 1,500 per attempt, and there are several attempts to a grid.
@@ -72,7 +128,7 @@ describe(`never returning the wrong text`, () => {
     for (let trial = 0; trial < 20_000; trial++) {
       const soft = softOf(scramble(matrix, random));
       for (let i = 0; i < soft.length; i++) soft[i] *= Math.abs(random());
-      if (decodeSoft(soft, matrix.length) !== null) accepted++;
+      if (decodeWhole(soft, matrix.length) !== null) accepted++;
     }
     expect(accepted).toBe(0);
   });
@@ -90,7 +146,7 @@ describe(`never returning the wrong text`, () => {
         const at = Math.floor(((random() + 1) / 2) * soft.length) % soft.length;
         soft[at] = random();
       }
-      const value = decodeSoft(soft, matrix.length)?.payload.value;
+      const value = decodeWhole(soft, matrix.length)?.payload.value;
       if (value === undefined) outcomes.nothing++;
       else if (value === text) outcomes.right++;
       else outcomes.wrong++;
@@ -113,7 +169,9 @@ describe(`never returning the wrong text`, () => {
       const text = `HANDOKU`;
       const matrix = encodeQR(text, { ecLevel, version });
       const soft = stickered(matrix, seed);
-      expect(decodeSoft(soft, matrix.length)?.payload.value ?? text).toBe(text);
+      expect(decodeWhole(soft, matrix.length)?.payload.value ?? text).toBe(
+        text
+      );
     }
   );
 
@@ -132,8 +190,8 @@ describe(`never returning the wrong text`, () => {
       for (const [x, y] of apart.slice(0, codewords)) soft[y * size + x] *= -1;
       return soft;
     };
-    expect(decodeSoft(wrong(2), size)?.payload.value).toBe(`HANDOKU`);
-    expect(decodeSoft(wrong(3), size)).toBeNull();
+    expect(decodeWhole(wrong(2), size)?.payload.value).toBe(`HANDOKU`);
+    expect(decodeWhole(wrong(3), size)).toBeNull();
 
     const asBits = (soft: Float32Array): BitMatrix => ({
       bits: Uint8Array.from(soft, (value) => (value > 0 ? 1 : 0)),
@@ -154,26 +212,92 @@ describe(`never returning the wrong text`, () => {
       fade(soft, size, strength);
       return soft;
     };
-    expect(decodeSoft(fading(0.5), size)?.payload.value).toBe(`HANDOKU`);
-    expect(decodeSoft(fading(0.4), size)).toBeNull();
+    expect(decodeWhole(fading(0.5), size)?.payload.value).toBe(`HANDOKU`);
+    expect(decodeWhole(fading(0.4), size)).toBeNull();
   });
 
-  it(`does not guess at what lies over a symbol whose format it can hardly see`, () => {
-    // WHY: guessing takes the longest of all, and it would be done for each of the grids laid over photographs without a symbol that get that far.
-    const matrix = encodeQR(`HANDOKU`, { ecLevel: `Q`, version: 5 });
-    const size = matrix.length;
-    const reads = (side: number, strength: number): boolean => {
-      const soft = softOf(matrix);
-      for (let y = size - side; y < size; y++) {
-        soft.fill(1, y * size + size - side, (y + 1) * size);
+  it.skipIf(!GUESSING.isOn)(
+    `does not guess at what lies over a symbol whose format it can hardly see`,
+    () => {
+      // WHY: guessing takes the longest of all, and it would be done for each of the grids laid over photographs without a symbol that get that far.
+      const matrix = encodeQR(`HANDOKU`, { ecLevel: `Q`, version: 5 });
+      const size = matrix.length;
+      const reads = (side: number, strength: number): boolean => {
+        const soft = softOf(matrix);
+        for (let y = size - side; y < size; y++) {
+          soft.fill(1, y * size + size - side, (y + 1) * size);
+        }
+        fade(soft, size, strength);
+        return decodeWhole(soft, size)?.payload.value === `HANDOKU`;
+      };
+      expect(reads(17, 0.5)).toBe(true);
+      expect(reads(17, 0.4)).toBe(false);
+      // With no need to guess, sound blocks are enough.
+      expect(reads(4, 0.4)).toBe(true);
+    }
+  );
+
+  describe(`where one label is stuck over part of another in the same grid`, () => {
+    const LOTS = [
+      `LOT 17 OF THE FIRST HUNDRED BARRELS, BEST BEFORE MAY 2027, KEEP COLD, THIS SIDE UP`,
+      `LOT 18 OF THE FIRST HUNDRED BARRELS, BEST BEFORE JUN 2027, KEEP COLD, THIS SIDE UP`
+    ] as const;
+
+    it.each<[string, (modules: Uint8Array) => string | undefined]>([
+      [
+        `with guesses at what lies over it`,
+        (modules) => decodeWhole(softly(modules), 41)?.payload.value
+      ],
+      [
+        `by error correction alone`,
+        (modules) => decodeSoft(softly(modules), 41)?.payload.value
+      ],
+      [
+        `from modules that are dark or light`,
+        (bits) => decodeMatrix({ bits, width: 41, height: 41 })?.value
+      ]
+    ])(
+      `reads a QR code %s as the one or the other or not at all, because some blocks can be repaired to what the one says and some to what the other does`,
+      (_, read) => {
+        // WHY: every block is sound then. In each of these ways there is a row to cut at where this said "LOT 18" and "MAY".
+        const reads = readsOf(qrPair(LOTS, 6, `M`), read);
+        reads.delete(undefined);
+        expect(new Set(reads.keys())).toStrictEqual(new Set(LOTS));
+        for (const count of reads.values()) expect(count).toBeGreaterThan(8);
       }
-      fade(soft, size, strength);
-      return decodeSoft(soft, size)?.payload.value === `HANDOKU`;
-    };
-    expect(reads(17, 0.5)).toBe(true);
-    expect(reads(17, 0.4)).toBe(false);
-    // With no need to guess, sound blocks are enough.
-    expect(reads(4, 0.4)).toBe(true);
+    );
+
+    it(`takes one place for what lies over a symbol, because blocks that are repaired by guesses at different ones can be of two labels that have nothing in common`, () => {
+      const texts = [
+        `THE LABEL THAT WAS THERE FIRST`,
+        `ANOTHER ONE STUCK OVER IT NOW`
+      ] as const;
+      const reads = readsOf(
+        qrPair(texts, 5, `H`),
+        (modules) => decodeWhole(softly(modules), 37)?.payload.value
+      );
+      reads.delete(undefined);
+      expect(new Set(reads.keys())).toStrictEqual(new Set(texts));
+    });
+
+    it(`reads a Data Matrix as the one or the other or not at all, because the larger ones have several blocks as well`, () => {
+      const texts = [
+        `LOT 1031 OF THE FIRST HUNDRED BARRELS, BEST BEFORE MAY`,
+        `LOT 1217 OF THE FIRST HUNDRED BARRELS, BEST BEFORE JUN`
+      ] as const;
+      const [one, other] = texts.map(
+        (text) => encodeDataMatrix(text, { version: `72x72` }).bits
+      );
+      const size = symbolSize(72, 72);
+      if (size === null) throw new Error(`No such size`);
+      const reads = readsOf(
+        [one, other],
+        (modules) =>
+          decodeModules(modules, size, { attempts: new Attempts() })?.value
+      );
+      reads.delete(undefined);
+      expect(new Set(reads.keys())).toStrictEqual(new Set(texts));
+    });
   });
 
   it(`refuses a repair that spent every check codeword, since any block at all can be repaired that way`, () => {

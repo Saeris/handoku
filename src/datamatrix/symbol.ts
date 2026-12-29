@@ -5,7 +5,8 @@
  */
 
 import { softModules } from "../qr/soft-modules.js";
-import { readEachWay } from "../readings.js";
+import { readEachWay, shareWrong, type Leftovers } from "../readings.js";
+import type { Attempts } from "../patches.js";
 import type { GrayImage, Point } from "../types.js";
 import { decodeModules, type DataMatrixDecodeResult } from "./decode-matrix.js";
 import type { Legs } from "./finder.js";
@@ -215,18 +216,6 @@ const judgeModules = (
   return softModules(square, columns).slice(0, grays.length);
 };
 
-/** The share of the modules whose colour the size decides that have the other one. */
-const shareWrong = (soft: Float32Array, known: Uint8Array): number => {
-  let wrong = 0;
-  let count = 0;
-  for (let i = 0; i < known.length; i++) {
-    if (known[i] === 2) continue;
-    count++;
-    if (soft[i] > 0 !== (known[i] === 1)) wrong++;
-  }
-  return wrong / count;
-};
-
 /** Flip a square over the diagonal from bottom left to top right, which leaves its finder pattern where it was. */
 const flip = (soft: Float32Array, side: number): Float32Array => {
   const out = new Float32Array(soft.length);
@@ -238,17 +227,17 @@ const flip = (soft: Float32Array, side: number): Float32Array => {
   return out;
 };
 
-/** Read modules by their colours, or, if `isCovered`, as if something lay over the symbol. */
+/** Read modules by their colours, and, if there are `attempts`, as if something lay over the symbol. */
 const decodeSoft = (
   soft: Float32Array,
   size: SymbolSize,
-  isCovered: boolean,
-  expired: () => boolean
+  expired: () => boolean,
+  attempts?: Attempts
 ): DataMatrixDecodeResult | null =>
   decodeModules(
     Uint8Array.from(soft, (value) => (value > 0 ? 1 : 0)),
     size,
-    { isCovered, expired }
+    { attempts, expired }
   );
 
 /** A size with the grid that suits it, and the edges that led to it. */
@@ -331,6 +320,7 @@ export const readSymbol = (
   image: GrayImage,
   legs: Legs,
   sizes: readonly SymbolSize[],
+  leftovers: Leftovers<Reading>,
   expired: () => boolean
 ): Reading | null => {
   const contrast = contrastOf(image, legs);
@@ -342,6 +332,18 @@ export const readSymbol = (
   const [topLeft, topRight, bottomRight, bottomLeft] = fit.corners;
   const known = knownModules(size);
 
+  const corners: Corners = isMirrored
+    ? [topLeft, bottomLeft, bottomRight, topRight]
+    : [topLeft, topRight, bottomRight, bottomLeft];
+  const leaveSoft = (soft: Float32Array, found: Corners): void => {
+    const wrong = shareWrong(soft, known);
+    if (wrong > MAX_WRONG) return;
+    leftovers.leave(wrong, (attempts, isLate) => {
+      const payload = decodeSoft(soft, size, isLate, attempts);
+      return payload && { payload, corners: found };
+    });
+  };
+
   /** Read the modules under a grid, keeping what came nearest to a symbol for later. */
   let likeliest: Attempt | null = null;
   const attempt = (grays: Float32Array): DataMatrixDecodeResult | null =>
@@ -350,21 +352,23 @@ export const readSymbol = (
       {
         judge: (seen) => judgeModules(seen, size),
         sharpen: (plain) => sharpen(plain, known, size.columns),
-        decode: (soft, isCovered) => {
+        decode: (soft) => {
           const wrong = shareWrong(soft, known);
           if (likeliest === null || wrong < likeliest.wrong) {
             likeliest = { soft, wrong };
           }
-          return wrong > MAX_WRONG
-            ? null
-            : decodeSoft(soft, size, isCovered, expired);
-        }
+          return wrong > MAX_WRONG ? null : decodeSoft(soft, size, expired);
+        },
+        leave: (soft) => leaveSoft(soft, corners)
       },
       expired
     );
 
   let warp = flatWarp(size);
   let payload = attempt(sampleWarped(image, size, fit.grid, warp));
+  // Something that lies over a symbol leaves the grid as good as it was, and bending that takes longer than this.
+  const covered = payload === null ? leftovers.retry(expired, 1) : null;
+  if (covered !== null) return covered;
   for (let round = 0; round < MAX_BENDS; round++) {
     const best = likeliest as Attempt | null;
     if (payload !== null || best === null || best.wrong > MAX_BENT) break;
@@ -396,27 +400,18 @@ export const readSymbol = (
     warp = bent;
     payload = attempt(sampleWarped(image, size, fit.grid, warp));
   }
-  if (payload !== null) {
-    return {
-      payload,
-      corners: isMirrored
-        ? [topLeft, bottomLeft, bottomRight, topRight]
-        : [topLeft, topRight, bottomRight, bottomLeft]
-    };
-  }
+  if (payload !== null) return { payload, corners };
 
   // A mirrored rectangle shows itself by lying the wrong way round, but a mirrored square has the finder it always had. It gets one try, since each is another chance of reading something that is not there.
   const best = likeliest as Attempt | null;
   if (best === null || best.wrong > MAX_WRONG) return null;
   if (size.rows !== size.columns) return null;
   const flipped = flip(best.soft, size.rows);
-  const mirrored =
-    decodeSoft(flipped, size, false, expired) ??
-    decodeSoft(flipped, size, true, expired);
-  return mirrored === null
-    ? null
-    : {
-        payload: mirrored,
-        corners: [bottomRight, bottomLeft, topLeft, topRight]
-      };
+  const flippedCorners: Corners = [bottomRight, bottomLeft, topLeft, topRight];
+  const mirrored = decodeSoft(flipped, size, expired);
+  if (mirrored !== null) {
+    return { payload: mirrored, corners: flippedCorners };
+  }
+  leaveSoft(flipped, flippedCorners);
+  return null;
 };

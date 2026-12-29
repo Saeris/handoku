@@ -7,6 +7,7 @@
 import {
   keepPlans,
   repairCovered,
+  type Attempts,
   type Block,
   type Repair
 } from "../patches.js";
@@ -233,15 +234,15 @@ const unstuff = (words: Block, wordBits: number): Uint8Array | null => {
 interface Aid {
   /** Modules not to trust, as for {@link decodeAztec}. */
   readonly unreliable?: Uint8Array;
-  /** Whether to try them as if something lay over the symbol. */
-  readonly isCovered?: boolean;
+  /** To try them as if something lay over the symbol. */
+  readonly attempts?: Attempts;
 }
 
 /** Read the data of an upright symbol whose mode message is known. If time runs out, it is given up as unreadable. */
 export const decodeData = (
   modules: Uint8Array,
   { shape, dataWords, isRepaired }: Format,
-  { unreliable, isCovered = false }: Aid,
+  { unreliable, attempts }: Aid,
   expired: () => boolean
 ): AztecDecodeResult | null => {
   const { kind, layers, size, wordBits, words: count, bits } = shape;
@@ -263,19 +264,21 @@ export const decodeData = (
     (i) => isDoubtful[i] === 1
   );
   const repairs = [repair(words, checks, doubtful, field, expired)];
-  if (isCovered && repairs[0] === undefined) {
+  const isGuessed = attempts !== undefined && repairs[0] === undefined;
+  if (isGuessed) {
     repairCovered(
       [words],
       repairs,
       planOf(shape),
       { checks, field, least: MIN_CERTAINTY },
+      attempts,
       expired
     );
   }
   const repaired = repairs[0]?.codewords;
   if (
     repaired === undefined ||
-    hasMoreChecks(repaired, checks, isRepaired, field)
+    hasMoreChecks(repaired, checks, isRepaired || isGuessed, field)
   ) {
     return null;
   }

@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
+  GUESSING,
+  Attempts,
   keepPlans,
+  repairBeside,
   repairCovered,
   unreadOf,
   type Plan,
   type Repair
 } from "../patches.js";
 import { BinaryField } from "../qr/galois.js";
-import { encode } from "../qr/reed-solomon.js";
+import { certainty, encode } from "../qr/reed-solomon.js";
 
 const COLUMNS = 10;
 const ROWS = 4;
@@ -51,19 +54,31 @@ const covered = (...others: readonly number[]): Uint8Array =>
 
 const REPAIRED: Repair = { codewords: SOUND, bits: 99 };
 
+interface Setting {
+  readonly field?: CountingField;
+  readonly expired?: () => boolean;
+  /** The blocks that need nothing more. */
+  readonly repairs?: (Repair | undefined)[];
+  readonly attempts?: Attempts;
+}
+
+const meansOf = (field: CountingField) => ({
+  checks: CHECKS,
+  field,
+  least: LEAST
+});
+
 const repair = (
   blocks: readonly Uint8Array[],
-  field = newField(),
-  expired = never,
-  repairs: (Repair | undefined)[] = []
+  {
+    field = newField(),
+    expired = never,
+    repairs = [],
+    attempts = new Attempts()
+  }: Setting = {}
 ): (Repair | undefined)[] => {
-  repairCovered(
-    blocks,
-    repairs,
-    planOf(blocks.length),
-    { checks: CHECKS, field, least: LEAST },
-    expired
-  );
+  const plan = planOf(blocks.length);
+  repairCovered(blocks, repairs, plan, meansOf(field), attempts, expired);
   return repairs;
 };
 
@@ -71,141 +86,202 @@ const repair = (
 const wrongAt = (...positions: readonly number[]): Uint8Array =>
   SOUND.map((value, i) => (positions.includes(i) ? value ^ 0x5a : value));
 
-/** Repair blocks when the first of them has been repaired already. */
-const follow = (...blocks: readonly Uint8Array[]): (Repair | undefined)[] =>
-  repair(blocks, newField(), never, [REPAIRED]);
+/** Go by what was wrong in the first block, which has been repaired already. */
+const follow = (
+  blocks: readonly Uint8Array[],
+  { field = newField(), expired = never }: Setting = {}
+): (Repair | undefined)[] => {
+  const repairs: (Repair | undefined)[] = [REPAIRED];
+  const plan = planOf(blocks.length);
+  repairBeside(blocks, repairs, plan, meansOf(field), expired);
+  return repairs;
+};
 
-describe(`repairing blocks as if something lay over the symbol`, () => {
-  it(`finds what lies over one side of it, without being told where that is`, () => {
-    const [found] = repair([covered()]);
-    expect(found?.codewords).toStrictEqual(SOUND);
-  });
+const ruined = (seed: number): Uint8Array =>
+  SOUND.map((value, i) => value ^ (1 + ((i * seed) % 255)));
 
-  it(`tries smaller guesses as well, because a symbol with something over it may be damaged elsewhere too`, () => {
-    // With as much left out as can be spared, nothing is left to repair the other three with.
-    const spoilt = SOUND.map((value, i) =>
-      i % COLUMNS < 2 || [6, 18, 39].includes(i) ? value ^ 0x5a : value
-    );
-    expect(repair([spoilt])[0]?.codewords).toStrictEqual(SOUND);
-  });
-
-  it(`refuses a repair that would do if it were the only one tried, because every guess is another chance to be wrong`, () => {
-    // One more error than the patch accounts for leaves 19 bits. That is over the 18 that a single repair needs, and short of what one out of many guesses does.
-    expect(repair([covered(25)])).toStrictEqual([]);
-  });
-
-  it(`tries on the other blocks what helped with one, instead of guessing again for each`, () => {
-    const blocks = Array.from({ length: 4 }, () => covered());
-    const one = newField();
-    repair([covered(), SOUND, SOUND, SOUND], one, never, [
-      undefined,
-      REPAIRED,
-      REPAIRED,
-      REPAIRED
-    ]);
-    const four = newField();
-    const found = repair(blocks, four);
-    expect(found.map((block) => block?.codewords)).toStrictEqual(
-      Array.from({ length: 4 }, () => SOUND)
-    );
-    // The last three take one try each.
-    expect(four.steps).toBeLessThan(2 * one.steps);
-  });
-
-  describe(`going by a block that error correction could repair by itself`, () => {
-    const FIRST = wrongAt(0, 9, 29, 30);
-    const BESIDE = [0, 1, 8, 9, 18, 19, 20, 21, 28, 29, 30, 31];
-
-    it(`finds damage that no square or strip fits, because what was wrong there runs on into what lies beside it in print`, () => {
-      const second = wrongAt(...BESIDE);
-      expect(follow(FIRST, second)[1]?.codewords).toStrictEqual(SOUND);
-      // The same without a mistake in the first block to go by.
-      expect(follow(SOUND, second)[1]).toBeUndefined();
+describe.skipIf(!GUESSING.isOn)(
+  `repairing blocks as if something lay over the symbol`,
+  () => {
+    it(`finds what lies over one side of it, without being told where that is`, () => {
+      const [found] = repair([covered()]);
+      expect(found?.codewords).toStrictEqual(SOUND);
     });
 
-    it(`goes on from the blocks that this repairs, because damage runs from one to the next`, () => {
-      const found = follow(
-        wrongAt(5, 8, 29),
-        wrongAt(4, 5, 6, 7, 8, 9, 28, 29),
-        // Only two of these touch what was wrong in the first block.
-        wrongAt(3, 4, 5, 6, 7, 8, 9, 18, 19, 27, 28, 29)
+    it(`tries smaller guesses as well, because a symbol with something over it may be damaged elsewhere too`, () => {
+      // With as much left out as can be spared, nothing is left to repair the other three with.
+      const spoilt = SOUND.map((value, i) =>
+        i % COLUMNS < 2 || [6, 18, 39].includes(i) ? value ^ 0x5a : value
       );
-      expect(found.map((block) => block?.codewords)).toStrictEqual([
-        SOUND,
-        SOUND,
+      expect(repair([spoilt])[0]?.codewords).toStrictEqual(SOUND);
+    });
+
+    it(`refuses a repair that would do if it were the only one tried, because every guess is another chance to be wrong`, () => {
+      // One more error than the patch accounts for leaves 19 bits. That is over the 18 that a single repair needs, and short of what one out of many guesses does.
+      expect(repair([covered(25)])).toStrictEqual([]);
+    });
+
+    it(`takes one guess for all blocks or none, because two that are repaired by different ones may be of two labels`, () => {
+      const right = SOUND.map((value, i) =>
+        i % COLUMNS >= COLUMNS - 3 ? value ^ 0x5a : value
+      );
+      const alone = { repairs: [undefined, REPAIRED] };
+      expect(repair([covered(), SOUND], alone)[0]?.codewords).toStrictEqual(
         SOUND
-      ]);
+      );
+      expect(
+        repair([right, SOUND], { repairs: [undefined, REPAIRED] })[0]?.codewords
+      ).toStrictEqual(SOUND);
+      expect(repair([covered(), right])).toStrictEqual([]);
+      expect(
+        repair([covered(), covered()]).map((block) => block?.codewords)
+      ).toStrictEqual([SOUND, SOUND]);
     });
 
-    it(`wants as much left over as for the most guesses, because it is one more of them`, () => {
-      // Twelve left out and one repaired leave 19 bits, over the 18 of a repair without a guess.
-      expect(follow(FIRST, wrongAt(...BESIDE, 14))[1]).toBeUndefined();
+    it(`wants as much left over in every block, whichever of them comes to a guess last`, () => {
+      // WHY: a guess that has solved one block is not a second chance for the others, but neither does it say anything for them. One more error than the patch accounts for leaves 19 bits, over the 18 of a repair without a guess.
+      expect(repair([covered(), covered(25)])).toStrictEqual([]);
+      expect(repair([covered(25), covered()])).toStrictEqual([]);
     });
 
-    it(`does not go through the blocks once time is up, because a large symbol has dozens of them`, () => {
-      const field = newField();
-      const blocks = [
-        FIRST,
-        ...Array.from({ length: 8 }, () => wrongAt(...BESIDE))
-      ];
-      let looks = 0;
-      repair(blocks, field, () => ++looks > 0, [REPAIRED]);
-      expect(field.steps).toBe(0);
-      // Once here, and once before guessing.
-      expect(looks).toBeLessThanOrEqual(2);
-    });
-  });
-
-  it(`leaves alone the blocks that were repaired already`, () => {
-    const repairs: (Repair | undefined)[] = [REPAIRED];
-    const isWhole = repairCovered(
-      [covered(25), covered()],
-      repairs,
-      planOf(2),
-      { checks: CHECKS, field: newField(), least: LEAST },
-      never
-    );
-    expect(isWhole).toBe(true);
-    expect(repairs[0]).toBe(REPAIRED);
-    expect(repairs[1]?.codewords).toStrictEqual(SOUND);
-  });
-
-  it(`says so if a block is past repair, and does not go on to the next`, () => {
-    const field = newField();
-    const ruined = SOUND.map((value) => value ^ 0x33);
-    expect(repair([ruined, ruined], field)).toStrictEqual([]);
-    const alone = newField();
-    repair([ruined, SOUND], alone, never, [undefined, REPAIRED]);
-    expect(field.steps).toBe(alone.steps);
-  });
-
-  it(`does no more once time is up, whether that is while guesses are made or while they are tried`, () => {
-    const ruined = SOUND.map((value, i) => value ^ (i + 1));
-    const run = (stopAt: number) => {
-      const field = newField();
-      let looks = 0;
-      let making = 0;
-      let before = 0;
-      repair([ruined], field, () => {
-        if (field.steps === 0) making++;
-        if (++looks === stopAt) before = field.steps;
-        return looks >= stopAt;
+    describe(`more than once in an image`, () => {
+      it(`does not go over the same codewords again, because the same grid is laid over a symbol time after time`, () => {
+        const attempts = new Attempts();
+        repair([ruined(3)], { attempts });
+        const again = newField();
+        repair([ruined(3)], { attempts, field: again });
+        expect(again.steps).toBe(0);
+        repair([ruined(5)], { attempts, field: again });
+        expect(again.steps).toBeGreaterThan(0);
       });
-      return { looks, making, late: field.steps - before };
-    };
-    const { looks, making } = run(Infinity);
-    expect(making).toBeGreaterThan(10);
-    expect(looks - making).toBeGreaterThan(10);
-    for (let stopAt = 1; stopAt < looks; stopAt += 7) {
-      const hurried = run(stopAt);
-      expect(hurried.late).toBe(0);
-      // One more is whoever called the error correction.
-      expect(hurried.looks - stopAt).toBeLessThanOrEqual(1);
-    }
-  });
-});
 
-describe(`codewords that nothing was read of`, () => {
+      it(`stops when all guesses together are as likely to go wrong as one repair is, because each image is only one chance to be right`, () => {
+        const attempts = new Attempts();
+        let made = 0;
+        for (; made < 100; made++) {
+          const { risk } = attempts;
+          repair([ruined(2 * made + 3)], { attempts });
+          if (attempts.risk === risk) break;
+        }
+        expect(made).toBeGreaterThan(2);
+        expect(made).toBeLessThan(100);
+        expect(attempts.risk).toBeLessThanOrEqual(2 ** -LEAST);
+        // What would have been read is not any more.
+        expect(repair([covered()], { attempts })).toStrictEqual([]);
+      });
+
+      it(`counts no less than the chance there was, for each guess`, () => {
+        const attempts = new Attempts();
+        repair([covered()], { attempts });
+        // The guess that helped left out as much as can be spared.
+        const least = 2 ** -certainty(COLUMNS * ROWS, CHECKS, 12, 0);
+        expect(attempts.risk).toBeGreaterThanOrEqual(least);
+      });
+
+      it(`stops after so many codewords, because those of a large symbol take seconds`, () => {
+        const attempts = new Attempts();
+        attempts.left = 1;
+        const field = newField();
+        repair([ruined(3)], { attempts, field });
+        expect(field.steps).toBeGreaterThan(0);
+        expect(attempts.left).toBeLessThanOrEqual(0);
+        const more = newField();
+        repair([ruined(5)], { attempts, field: more });
+        expect(more.steps).toBe(0);
+      });
+    });
+
+    describe(`going by a block that error correction could repair by itself`, () => {
+      const FIRST = wrongAt(0, 9, 29, 30);
+      const BESIDE = [0, 1, 8, 9, 18, 19, 20, 21, 28, 29, 30, 31];
+
+      it(`finds damage that no square or strip fits, because what was wrong there runs on into what lies beside it in print`, () => {
+        const second = wrongAt(...BESIDE);
+        expect(follow([FIRST, second])[1]?.codewords).toStrictEqual(SOUND);
+        // The same without a mistake in the first block to go by.
+        expect(follow([SOUND, second])[1]).toBeUndefined();
+      });
+
+      it(`goes on from the blocks that this repairs, because damage runs from one to the next`, () => {
+        const found = follow([
+          wrongAt(5, 8, 29),
+          wrongAt(4, 5, 6, 7, 8, 9, 28, 29),
+          // Only two of these touch what was wrong in the first block.
+          wrongAt(3, 4, 5, 6, 7, 8, 9, 18, 19, 27, 28, 29)
+        ]);
+        expect(found.map((block) => block?.codewords)).toStrictEqual([
+          SOUND,
+          SOUND,
+          SOUND
+        ]);
+      });
+
+      it(`wants as much left over as for the most guesses, because it is one more of them`, () => {
+        // Twelve left out and one repaired leave 19 bits, over the 18 of a repair without a guess.
+        expect(follow([FIRST, wrongAt(...BESIDE, 14)])[1]).toBeUndefined();
+      });
+
+      it(`does not go through the blocks once time is up, because a large symbol has dozens of them`, () => {
+        const field = newField();
+        const blocks = [
+          FIRST,
+          ...Array.from({ length: 8 }, () => wrongAt(...BESIDE))
+        ];
+        let looks = 0;
+        follow(blocks, { field, expired: () => ++looks > 0 });
+        expect(field.steps).toBe(0);
+        expect(looks).toBe(1);
+      });
+    });
+
+    it(`leaves alone the blocks that were repaired already`, () => {
+      const repairs = repair([covered(25), covered()], { repairs: [REPAIRED] });
+      expect(repairs[0]).toBe(REPAIRED);
+      expect(repairs[1]?.codewords).toStrictEqual(SOUND);
+    });
+
+    it(`does not go on to the next block with a guess that failed for one, and starts the next guess with that one`, () => {
+      const field = newField();
+      const spoilt = SOUND.map((value) => value ^ 0x33);
+      expect(repair([spoilt, spoilt], { field })).toStrictEqual([]);
+      const alone = newField();
+      repair([spoilt, SOUND], { field: alone, repairs: [undefined, REPAIRED] });
+      expect(field.steps).toBe(alone.steps);
+      // The second block is what fails here, and the first is only asked before that is known.
+      const other = newField();
+      repair([covered(), spoilt], { field: other });
+      expect(other.steps).toBeLessThan(1.1 * alone.steps);
+    });
+
+    it(`does no more once time is up, whether that is while guesses are made or while they are tried`, () => {
+      const spoilt = SOUND.map((value, i) => value ^ (i + 1));
+      const run = (stopAt: number) => {
+        const field = newField();
+        let looks = 0;
+        let making = 0;
+        let before = 0;
+        const expired = (): boolean => {
+          if (field.steps === 0) making++;
+          if (++looks === stopAt) before = field.steps;
+          return looks >= stopAt;
+        };
+        repair([spoilt], { field, expired });
+        return { looks, making, late: field.steps - before };
+      };
+      const { looks, making } = run(Infinity);
+      expect(making).toBeGreaterThan(10);
+      expect(looks - making).toBeGreaterThan(10);
+      for (let stopAt = 1; stopAt < looks; stopAt += 7) {
+        const hurried = run(stopAt);
+        expect(hurried.late).toBe(0);
+        // One more is whoever called the error correction.
+        expect(hurried.looks - stopAt).toBeLessThanOrEqual(1);
+      }
+    });
+  }
+);
+
+describe.skipIf(!GUESSING.isOn)(`codewords that nothing was read of`, () => {
   it(`are the ones without a value, and 0 is one`, () => {
     expect(unreadOf([4, -1, 0, -1])).toStrictEqual([1, 3]);
   });
