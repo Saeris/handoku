@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import {
   GUESSING,
   Attempts,
@@ -102,6 +102,11 @@ const follow = (
   return repairs;
 };
 
+/** Two columns covered, which is eight codewords, and three errors elsewhere. */
+const SPOILT = SOUND.map((value, i) =>
+  i % COLUMNS < 2 || [6, 18, 39].includes(i) ? value ^ 0x5a : value
+);
+
 /** What becomes of a covered block beside one that was repaired already with these codewords wrong. */
 const besideOne = (...wrong: readonly number[]): Block | undefined =>
   repair([covered(), wrongAt(...wrong)], { repairs: [undefined, REPAIRED] })[0]
@@ -137,10 +142,7 @@ describe.skipIf(!GUESSING.isOn)(
 
     it(`tries smaller guesses as well, because a symbol with something over it may be damaged elsewhere too`, () => {
       // With as much left out as can be spared, nothing is left to repair the other three with.
-      const spoilt = SOUND.map((value, i) =>
-        i % COLUMNS < 2 || [6, 18, 39].includes(i) ? value ^ 0x5a : value
-      );
-      expect(repair([spoilt])[0]?.codewords).toStrictEqual(SOUND);
+      expect(repair([SPOILT])[0]?.codewords).toStrictEqual(SOUND);
     });
 
     it(`refuses a repair that would do if it were the only one tried, because every guess is another chance to be wrong`, () => {
@@ -171,6 +173,33 @@ describe.skipIf(!GUESSING.isOn)(
       // Elsewhere, no more than the guess could have repaired: with twelve left out, none.
       expect(besideOne(0, 1, 2, 25)).toBeUndefined();
       expect(besideOne(5, 6, 7, 8, 15, 16, 17, 18)).toBeUndefined();
+    });
+
+    it(`has it account for no more in those than error correction could repair, because where most codewords are for checking a count that no repair comes to is still an unlikely one`, () => {
+      const [columns, rows, checks] = [10, 3, 24];
+      const sound = Uint8Array.from(encode([1, 8, 15, 22, 29, 36], checks));
+      const plan: Plan = {
+        columns,
+        codewordOf: Array.from({ length: columns * rows * 2 }, (_, i) => i),
+        placeOf: Array.from({ length: columns * rows * 2 }, (_, i) => {
+          const row = Math.trunc(i / columns);
+          const place = Math.trunc(row / 2) * columns + (i % columns);
+          return [row % 2, place] as const;
+        })
+      };
+      const wrong = (isWrong: (i: number) => boolean): Uint8Array =>
+        sound.map((value, i) => (isWrong(i) ? value ^ 0x5a : value));
+      // Half of the block, and four more.
+      const first = wrong((i) => i % 10 < 5 || [9, 15, 27, 29].includes(i));
+      const repairedWith = (...others: readonly number[]): boolean => {
+        const repairs = [undefined, { codewords: sound, bits: 99 }];
+        const blocks = [first, wrong((i) => others.includes(i))];
+        const means = { ...meansOf(newField()), checks };
+        const attempts = new Attempts();
+        return repairCovered(blocks, repairs, plan, means, attempts, never);
+      };
+      expect(repairedWith(8, 16, 19, 21)).toBe(true);
+      expect(repairedWith(8, 16, 19, 21, 23, 24, 25, 27)).toBe(false);
     });
 
     it(`repairs each block by what was read of it, though they share the guess`, () => {
@@ -235,8 +264,9 @@ describe.skipIf(!GUESSING.isOn)(
           repair([ruined(2 * i + 3)], { attempts });
           expect(attempts.risk).toBeLessThan(2 ** -LEAST);
         }
-        // What would have been read is not any more.
+        // What would have been read is not any more, whether the guess is as large as can be or there are errors besides.
         expect(repair([covered()], { attempts })).toStrictEqual([]);
+        expect(repair([SPOILT], { attempts })).toStrictEqual([]);
       });
 
       it(`goes on making guesses that leave enough, because a symbol may be the last of many in a picture`, () => {
@@ -272,6 +302,34 @@ describe.skipIf(!GUESSING.isOn)(
         expect(moreAfter(1)).toBe(8);
         expect(moreAfter(15)).toBe(8);
         expect(moreAfter(1)).toBe(16);
+      });
+
+      it(`counts every number of errors that a guess may still repair, because each is a chance of its own`, () => {
+        const attempts = new Attempts();
+        const take = vi.spyOn(attempts, `take`);
+        repair([ruined(3)], { attempts });
+        const chances = Array.from({ length: CHECKS }, (_, erased) => {
+          let chance = 0;
+          for (let errors = 0; 2 * errors + erased <= CHECKS; errors++) {
+            const bits = certainty(COLUMNS * ROWS, CHECKS, erased, errors);
+            // Eight bits more than a repair without a guess.
+            if (bits >= LEAST + 8) chance += 2 ** -bits;
+          }
+          return chance;
+        });
+        const risks = take.mock.calls.map(([riskOf]) => riskOf(0));
+        expect(risks.length).toBeGreaterThan(0);
+        expect(risks.filter((risk) => !chances.includes(risk))).toStrictEqual(
+          []
+        );
+      });
+
+      it(`does not try a guess that could not leave enough any more, because it takes as long as one that could`, () => {
+        const attempts = new Attempts();
+        attempts.more = 8 * CHECKS;
+        const field = newField();
+        repair([ruined(3)], { attempts, field });
+        expect(field.steps).toBe(0);
       });
 
       it(`counts no less than the chance there was, for each guess`, () => {

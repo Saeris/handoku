@@ -367,6 +367,15 @@ describe(`never returning the wrong text`, () => {
         expect(read(repaired, ...anywhere)).toBeUndefined();
       });
 
+      it(`goes by the best of all readings that were refused, and not by the first`, () => {
+        const repaired: RepairedBlocks = new Map();
+        const better = apart.map(([where]): Damage => [where, 5]);
+        const between = anywhere.map(([where]): Damage => [where, 6]);
+        expect(read(repaired, ...apart)).toBeUndefined();
+        expect(read(repaired, ...better)).toBeUndefined();
+        expect(read(repaired, ...between)).toBeUndefined();
+      });
+
       it(`does so for blocks that were repaired while others could not be, because by the time those are the grid is another`, () => {
         const repaired: RepairedBlocks = new Map();
         const [one, two] = apart;
@@ -386,15 +395,22 @@ describe(`never returning the wrong text`, () => {
       );
       const outside = new Float32Array(41 * 41).fill(1);
       fade(outside, 41, 0);
-      const reads = readsOf(qrPair(LOTS, 6, `M`), (modules) => {
-        const repaired: RepairedBlocks = new Map();
-        decodeSoft(known, 41, repaired);
+      let refused = 0;
+      readsOf(qrPair(LOTS, 6, `M`), (modules) => {
         const soft = softly(modules).map((value, i) =>
           outside[i] === 0 ? 0.55 * value + 0.45 * known[i] : value
         );
-        return decodeSoft(soft, 41, repaired)?.payload.value;
+        const alone: RepairedBlocks = new Map();
+        const text = decodeSoft(soft, 41, alone)?.payload.value;
+        const [{ repairs }] = alone.values();
+        if (text !== undefined || !repairs.every(Boolean)) return undefined;
+        refused++;
+        const repaired: RepairedBlocks = new Map();
+        decodeSoft(known, 41, repaired);
+        expect(decodeSoft(soft, 41, repaired)?.payload.value).toBe(`HANDOKU`);
+        return undefined;
       });
-      expect(reads.get(`HANDOKU`)).toBeGreaterThan(0);
+      expect(refused).toBeGreaterThan(0);
     });
 
     it(`takes one place for what lies over a symbol, because blocks that are repaired by guesses at different ones can be of two labels that have nothing in common`, () => {

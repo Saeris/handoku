@@ -113,6 +113,10 @@ describe(`whether the blocks of a symbol went to the same label`, () => {
       `one patch in a corner and another in the one across`,
       under((x, y) => (x < 11 && y < 11) || (x > 20 && y > 20))
     ],
+    [
+      `dots that fall where codewords meet`,
+      under((x, y) => x % 4 > 0 && x % 4 < 3 && (y + 5) % 8 < 2)
+    ],
     [`grain`, () => 0.05],
     [`grain that gets worse to one side`, (x) => (0.2 * x) / SIDE]
   ])(
@@ -142,6 +146,10 @@ describe(`whether the blocks of a symbol went to the same label`, () => {
         codeword === 5 || codeword === 80 ? 0.5 : 0
       )
     ).toBe(true);
+  });
+
+  it(`is not doubted if all that is wrong is in one block, because with two labels each has something wrong where the other shows`, () => {
+    expect(doubted((_x, _y, block) => (block === 0 ? 0.5 : 0))).toBe(0);
   });
 
   it(`is not doubted in a symbol of one block, because there is nothing to hold that against`, () => {
