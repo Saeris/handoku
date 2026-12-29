@@ -11,6 +11,7 @@ import type { DataMatrixDecoderOptions } from "./datamatrix/decoder.js";
 import type { MicroQrDecoderOptions } from "./microqr/decoder.js";
 import type { Pdf417DecoderOptions } from "./pdf417/decoder.js";
 import type { QrDecoderOptions } from "./qr/decoder.js";
+import type { RmqrDecoderOptions } from "./rmqr/decoder.js";
 import type { GrayImage } from "./types.js";
 
 const assertDimension = (name: string, value: number): void => {
@@ -197,6 +198,15 @@ export const assertPdf417Options = ({
   polarity,
   timeBudgetMs
 }: Pdf417DecoderOptions): void => {
+  assertBudget(timeBudgetMs);
+  assertPolarity(polarity);
+};
+
+/** Throw on rMQR decoder options that would fail later, or be ignored. */
+export const assertRmqrOptions = ({
+  polarity,
+  timeBudgetMs
+}: RmqrDecoderOptions): void => {
   assertBudget(timeBudgetMs);
   assertPolarity(polarity);
 };

@@ -53,11 +53,12 @@ export interface Point {
  * lookup against a product database wants to know it has a GTIN-12 rather than
  * a GTIN-13.
  *
- * The three `databar` names are this package's own, because the BarcodeDetector specification has none for them. There are no others for the stacked kinds: a symbol printed on several rows has the name of the same symbol on one. `micro_qr_code` is not in the specification either, and is what the ZXing-based polyfills of that API use.
+ * The three `databar` names are this package's own, because the BarcodeDetector specification has none for them. There are no others for the stacked kinds: a symbol printed on several rows has the name of the same symbol on one. `micro_qr_code` and `rm_qr_code` are not in the specification either, and are what the ZXing-based polyfills of that API use.
  */
 export type BarcodeFormat =
   | `qr_code`
   | `micro_qr_code`
+  | `rm_qr_code`
   | `data_matrix`
   | `aztec`
   | `pdf417`
@@ -121,6 +122,20 @@ export type MicroQrVersion = `M1` | `M2` | `M3` | `M4`;
 export interface MicroQrPayload extends Pick<
   QrPayload,
   "bytes" | "segments" | "textComplete"
+> {
+  readonly value: string;
+}
+
+/** The 32 sizes of rMQR, in modules: rows by columns. */
+export type RmqrVersion =
+  | `R${7 | 9}x${43 | 59 | 77 | 99 | 139}`
+  | `R${11 | 13}x${27 | 43 | 59 | 77 | 99 | 139}`
+  | `R${15 | 17}x${43 | 59 | 77 | 99 | 139}`;
+
+/** What an rMQR symbol says. The counterpart of {@link QrPayload}, whose modes it shares. A message cannot be split across several symbols as it can in QR. */
+export interface RmqrPayload extends Pick<
+  QrPayload,
+  "bytes" | "segments" | "textComplete" | "fnc1"
 > {
   readonly value: string;
 }
@@ -300,7 +315,7 @@ export interface DecodedSymbol extends Partial<
   /**
    * Where the symbol is, in pixels of the image passed in.
    *
-   * For a QR symbol, the four outer corners of its outline, without the quiet zone. They run clockwise as seen in the image and start at the symbol's own top-left, the corner between its other two finders, so a symbol that is upside down starts at the bottom right of the image. A Data Matrix is the same, with the top-left the end of its solid left edge that is not the corner of the two. So is an Aztec symbol, with the top-left the corner nearest the one of its orientation marks that is dark all through, and a Micro QR, with the top-left the corner that has the finder. And so is a PDF417 symbol, with the top-left where its first row starts.
+   * For a QR symbol, the four outer corners of its outline, without the quiet zone. They run clockwise as seen in the image and start at the symbol's own top-left, the corner between its other two finders, so a symbol that is upside down starts at the bottom right of the image. A Data Matrix is the same, with the top-left the end of its solid left edge that is not the corner of the two. So is an Aztec symbol, with the top-left the corner nearest the one of its orientation marks that is dark all through, and a Micro QR or an rMQR, with the top-left the corner that has the finder. And so is a PDF417 symbol, with the top-left where its first row starts.
    *
    * A linear symbol's run clockwise too, but start from the corner nearest the image's top left, whichever way up the symbol is.
    */

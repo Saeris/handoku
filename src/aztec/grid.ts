@@ -25,10 +25,12 @@ export interface Bow {
 
 const FLAT: Bow = { turn: { x: 0, y: 0 }, tilt: { x: 0, y: 0 } };
 
-/** A square of modules in the middle of a symbol, and where it is in the image. */
+/** A square of modules in the middle of a symbol, and where it is in the image. For a symbol that is not square, a rectangle. */
 export interface Fit {
-  /** Modules along a side. */
+  /** Modules along a side, and from left to right in a rectangle. */
   readonly size: number;
+  /** Modules from top to bottom, which in a square are as many. */
+  readonly rows: number;
   /** Clockwise from the top left of the symbol, where they would be if it were flat. */
   readonly corners: Corners;
   /** From modules, counted from the top left of the square, to pixels, if it were flat. */
@@ -47,24 +49,27 @@ export interface Settled {
 export const fitThrough = (
   size: number,
   corners: Corners,
-  bow: Bow = FLAT
+  bow: Bow = FLAT,
+  rows = size
 ): Fit | null => {
-  const grid = gridThrough({ rows: size, columns: size }, corners);
-  return grid === null ? null : { size, corners, grid, bow };
+  const grid = gridThrough({ rows, columns: size }, corners);
+  return grid === null ? null : { size, rows, corners, grid, bow };
 };
 
 /** From a point of the square to where it would be if the square were flat, both in modules. */
 const flatten = ({
   size,
+  rows,
   bow: { turn, tilt }
 }: Fit): ((x: number, y: number) => Point) => {
-  const middle = size / 2;
+  const middleX = size / 2;
+  const middleY = rows / 2;
   // What is flat has a turn of 0, which nothing can be divided by.
   const squared = turn.x * turn.x + turn.y * turn.y || 1;
   const turned = Math.sqrt(squared);
   return (x, y) => {
     // The sine and cosine of the angle on the cylinder, by the first terms of their series.
-    const angle = (x - middle) * turn.x + (y - middle) * turn.y;
+    const angle = (x - middleX) * turn.x + (y - middleY) * turn.y;
     const square = angle * angle;
     const along = ((-angle * square) / 6) * (1 - square / 20);
     const depth = (square / 2) * (1 - square / 12);
@@ -82,8 +87,8 @@ export const cornersOf = (fit: Fit): Corners => {
     const place = flat(x, y);
     return project(fit.grid, place.x, place.y);
   };
-  const { size } = fit;
-  return [at(0, 0), at(size, 0), at(size, size), at(0, size)];
+  const { size, rows } = fit;
+  return [at(0, 0), at(size, 0), at(size, rows), at(0, rows)];
 };
 
 /** The brightness of a point of the square, `x` and `y` in modules. */
@@ -124,14 +129,14 @@ export const resize = ({ size, grid, bow }: Fit, to: number): Fit | null => {
   );
 };
 
-/** The shortest side of a square, in pixels to a module. */
-export const moduleOf = ({ size, corners }: Fit): number =>
+/** The least that a module spans along any side, in pixels. */
+export const moduleOf = ({ size, rows, corners }: Fit): number =>
   Math.min(
     ...corners.map(({ x, y }, i) => {
       const next = corners[(i + 1) % 4];
-      return Math.hypot(next.x - x, next.y - y);
+      return Math.hypot(next.x - x, next.y - y) / (i % 2 === 0 ? size : rows);
     })
-  ) / size;
+  );
 
 /** What a grid is judged by. */
 interface Probe {
@@ -160,6 +165,7 @@ const thin = (
 const makeProbe = (known: Uint8Array, size: number, most: number): Probe => {
   const pairs: number[] = [];
   const cells: number[] = [];
+  const rows = known.length / size;
   for (let i = 0; i < known.length; i++) {
     const x = i % size;
     const y = Math.trunc(i / size);
@@ -176,7 +182,7 @@ const makeProbe = (known: Uint8Array, size: number, most: number): Probe => {
     ]) {
       const nx = x + dx;
       const ny = y + dy;
-      if (nx < 0 || ny < 0 || nx >= size || ny >= size) continue;
+      if (nx < 0 || ny < 0 || nx >= size || ny >= rows) continue;
       if (known[ny * size + nx] !== 0) continue;
       for (let corner = 0; corner < 4; corner++) {
         const sx = 0.5 + (corner % 2 === 0 ? -SPREAD : SPREAD);
@@ -256,7 +262,7 @@ const LEAST_GAIN = 0.002;
 /** What bending a flat grid at all has to gain. Blur makes a grid of any shape go about as well, and a flat one is likelier. */
 const LEAST_BEND = 0.01;
 
-/** Points to judge a grid by. */
+/** Points to judge a grid by, unless told otherwise. */
 const MOST_POINTS = 500;
 
 /** Move the corners about for as long as the image goes with the grid better, by each of these distances in modules, and bend it too if it `canBow`. A grid that goes with it worse than `least` to begin with is left as it is. If time runs out, the best so far is returned. */
@@ -268,11 +274,12 @@ export const settle = (
   nudges: readonly number[],
   least: number,
   canBow: boolean,
-  expired: () => boolean
+  expired: () => boolean,
+  points = MOST_POINTS
 ): Settled => {
-  const probe = makeProbe(known, start.size, MOST_POINTS);
+  const probe = makeProbe(known, start.size, points);
   const module = moduleOf(start);
-  const reach = start.size / 2;
+  const reach = Math.max(start.size, start.rows) / 2;
   let best = start;
   let most = agreement(image, probe, start, contrast);
   if (!(most >= least)) return { fit: start, score: most };
@@ -300,7 +307,7 @@ export const settle = (
                 }
               : point
           );
-          attempt(fitThrough(start.size, [a, b, c, d], best.bow));
+          attempt(fitThrough(start.size, [a, b, c, d], best.bow, start.rows));
         }
       }
       if (canBow) {
@@ -339,7 +346,7 @@ export const settle = (
 /** Average brightness of every module, over the middle of it. */
 export const sample = (image: GrayImage, fit: Fit): Float32Array => {
   const at = readerOf(image, fit);
-  return Float32Array.from({ length: fit.size ** 2 }, (_, module) => {
+  return Float32Array.from({ length: fit.size * fit.rows }, (_, module) => {
     const x = (module % fit.size) + 0.25;
     const y = Math.trunc(module / fit.size) + 0.25;
     let sum = 0;

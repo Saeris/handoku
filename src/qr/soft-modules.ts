@@ -20,13 +20,14 @@ interface Split {
 const splitWindow = (
   grays: Float32Array,
   size: number,
+  rows: number,
   cx: number,
   cy: number
 ): Split => {
   const x0 = Math.max(0, cx - RADIUS);
   const x1 = Math.min(size - 1, cx + RADIUS);
   const y0 = Math.max(0, cy - RADIUS);
-  const y1 = Math.min(size - 1, cy + RADIUS);
+  const y1 = Math.min(rows - 1, cy + RADIUS);
 
   let dark = 255;
   let light = 0;
@@ -87,26 +88,30 @@ const splitWindow = (
  * Judge every module against its surroundings: positive is dark, and 1 is as dark as its neighbourhood gets.
  *
  * Each module is judged by all the windows that cover it, in proportion to how cleanly they split. Beside the hard edge of a shadow, the windows that straddle it split into lit and unlit and not into dark and light, so the ones lying to either side decide.
+ *
+ * `rows` is for a symbol that is not square, and `size` is then how many columns it has.
  */
 export const softModules = (
   grays: Float32Array,
-  size: number
+  size: number,
+  rows = size
 ): Float32Array => {
   const last = Math.ceil((size - 1) / STEP);
+  const lowest = Math.ceil((rows - 1) / STEP);
   const width = last + 1;
   const splits: Split[] = [];
-  for (let j = 0; j <= last; j++) {
+  for (let j = 0; j <= lowest; j++) {
     for (let i = 0; i <= last; i++) {
       const cx = Math.min(size - 1, i * STEP);
-      const cy = Math.min(size - 1, j * STEP);
-      splits.push(splitWindow(grays, size, cx, cy));
+      const cy = Math.min(rows - 1, j * STEP);
+      splits.push(splitWindow(grays, size, rows, cx, cy));
     }
   }
 
-  const soft = new Float32Array(size * size);
-  for (let y = 0; y < size; y++) {
+  const soft = new Float32Array(size * rows);
+  for (let y = 0; y < rows; y++) {
     const j0 = Math.max(0, Math.ceil((y - RADIUS) / STEP));
-    const j1 = Math.min(last, Math.floor((y + RADIUS) / STEP));
+    const j1 = Math.min(lowest, Math.floor((y + RADIUS) / STEP));
     for (let x = 0; x < size; x++) {
       const i0 = Math.max(0, Math.ceil((x - RADIUS) / STEP));
       const i1 = Math.min(last, Math.floor((x + RADIUS) / STEP));
