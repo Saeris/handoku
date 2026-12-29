@@ -261,6 +261,7 @@ const layGrid = (
     ));
     if (wrongUnder(image, fit, known) > MAX_WRONG) return null;
   }
+  if (expired()) return null;
   const known = coloursOf(format, across, down);
   return settle(image, fit, known, contrast, AT_LAST, -1, false, expired).fit;
 };
@@ -367,6 +368,8 @@ const reachesEnd = (image: GrayImage, fit: Fit, format: Format): boolean => {
 interface Progress {
   /** How often modules were decoded and came to nothing. */
   readings: number;
+  /** Whether a grid went from the finder to the far end of a symbol, and everything there was in its place. */
+  hasEnd: boolean;
 }
 
 /** Decode the modules once they have been sampled, as they are and then with blur taken out. */
@@ -418,7 +421,6 @@ const readStrip = (
     return payload && reading(payload, (x, y) => project(flat.grid, x, y));
   };
   const readBent = (): Reading | null => {
-    if (expired()) return null;
     const place = followStrip(image, first, format, contrast, expired);
     if (place === null || expired()) return null;
     const payload = readModules(
@@ -429,9 +431,11 @@ const readStrip = (
     return payload && reading(payload, place);
   };
   // Error correction can make up for a flat grid that misses the far end of a bent strip, but the corners would be wrong.
-  return flat !== null && reachesEnd(image, flat, format)
-    ? (readFlat() ?? readBent())
-    : (readBent() ?? readFlat());
+  if (flat === null || !reachesEnd(image, flat, format)) {
+    return readBent() ?? readFlat();
+  }
+  progress.hasEnd = true;
+  return readFlat() ?? readBent();
 };
 
 /** The finder with the top left of the symbol first. */
@@ -473,6 +477,14 @@ const edgesOf = (rows: number, across: number): Uint8Array =>
     return y === 0 || y === rows - 1 ? (x + 1) % 2 : 2;
   });
 
+/** The same without the paper. There is some beside anything narrow, and with it counted the edges could be all wrong and still be no more than a quarter of what is looked at. */
+const withoutPaper = (known: Uint8Array, across: number): Uint8Array =>
+  known.map((colour, i) => {
+    const isBeside = i % across === 0;
+    const isAboveOrBelow = i < across || i >= known.length - across;
+    return isBeside || isAboveOrBelow ? 2 : colour;
+  });
+
 /**
  * The format of a symbol whose field beside the finder is past reading, by the field at the far end. `null` if there is none.
  *
@@ -487,6 +499,7 @@ const formatFromFarEnd = (
   let height = 0;
   let least = MAX_WRONG_EDGES;
   for (const rows of HEIGHTS) {
+    if (expired()) return null;
     const fit = cut(start, [0, 0], [PIECE, rows + 2]);
     if (fit === null) continue;
     const wrong = wrongUnder(image, fit, edgesOf(rows, PIECE));
@@ -496,7 +509,10 @@ const formatFromFarEnd = (
   }
 
   let fit = start;
-  for (const size of SIZES.filter(({ rows }) => rows === height)) {
+  for (const size of SIZES) {
+    if (size.rows !== height) continue;
+    // Those after it are longer still.
+    if (!hasRoomFor(image, start, size)) return null;
     const across = size.columns + 2;
     while (fit.size < across) {
       if (expired()) return null;
@@ -516,7 +532,8 @@ const formatFromFarEnd = (
         expired,
         FEW_POINTS
       ));
-      if (wrongUnder(image, fit, known) > MAX_WRONG) return null;
+      const edges = withoutPaper(known, columns);
+      if (wrongUnder(image, fit, edges) > MAX_WRONG) return null;
     }
     if (expired()) return null;
     const soft = softModules(sample(image, fit), across, height + 2);
@@ -567,11 +584,11 @@ export const readSymbol = (
 
   const plain = softModules(sample(image, around), AROUND);
   const sharp = sharpen(plain, AROUND_COLOURS, AROUND);
-  const progress: Progress = { readings: 0 };
+  const progress: Progress = { readings: 0, hasEnd: false };
   const tried = new Set<string>();
   const attempt = (format: Format, way: Way, from: Fit): Reading | null => {
     const name = `${format.index} ${way.isMirrored} ${way.quarters}`;
-    if (tried.has(name) || expired()) return null;
+    if (tried.has(name)) return null;
     tried.add(name);
     if (!hasRoomFor(image, from, format.size)) return null;
     return readStrip(
@@ -588,7 +605,8 @@ export const readSymbol = (
     for (const guess of found) {
       const from = turn(finder, guess);
       const reading = from && attempt(guess.format, guess, from);
-      if (reading !== null) return reading;
+      // Where one symbol was followed to its far end there is no other to look for.
+      if (reading !== null || progress.hasEnd) return reading;
     }
   }
   for (const way of readAround(plain).ways) {

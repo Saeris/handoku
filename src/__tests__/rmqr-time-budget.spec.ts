@@ -141,7 +141,8 @@ describe(`the time budget of the rMQR decoder`, () => {
 
   it(`is not spent on a strip that the image has no room for, however sound the end of it looks`, () => {
     // WHY: a tiny image can claim the largest symbol by the 18 modules of one format field.
-    expect(claim(20)).toBeLessThan(claim(139) / 3);
+    // It takes a third of what the whole symbol does, and more than half if the strip is gone into.
+    expect(claim(20)).toBeLessThan(claim(139) / 2);
   });
 
   it(`goes to a small copy of a large photograph first, because a symbol that fills it is found there in a fraction of the time`, () => {

@@ -23,10 +23,14 @@ const { clock, timed } = vi.hoisted(() => {
     now: 0,
     deadline: Infinity,
     late: [] as string[],
+    overrun: 0,
     steps: new Map<string, number>()
   };
   const take = (name: string, mayBeLate: boolean): void => {
-    if (!mayBeLate && state.now >= state.deadline) state.late.push(name);
+    if (state.now >= state.deadline) {
+      state.overrun++;
+      if (!mayBeLate) state.late.push(name);
+    }
     state.now++;
     state.steps.set(name, (state.steps.get(name) ?? 0) + 1);
   };
@@ -73,21 +77,48 @@ vi.mock(import(`../aztec/grid.js`), async (original) =>
   timed(await original(), [`settle`, `sample`], true)
 );
 
-/** A finder to follow, a grid to fit, and nothing to read. Its margin is so wide that the finder is not in the corner of the image. */
-const FORMAT = formatNamed(`R7x43`, `M`);
-const SPOILT = photograph(
-  rowsOf(scrambleData(encodeWithBwip(`42`, FORMAT), FORMAT, randoms(9))),
-  {
-    width: 220,
-    height: 76,
-    corners: [
-      { x: 24, y: 24 },
-      { x: 196, y: 24 },
-      { x: 196, y: 52 },
-      { x: 24, y: 52 }
-    ]
-  }
+vi.mock(import(`../qr/soft-modules.js`), async (original) =>
+  timed(await original(), [`softModules`], true)
 );
+vi.mock(import(`../datamatrix/sharpen.js`), async (original) =>
+  timed(await original(), [`sharpen`], true)
+);
+
+/** Modules at so many pixels each, with paper round them. The margin is so wide that the finder is not in the corner of the image. */
+const drawn = (
+  modules: readonly (readonly boolean[])[],
+  scale: number
+): GrayImage => {
+  const margin = 6 * scale;
+  const right = margin + modules[0].length * scale;
+  const bottom = margin + modules.length * scale;
+  return photograph(modules, {
+    width: right + margin,
+    height: bottom + margin,
+    corners: [
+      { x: margin, y: margin },
+      { x: right, y: margin },
+      { x: right, y: bottom },
+      { x: margin, y: bottom }
+    ]
+  });
+};
+
+/** A finder to follow, a grid to fit, and nothing to read. */
+const FORMAT = formatNamed(`R7x43`, `M`);
+const MODULES = rowsOf(
+  scrambleData(encodeWithBwip(`42`, FORMAT), FORMAT, randoms(9))
+);
+const SPOILT = drawn(MODULES, 4);
+/** The same without the format field beside the finder, which leads to the far end for the other. */
+const withoutField = (modules: readonly (readonly boolean[])[]): boolean[][] =>
+  modules.map((row, y) =>
+    row.map((isDark, x) => {
+      const isField = x >= 8 && x < 12 && y >= 1 && y < 6;
+      return isDark && !isField;
+    })
+  );
+const FIELDLESS = drawn(withoutField(MODULES), 4);
 
 /** Decode an image that holds nothing to read, and say what was done. */
 const workOn = (
@@ -95,6 +126,7 @@ const workOn = (
   options: RmqrDecoderOptions = {}
 ): {
   late: readonly string[];
+  overrun: number;
   steps: (name: string) => number;
   total: number;
   looks: number;
@@ -117,13 +149,14 @@ const workOn = (
     now: 0,
     deadline: timeBudgetMs === 0 ? Infinity : timeBudgetMs,
     late: [],
+    overrun: 0,
     steps: new Map()
   });
   const decoder = createRmqrDecoder({ ...options, timeBudgetMs });
   expect(decoder.decode({ ...size, data: copy })).toBeNull();
   vi.restoreAllMocks();
-  const { late, steps, now: total } = state;
-  return { late, steps: (name) => steps.get(name) ?? 0, total, looks };
+  const { late, overrun, steps, now: total } = state;
+  return { late, overrun, steps: (name) => steps.get(name) ?? 0, total, looks };
 };
 
 const picture = (
@@ -141,6 +174,12 @@ const picture = (
 const passesOverBlank = (width: number): number =>
   workOn(picture(width, 100, () => 255)).steps(`binarize`);
 
+const papersRound = (width: number): number =>
+  workOn(
+    picture(width, 500, () => 255),
+    { polarity: `dark-on-light` }
+  ).steps(`surround`);
+
 describe(`the time that the rMQR decoder takes`, () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -148,8 +187,8 @@ describe(`the time that the rMQR decoder takes`, () => {
 
   describe(`is over when the budget is`, () => {
     it(`with nothing more begun, because a single step may take a tenth of a second on a large image`, () => {
-      // Light on dark, whose copies the other way round are steps of their own.
-      const image = invertGray(SPOILT);
+      // Light on dark, whose copies the other way round are steps of their own, and so large that a grid is settled on a smaller copy.
+      const image = invertGray(drawn(MODULES, 8));
       const { total, steps } = workOn(image);
       for (const name of [`enlarge`, `surround`, `settle`]) {
         expect({ name, times: steps(name) }).not.toStrictEqual({
@@ -165,6 +204,26 @@ describe(`the time that the rMQR decoder takes`, () => {
         });
       }
     });
+
+    it.each([
+      [`every module but the data is sound`, SPOILT],
+      [`the format is to be looked for at the far end`, FIELDLESS]
+    ])(
+      `with one grid looked at once more and no other, where %s, because there may be hundreds to go through`,
+      (_, image) => {
+        const options = { polarity: `dark-on-light` } as const;
+        const { total } = workOn(image, options);
+        const last = Math.min(total, 100);
+        for (let timeBudgetMs = 1; timeBudgetMs < last; timeBudgetMs++) {
+          const { overrun } = workOn(image, { ...options, timeBudgetMs });
+          // Settling it, which notices at once, sampling it, judging the modules, and taking the blur out of them.
+          expect({ timeBudgetMs, isShort: overrun <= 4 }).toStrictEqual({
+            timeBudgetMs,
+            isShort: true
+          });
+        }
+      }
+    );
   });
 
   describe(`is not wasted`, () => {
@@ -174,6 +233,30 @@ describe(`the time that the rMQR decoder takes`, () => {
       const { steps } = workOn(SPOILT, { polarity });
       // Once in each of the views that it is found in, and those are more than the views with paper round them that find it again.
       expect(steps(`squareOf`)).toBeLessThanOrEqual(8);
+    });
+
+    it(`on a finder whose symbol was followed to its far end, because no other way of lying can be right as well`, () => {
+      // Going round once more for the other format field takes 44.
+      expect(workOn(SPOILT, { polarity }).steps(`settle`)).toBeLessThan(25);
+    });
+
+    it(`on following edges that are only right about the paper beside them, because there is paper beside anything narrow`, () => {
+      // With the paper counted it is 39.
+      expect(workOn(FIELDLESS, { polarity }).steps(`settle`)).toBeLessThan(33);
+    });
+
+    it(`on looking for a far end that would be outside of the image`, () => {
+      const long = formatNamed(`R7x139`, `M`);
+      const matrix = scrambleData(encodeWithBwip(`42`, long), long, randoms(9));
+      const start = rowsOf(matrix).map((row) => row.slice(0, 30));
+      const image = drawn(withoutField(start), 4);
+      // Going on to the longest size takes 27.
+      expect(workOn(image, { polarity }).steps(`settle`)).toBeLessThan(25);
+    });
+
+    it(`on laying paper round a large image, though it is oblong, because no encoder writes a symbol that large and it is another pass at every scale`, () => {
+      expect(papersRound(1900)).toBe(1);
+      expect(papersRound(2100)).toBe(0);
     });
 
     it(`on laying paper round an image that is not oblong enough to be a symbol, because that is a second pass at every scale`, () => {
@@ -209,7 +292,7 @@ describe(`the time that the rMQR decoder takes`, () => {
       const image = picture(200, 200, () => 127 + 127 * random());
       const { looks, steps } = workOn(image, { polarity });
       expect(steps(`squareOf`)).toBeGreaterThan(200);
-      expect(looks).toBeLessThan(9000);
+      expect(looks).toBeLessThan(4500);
       expect(steps(`sample`)).toBeLessThan(5);
     });
   });
