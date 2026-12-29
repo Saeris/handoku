@@ -71,9 +71,9 @@ const CORE = 15;
 const MIN_START = 0.4;
 const MIN_BULLSEYE = 0.45;
 
-/** The most pairs a grid is settled on in one step, and the middle of a symbol for each way that it could lie. */
+/** The most pairs a grid is settled on in one step, and the middle of a symbol for each way that it could lie. Fewer tell those ways apart as well, and there are sixteen of them. */
 const MOST_PAIRS = 400;
-const MOST_CORE_PAIRS = 400;
+const MOST_CORE_PAIRS = 120;
 /** How much a pair counts in the marks and the lines round the bullseye, where one of the bullseye counts 1. */
 const OUTER_WEIGHT = 2;
 
@@ -187,7 +187,7 @@ const CORES: readonly Pairs[] = ([`compact`, `full`] as const).flatMap(
 
 /** The most ways for it to lie that the grid is settled for, of the sixteen, and the rounds that each of those gets first. In a blurred image the bullseye alone puts the marks so far off that with no round at all the right way is often not among the best. */
 const MOST_POSES = 4;
-const FIRST_ROUNDS = 2;
+const FIRST_ROUNDS = 4;
 
 /**
  * The middle of a symbol, settled on the marks round its bullseye as well.
@@ -207,14 +207,15 @@ const placeCore = (
     landmarksOf(bullseye, inset)
   );
   if (start === null) return null;
-  const likeliest = CORES.map((pairs) => ({
-    pairs,
-    score: settle(image, start, pairs, contrast, FIRST_ROUNDS).score
-  }))
-    .toSorted((a, b) => b.score - a.score)
-    .slice(0, MOST_POSES);
+  const moved: Array<{ readonly pairs: Pairs; readonly score: number }> = [];
+  for (const pairs of CORES) {
+    if (expired()) return null;
+    const { score } = settle(image, start, pairs, contrast, FIRST_ROUNDS);
+    moved.push({ pairs, score });
+  }
+  moved.sort((a, b) => b.score - a.score);
   let best: Settled = { grid: start, score: -Infinity };
-  for (const { pairs } of likeliest) {
+  for (const { pairs } of moved.slice(0, MOST_POSES)) {
     if (expired()) return null;
     const settled = settle(image, start, pairs, contrast);
     if (settled.score > best.score) best = settled;
@@ -296,6 +297,8 @@ const CORE_COLOURS = knownModules({ kind: `compact`, size: CORE }).map(
 
 /** How much further out each step goes than the last. */
 const GROWTH = 1.5;
+/** How often a step moves the grid to the edges. With three times instead of one, two photographs of 88 took nearly three times as long to read: where the modules have run into each other, the edges are not where they were printed. */
+const EDGE_PASSES = 1;
 /** Distances to move corners by, in modules, to settle on the bullseye. */
 const ON_BULLSEYE = [0.2, 0.08] as const;
 /** Bent grids to read a symbol through that would not read flat, and how well what is printed on every symbol of its kind has to show through one. */
@@ -343,7 +346,14 @@ const createLayer = (
     const grid = gridThrough(extent, shape, landmarks);
     return (
       grid &&
-      settleOutwards(image, grid, stepsFor(kind, size), contrast, expired)
+      settleOutwards(
+        image,
+        grid,
+        stepsFor(kind, size),
+        contrast,
+        expired,
+        EDGE_PASSES
+      )
     );
   };
 };

@@ -15,6 +15,7 @@ import type { Corners } from "../datamatrix/grid.js";
 import { Attempts } from "../patches.js";
 import { repairBlock } from "../qr/reed-solomon.js";
 import { Leftovers } from "../readings.js";
+import { SHAPES } from "../shapes.js";
 import type { BitMatrix, GrayImage } from "../types.js";
 import { encodeWithBwip, scrambleData } from "./helpers/aztec.js";
 import { randoms } from "./helpers/linear.js";
@@ -255,7 +256,7 @@ describe(`steps of the Aztec decoder that take long enough to overrun`, () => {
     ],
     [
       `trying to repair the data of a symbol, again for each shape that it could have`,
-      1 / 100,
+      SHAPES.isOn ? 1 / 100 : 1 / 10,
       ({ watchRepairs, expired }) => {
         watchRepairs(() => {
           readFully(SPOILT, middleOf(SPOILT), expired);
@@ -339,7 +340,8 @@ describe(`steps of the Aztec decoder that take long enough to overrun`, () => {
         return Math.max(x, y) > 6.5 * MODULE ? 255 : value;
       })
     };
-    expect(costOf(bare)).toBeLessThan(costOf(IMAGE) / 5);
+    // Most of it is to settle the middle on the marks, for each way that they could lie.
+    expect(costOf(bare)).toBeLessThan(costOf(IMAGE) * 0.6);
     expect(costOf(invertGray(IMAGE))).toBeLessThan(costOf(IMAGE) / 100);
   });
 

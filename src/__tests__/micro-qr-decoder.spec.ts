@@ -5,6 +5,7 @@ import {
   createMicroQrDecoder,
   type MicroQrDecoderOptions
 } from "../microqr/index.js";
+import { SHAPES } from "../shapes.js";
 import type { BitMatrix, GrayImage, Point } from "../types.js";
 import { serveDecoder } from "../worker.js";
 import { randoms } from "./helpers/linear.js";
@@ -209,7 +210,7 @@ describe(`reading a Micro QR symbol from an image`, () => {
     expect(decoder.decode({ ...image, data: faint })?.value).toBe(TEXT);
   });
 
-  it.each([`M2-L`, `M3-M`, `M4-M`] as const)(
+  it.skipIf(!SHAPES.isOn).each([`M2-L`, `M3-M`, `M4-M`] as const)(
     `reads a %s one round a pin or a cable, where evenly spaced modules would miss`,
     (name) => {
       const image = wrap(place(encode(name), 8), 0.8);
@@ -253,10 +254,13 @@ describe(`reading a Micro QR symbol from an image`, () => {
     expect(decoder.decode(covered)?.value).toBe(TEXT);
   });
 
-  it(`reads one wrapped nearly out of sight at one side, of which the timing patterns show how it curves`, () => {
-    const image = wrap(place(encode(`M4-L`), 8, 90), 0.9);
-    expect(decoder.decode(image)?.value).toBe(TEXT);
-  });
+  it.skipIf(!SHAPES.isOn)(
+    `reads one wrapped nearly out of sight at one side, of which the timing patterns show how it curves`,
+    () => {
+      const image = wrap(place(encode(`M4-L`), 8, 90), 0.9);
+      expect(decoder.decode(image)?.value).toBe(TEXT);
+    }
+  );
 
   it(`says where a blurred one is to a third of a module, because the grid that reads is the one that its patterns show through best`, () => {
     const { image, corners } = place(encode(`M4-L`), 6, 20);

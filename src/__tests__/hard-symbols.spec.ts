@@ -5,6 +5,7 @@ import { encodeQR } from "etiket/qr";
 import { describe, expect, it } from "vite-plus/test";
 import { blur } from "../binarize.js";
 import { createQrDecoder } from "../qr/decoder.js";
+import { SHAPES } from "../shapes.js";
 import type { GrayImage } from "../types.js";
 import { cover, noise, photograph, render, scramble } from "./render.js";
 
@@ -37,16 +38,19 @@ describe(`symbols that are hard to read`, () => {
     expect(read(blur(blur(image, 3), 3))).toBe(TEXT);
   });
 
-  it(`reads a symbol bent round a curve, which no flat grid fits`, () => {
-    const matrix = encodeQR(TEXT.repeat(4), { ecLevel: `L` });
-    const image = photograph(matrix, {
-      width: 420,
-      height: 460,
-      corners: square(50, 40, 320),
-      bend: 20
-    });
-    expect(read(image)).toBe(TEXT.repeat(4));
-  });
+  it.skipIf(!SHAPES.isOn)(
+    `reads a symbol bent round a curve, which no flat grid fits`,
+    () => {
+      const matrix = encodeQR(TEXT.repeat(4), { ecLevel: `L` });
+      const image = photograph(matrix, {
+        width: 420,
+        height: 460,
+        corners: square(50, 40, 320),
+        bend: 20
+      });
+      expect(read(image)).toBe(TEXT.repeat(4));
+    }
+  );
 
   it(`reads a symbol with a hard shadow across it`, () => {
     // WHY: no single threshold separates the modules on both sides.

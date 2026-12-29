@@ -556,10 +556,11 @@ export const settleOnEdges = (
   image: GrayImage,
   start: Grid,
   pairs: Pairs,
-  contrast: number
+  contrast: number,
+  passes = EDGE_PASSES
 ): Grid => {
   let grid = start;
-  for (let pass = 0; pass < EDGE_PASSES; pass++) {
+  for (let pass = 0; pass < passes; pass++) {
     const moved = moveToEdges(image, grid, pairs, contrast);
     if (moved === null) break;
     grid = moved;
@@ -567,20 +568,21 @@ export const settleOnEdges = (
   return grid;
 };
 
-/** Settle a grid that is only sure in one part of the symbol, on that and then on more and more round it. Each of `steps` holds the pairs of the last and those further out. Each step ends on the edges, because what is a little off in one part is far off in the next. If `expired` turns true, it stops with the step that it is at. */
+/** Settle a grid that is only sure in one part of the symbol, on that and then on more and more round it. Each of `steps` holds the pairs of the last and those further out. Each step ends on the edges, because what is a little off in one part is far off in the next. `passes` says how often the grid is moved to them. If `expired` turns true, it stops with the step that it is at. */
 export const settleOutwards = (
   image: GrayImage,
   start: Grid,
   steps: readonly Pairs[],
   contrast: number,
-  expired: () => boolean
+  expired: () => boolean,
+  passes = EDGE_PASSES
 ): Settled => {
   let settled: Settled = { grid: start, score: 0 };
   for (const pairs of steps) {
     if (expired()) break;
     settled = settle(image, settled.grid, pairs, contrast);
     if (expired()) break;
-    const grid = settleOnEdges(image, settled.grid, pairs, contrast);
+    const grid = settleOnEdges(image, settled.grid, pairs, contrast, passes);
     settled = { ...settled, grid };
   }
   return settled;

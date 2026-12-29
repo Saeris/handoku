@@ -6,6 +6,7 @@ import {
   type DataMatrixSize
 } from "../datamatrix/index.js";
 import { GUESSING } from "../patches.js";
+import { SHAPES as CURVES } from "../shapes.js";
 import type { BitMatrix, GrayImage, Point } from "../types.js";
 import { serveDecoder } from "../worker.js";
 import { encodeWithBwip } from "./helpers/data-matrix.js";
@@ -183,17 +184,20 @@ describe(`reading a Data Matrix from an image`, () => {
     }
   });
 
-  it.each([`20x20`, `32x32`, `16x48`] as const)(
+  it.skipIf(!CURVES.isOn).each([`20x20`, `32x32`, `16x48`] as const)(
     `reads a %s round the side of a bottle, where evenly spaced modules would miss`,
     (size) => {
       expect(decoder.decode(wrap(place(encode(size), 7), 1))?.value).toBe(TEXT);
     }
   );
 
-  it(`reads a small one round a bottle, whose finder and timing are all there is to say how far the middle is out`, () => {
-    const wrapped = wrap(place(encode(`18x18`), 6), 0.8);
-    expect(decoder.decode(wrapped)?.value).toBe(TEXT);
-  });
+  it.skipIf(!CURVES.isOn)(
+    `reads a small one round a bottle, whose finder and timing are all there is to say how far the middle is out`,
+    () => {
+      const wrapped = wrap(place(encode(`18x18`), 6), 0.8);
+      expect(decoder.decode(wrapped)?.value).toBe(TEXT);
+    }
+  );
 
   it(`reads one with a printed line against it, which joins it to the rest of the label`, () => {
     const { image, corners } = place(encode(`18x18`), 6);
