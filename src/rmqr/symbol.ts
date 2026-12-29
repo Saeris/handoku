@@ -28,11 +28,14 @@ import {
 } from "./decode-matrix.js";
 import {
   FIELD_MODULES,
+  FORMATS,
   FORMAT_BITS,
   colourOf,
   farFieldModules,
+  formatOf,
   sequenceOf,
-  type Format
+  type Format,
+  type Size
 } from "./layout.js";
 
 /** A symbol that was read, and where it is. */
@@ -82,25 +85,29 @@ const contrastOf = (image: GrayImage, { grid }: Fit): number => {
   return sums[0] / counts[0] - sums[1] / counts[1];
 };
 
-/** What the surroundings of a finder say, and which way round. */
-interface Found extends FormatGuess {
+/** One of the eight ways a symbol can lie. */
+interface Way {
   /** Quarter turns to the symbol's own top left. */
   readonly quarters: number;
   /** Whether the symbol is a mirror image. */
   readonly isMirrored: boolean;
 }
 
+/** What the surroundings of a finder say, and which way round. */
+interface Found extends FormatGuess, Way {}
+
 /** The most ways to read what stands round a finder that are gone into. */
-const MAX_FOUND = 3;
+const MAX_FOUND = 6;
 /** The most of the paper beside a symbol that may look dark. In the middle of something else half of it does. */
 const MAX_DARK = 1 / 3;
 /** Modules of the alternating edge that are looked at, and how many of them may have the wrong colour. */
 const EDGE = 4;
 const MAX_EDGE_ERRORS = 1;
 
-/** The symbols whose finder this could be, the likeliest first. */
-const readAround = (soft: Float32Array): Found[] => {
+/** The symbols whose finder this could be, the likeliest first, and every way that one could lie by where the paper is. */
+const readAround = (soft: Float32Array): { found: Found[]; ways: Way[] } => {
   const found: Found[] = [];
+  const ways: Way[] = [];
   const middle = (AROUND - 1) / 2;
   for (let way = 0; way < 8; way++) {
     const quarters = way % 4;
@@ -116,11 +123,6 @@ const readAround = (soft: Float32Array): Found[] => {
       ][quarters];
       return soft[(middle + dy) * AROUND + middle + dx];
     };
-    let edgeErrors = 0;
-    for (let i = 8; i < 8 + EDGE; i++) {
-      if (at(i, 0) > 0 !== (i % 2 === 0)) edgeErrors++;
-    }
-    if (edgeErrors > MAX_EDGE_ERRORS) continue;
     let dark = 0;
     let count = 0;
     for (const out of [-1, -2]) {
@@ -134,12 +136,20 @@ const readAround = (soft: Float32Array): Found[] => {
       }
     }
     if (dark > MAX_DARK * count) continue;
-    const guess = readNearField(FIELD_MODULES.map(([x, y]) => at(x, y)));
-    if (guess === null) continue;
-    const errors = guess.errors + edgeErrors;
-    found.push({ format: guess.format, errors, quarters, isMirrored });
+    ways.push({ quarters, isMirrored });
+    let edgeErrors = 0;
+    for (let i = 8; i < 8 + EDGE; i++) {
+      if (at(i, 0) > 0 !== (i % 2 === 0)) edgeErrors++;
+    }
+    if (edgeErrors > MAX_EDGE_ERRORS) continue;
+    const field = FIELD_MODULES.map(([x, y]) => at(x, y));
+    for (const guess of readNearField(field)) {
+      const errors = guess.errors + edgeErrors;
+      found.push({ format: guess.format, errors, quarters, isMirrored });
+    }
   }
-  return found.toSorted((a, b) => a.errors - b.errors).slice(0, MAX_FOUND);
+  const likeliest = found.toSorted((a, b) => a.errors - b.errors);
+  return { found: likeliest.slice(0, MAX_FOUND), ways };
 };
 
 /** The colours of the modules from one outside of the top left of a symbol, for so many across and down. */
@@ -197,7 +207,7 @@ const MAX_WRONG = 0.3;
 const MAX_BENDS = 3;
 
 /** The symbol without the modules round it. */
-const inner = (soft: Float32Array, { size }: Format): Float32Array =>
+const inner = (soft: Float32Array, size: Size): Float32Array =>
   Float32Array.from(
     { length: size.columns * size.rows },
     (_, i) =>
@@ -223,10 +233,11 @@ const columnsOf = (
   across: number,
   left: number,
   columns: number
-): Uint8Array => known.filter((_, i) => {
-  const x = i % across;
-  return x >= left && x < left + columns;
-});
+): Uint8Array =>
+  known.filter((_, i) => {
+    const x = i % across;
+    return x >= left && x < left + columns;
+  });
 
 /** Let the grid out from the finder over so many modules from left to right and the whole height, both with the modules round the symbol. `null` if there turns out to be no such symbol. */
 const layGrid = (
@@ -289,12 +300,13 @@ const followStrip = (
   const first = layGrid(image, start, format, PIECE, contrast, expired);
   if (first === null) return null;
   const pieces = [{ left: 0, fit: first }];
+  let last = first;
   let astray = 0;
-  for (let left = 0; left + PIECE < across; ) {
+  for (let left = 0; left + PIECE < across;) {
     if (expired()) return null;
     const next = Math.min(left + STRIDE, across - PIECE);
     const by = next - left;
-    const onwards = cut(pieces[pieces.length - 1].fit, [by, 0], [by + PIECE, down]);
+    const onwards = cut(last, [by, 0], [by + PIECE, down]);
     if (onwards === null) return null;
     left = next;
     const colours = columnsOf(known, across, left, PIECE);
@@ -311,7 +323,8 @@ const followStrip = (
     const isLost = wrongUnder(image, fit, colours) > MAX_WRONG;
     astray = isLost ? astray + 1 : 0;
     if (astray > MAX_ASTRAY) return null;
-    pieces.push({ left, fit: isLost ? onwards : fit });
+    last = isLost ? onwards : fit;
+    pieces.push({ left, fit: last });
   }
   return (x, y) => {
     const after = pieces.findIndex(({ left }) => left + PIECE / 2 > x);
@@ -390,7 +403,7 @@ const readModules = (
     const plain = softModules(grays, box.columns, box.rows);
     const sharp = sharpen(plain, known, box.columns);
     for (const soft of [plain, sharp]) {
-      const symbol = inner(soft, format);
+      const symbol = inner(soft, format.size);
       const sure = readFormat(symbol, format.size);
       const payload = sure && decodeData(symbol, sure);
       if (payload !== null) return payload;
@@ -415,21 +428,12 @@ const readModules = (
 /** Read the symbol that has this finder and this format, or return `null`. */
 const readStrip = (
   image: GrayImage,
-  finder: Fit,
-  { format, quarters, isMirrored }: Found,
+  start: Fit,
+  format: Format,
+  isMirrored: boolean,
   contrast: number,
   expired: () => boolean
 ): Reading | null => {
-  const turned = finder.corners.map(
-    (_, i) => finder.corners[(i + quarters) % 4]
-  );
-  const start = fitThrough(
-    FINDER,
-    isMirrored
-      ? [turned[0], turned[3], turned[2], turned[1]]
-      : [turned[0], turned[1], turned[2], turned[3]]
-  );
-  if (start === null) return null;
   const { columns, rows } = format.size;
   const reading = (payload: RmqrDecodeResult, place: Place): Reading => {
     const [p, q, r, s] = [
@@ -472,6 +476,91 @@ const readStrip = (
     : (readBent() ?? readFlat());
 };
 
+/** The finder with the top left of the symbol first. */
+const turn = ({ corners }: Fit, { quarters, isMirrored }: Way): Fit | null => {
+  const [a, b, c, d] = [0, 1, 2, 3].map((i) => corners[(i + quarters) % 4]);
+  return fitThrough(FINDER, isMirrored ? [a, d, c, b] : [a, b, c, d]);
+};
+
+/** Every size, the shortest first. */
+const SIZES = Array.from(
+  { length: FORMATS / 2 },
+  (_, index) => formatOf(index).size
+).toSorted((a, b) => a.columns - b.columns);
+const HEIGHTS = [...new Set(SIZES.map(({ rows }) => rows))];
+
+/** The colours that everything of one height has in common for so many columns: the finder, the alternating edges and the paper. The far end is not among them. */
+const edgesOf = (rows: number, across: number): Uint8Array =>
+  Uint8Array.from({ length: across * (rows + 2) }, (_, i) => {
+    const x = (i % across) - 1;
+    const y = Math.trunc(i / across) - 1;
+    if (x < 0 || y < 0 || y === rows) return 0;
+    if (x < 8 && y < 8) return FINDER_COLOURS[(y + 1) * FINDER + x + 1];
+    return y === 0 || y === rows - 1 ? (x + 1) % 2 : 2;
+  });
+
+/**
+ * The format of a symbol whose field beside the finder is past reading, by the field at the far end. `null` if there is none.
+ *
+ * Where the far end is depends on the size, and that is found by the edges: how far apart they are, and then how far they go.
+ */
+const formatFromFarEnd = (
+  image: GrayImage,
+  start: Fit,
+  contrast: number,
+  expired: () => boolean
+): Format | null => {
+  let height = 0;
+  let least = MAX_WRONG;
+  for (const rows of HEIGHTS) {
+    const fit = cut(start, [0, 0], [PIECE, rows + 2]);
+    if (fit === null) continue;
+    const wrong = wrongUnder(image, fit, edgesOf(rows, PIECE));
+    if (wrong >= least) continue;
+    least = wrong;
+    height = rows;
+  }
+
+  let fit = start;
+  for (const size of SIZES.filter(({ rows }) => rows === height)) {
+    const across = size.columns + 2;
+    while (fit.size < across) {
+      if (expired()) return null;
+      const columns = Math.min(across, Math.round(fit.size * GROWTH));
+      const larger = cut(fit, [0, 0], [columns, height + 2]);
+      if (larger === null) return null;
+      const known = edgesOf(height, columns);
+      // The last of them may be the paper beyond the far end.
+      ({ fit } = settle(
+        image,
+        larger,
+        known,
+        contrast,
+        ON_THE_WAY,
+        -1,
+        false,
+        expired
+      ));
+      if (wrongUnder(image, fit, known) > MAX_WRONG) return null;
+    }
+    const soft = softModules(sample(image, fit), across, height + 2);
+    for (const each of [soft, sharpen(soft, edgesOf(height, across), across)]) {
+      const format = readFormat(inner(each, size), size);
+      if (format === null) continue;
+      const known = coloursOf(format, across, height + 2);
+      const end = (all: ArrayLike<number>): number[] =>
+        Array.from(all).filter((_, i) => i % across >= across - PIECE);
+      if (
+        shareWrong(Float32Array.from(end(each)), Uint8Array.from(end(known))) <=
+        MAX_WRONG_END
+      ) {
+        return format;
+      }
+    }
+  }
+  return null;
+};
+
 /**
  * Read the symbol whose finder has this square of 6 modules, or return `null` if there is none or it is past reading.
  *
@@ -503,18 +592,27 @@ export const readSymbol = (
   if (around === null) return null;
 
   const plain = softModules(sample(image, around), AROUND);
+  const sharp = sharpen(plain, AROUND_COLOURS, AROUND);
   const tried = new Set<string>();
-  for (const isSharpened of [false, true]) {
-    const soft = isSharpened ? sharpen(plain, AROUND_COLOURS, AROUND) : plain;
-    for (const found of readAround(soft)) {
-      const { format, quarters, isMirrored } = found;
-      const name = `${format.index} ${isMirrored} ${quarters}`;
-      if (tried.has(name)) continue;
-      tried.add(name);
-      if (expired()) return null;
-      const reading = readStrip(image, finder, found, contrast, expired);
+  const attempt = (format: Format, way: Way, from: Fit): Reading | null => {
+    const name = `${format.index} ${way.isMirrored} ${way.quarters}`;
+    if (tried.has(name) || expired()) return null;
+    tried.add(name);
+    return readStrip(image, from, format, way.isMirrored, contrast, expired);
+  };
+  for (const { found } of [readAround(plain), readAround(sharp)]) {
+    for (const guess of found) {
+      const from = turn(finder, guess);
+      const reading = from && attempt(guess.format, guess, from);
       if (reading !== null) return reading;
     }
+  }
+  for (const way of readAround(plain).ways) {
+    if (expired()) return null;
+    const from = turn(finder, way);
+    const format = from && formatFromFarEnd(image, from, contrast, expired);
+    const reading = format && attempt(format, way, from);
+    if (reading) return reading;
   }
   return null;
 };
