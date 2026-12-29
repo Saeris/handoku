@@ -4,7 +4,7 @@
 
 [![CI status][ci_badge]][ci] [![npm][npm_badge]][npm] [![License][license_badge]][license]
 
-A QR code, Micro QR, Data Matrix, Aztec, PDF417 and product barcode reader with no dependencies: pixels in, string out.
+A QR code, Micro QR, rMQR, Data Matrix, Aztec, PDF417 and product barcode reader with no dependencies: pixels in, string out.
 
 </div>
 
@@ -19,6 +19,7 @@ A QR code, Micro QR, Data Matrix, Aztec, PDF417 and product barcode reader with 
 | `@saeris/handoku/datamatrix` | Data Matrix: parts, electronics, medicines and postage   |
 | `@saeris/handoku/aztec`      | Aztec: train, plane and event tickets                    |
 | `@saeris/handoku/microqr`    | Micro QR: circuit boards, small parts and tiny labels    |
+| `@saeris/handoku/rmqr`       | rMQR: tubes, cables, board edges and other narrow places |
 | `@saeris/handoku/pdf417`     | PDF417: driving licences, boarding passes and parcels    |
 | `@saeris/handoku/worker`     | `serveDecoder`, to run decoding off the main thread      |
 
@@ -53,7 +54,7 @@ The photographs in the next table were never used to develop the reader, and nei
 
 ### What it reads
 
-QR versions 1 to 40 at every error-correction level, in every ISO/IEC 18004 mode: numeric, alphanumeric, byte, Kanji, ECI, FNC1 (GS1 and AIM) and Structured Append, plus the Hanzi mode of GB/T 18284. Micro QR has [an entry point of its own](#-micro-qr). rMQR and Model 1 are not read.
+QR versions 1 to 40 at every error-correction level, in every ISO/IEC 18004 mode: numeric, alphanumeric, byte, Kanji, ECI, FNC1 (GS1 and AIM) and Structured Append, plus the Hanzi mode of GB/T 18284. [Micro QR](#-micro-qr) and [rMQR](#-rmqr) have entry points of their own. Model 1 is not read.
 
 There are no character-set tables. Text is decoded by the platform's `TextDecoder`: a symbol that declares a character set through ECI is read in that set, and byte data that declares none is read as UTF-8 if it is valid UTF-8, as Shift JIS if it shows clear signs of Japanese, and as ISO-8859-1 otherwise. A few half-width katakana alone are not a clear sign, because they are the same bytes as `ÄÖÜ`.
 
@@ -636,6 +637,73 @@ yarn bench:microqr --false-reads --sample 1500  # images without one
 
 How it finds a symbol, and what was tried, is in [plan/micro-qr.md](plan/micro-qr.md).
 
+## 📏 rMQR
+
+`@saeris/handoku/rmqr` reads Rectangular Micro QR: strips of 7 to 17 rows for tubes, cables, the edges of boards and other places that are long and narrow. It has the same shape as the other decoders and is a separate entry point: 37 kB minified, 16 kB gzipped, of which 8 kB is new to an app that has the QR decoder already.
+
+```ts
+import { createRmqrDecoder } from "@saeris/handoku/rmqr";
+import { toGray } from "@saeris/handoku";
+
+const decoder = createRmqrDecoder();
+const symbol = decoder.decode(toGray(rgba, width, height));
+
+symbol?.value; // "LOT 4207-B"
+symbol?.version; // "R11x43", and symbol.rows, symbol.columns and symbol.errorCorrectionLevel
+symbol?.cornerPoints; // its outer corners, clockwise from its own top left
+```
+
+It is a `SymbolDecoder`, so it runs in the worker scanner alone or beside the others, as [above](#scanning-with-a-camera).
+
+### What it reads
+
+All 32 sizes, from R7x43 to R17x139, at both levels of error correction and in every mode: numeric, alphanumeric, byte and Kanji, with ECI and with FNC1, which GS1 uses. Bytes that declare no character set are taken for the one they most look like, as in the QR decoder. Turned any way, mirrored, seen at a slant, wrapped along a cable or around it, dark on light or light on dark.
+
+```ts
+createRmqrDecoder({
+  polarity: "dark-on-light", // both by default
+  timeBudgetMs: 1000 // 120 by default, and 0 for no limit
+});
+```
+
+`decodeRmqr(matrix)` is exported as well, for modules you have sampled yourself.
+
+### How well it reads
+
+**Few images of rMQR are published, so this is known mostly from pictures of our own drawing.** With no time budget. The first group was looked at while the decoder was written, so that figure flatters it. The second was scored when it was finished, and the decoder was not changed after.
+
+| Set                                                                                     | Images | Symbols | Read    | Misread |
+| --------------------------------------------------------------------------------------- | ------ | ------- | ------- | ------- |
+| _Worked on:_ 12 drawings, and a photograph of storage bins                              | 13     | 37      | 37      | 0       |
+| **Held out:** [zxing-cpp][zxing-cpp], photographs of a sheet of labels and of more bins | 3      | 97      | **91**  | 0       |
+| **Held out:** [rrmqr][rrmqr], drawings of every size but one and a photograph of two    | 67     | 68      | **68**  | 0       |
+| **Held out:** [malicious-rMQR-Codes][rmqr-payloads], drawings                           | 402    | 303     | **303** | 0       |
+
+The photographs are of three things by two people. The other 99 drawings of the last set cannot be read: the program that made them worked out the wrong check codewords for three of the formats. Some of the labels were wrong when this was first scored, and [the notes](plan/rmqr.md#held-out-sets) say how that was settled.
+
+Of 1,900 symbols of our own drawing it read 1,770, and misread none. It read all that were plain, turned, mirrored, at a slant, noisy, faint or on a gentle curve, 74 of 100 on a tight one and 21 of 100 that were heavily blurred.
+
+**Nothing was read that was not there** in all 1,202 images of four of our sets of QR and Micro QR codes, nor in 1,500 images picked from all our sets. The second is a sample, so it says that false reads are rare and not that there are none.
+
+### Limits
+
+- **The larger finder has to be whole.** The format field beside it need not be, because there is a second one at the far end.
+- **Tight curves and heavy blur are the weak spots.** Where the strip goes round a cable by more than about 40 degrees to either side of the middle, a quarter are missed.
+- **It needs a little paper on every side.** A symbol cut out with none at all is read if it is the whole image.
+- **It returns one symbol per image**, the first that reads.
+- **The default 120ms is enough for a clean picture, but not for every hard one.** On one thread of a desktop it read every image above that holds one symbol, and 25 of 40 symbols of our own drawing on tight curves, where three quarters read without a limit.
+- **The budget can be overrun by the length of one step.** With the default of 120ms, patterns made up to be slow ran over by up to 23ms at one megapixel and by up to 31ms at twelve. With a longer budget it can be more: up to 70ms at twelve megapixels.
+- **Without a budget, an image full of finder patterns takes long:** 52s for a photograph of a sheet with hundreds of Micro QR symbols, and there may be worse. For still images set a second or two, not `0`, unless you know what they hold.
+
+```bash
+yarn corpus:rmqr                             # fetch every set
+yarn bench:rmqr                              # the ones worked on
+yarn bench:rmqr --held-out                   # the ones held out
+yarn bench:rmqr --false-reads --sample 1500  # images without one
+```
+
+How it finds a symbol, and what was tried, is in [plan/rmqr.md](plan/rmqr.md).
+
 ## 📚 PDF417
 
 `@saeris/handoku/pdf417` reads the wide stacked codes on driving licences, boarding passes and parcel labels. It has the same shape as the other decoders and is a separate entry point: 36 kB minified, 16 kB gzipped.
@@ -656,7 +724,7 @@ It is a `SymbolDecoder`, so it runs in the worker scanner alone or beside the ot
 
 ### What it reads
 
-Every size and error correction level, in all three modes and with ECI. Compact symbols, which are made without the pattern on the right, and ones that have lost one side. Turned any way if they are tall enough (see [Limits](#limits-3)), mirrored, seen at a slant, on a gentle curve, dark on light or light on dark. Bytes that declare no character set are taken for UTF-8 if that is what they can be, and for Latin-1 otherwise. A symbol that only holds settings for a scanner returns `null`.
+Every size and error correction level, in all three modes and with ECI. Compact symbols, which are made without the pattern on the right, and ones that have lost one side. Turned any way if they are tall enough (see [Limits](#limits-5)), mirrored, seen at a slant, on a gentle curve, dark on light or light on dark. Bytes that declare no character set are taken for UTF-8 if that is what they can be, and for Latin-1 otherwise. A symbol that only holds settings for a scanner returns `null`.
 
 A message in several symbols is Macro PDF417. Each is reported with its place in `structuredAppend`, along with the name of the file and whatever else it says, and is not reassembled.
 
@@ -750,6 +818,7 @@ A phone needs the second one: a camera only opens over HTTPS or on `localhost`. 
 | Data Matrix    | `yarn bench:datamatrix`      | Photographs and made-up images; lists every misread.               |
 | Aztec          | `yarn bench:aztec`           | Photographs and made-up images; lists every misread.               |
 | Micro QR       | `yarn bench:microqr`         | Photographs and made-up images; lists every misread.               |
+| rMQR           | `yarn bench:rmqr`            | Mostly made-up images; lists every misread.                        |
 | PDF417         | `yarn bench:pdf417`          | Photographs and made-up images; lists every misread.               |
 | Decode profile | `yarn bench`                 | Still images, for `deoptkit`.                                      |
 | False reads    | `node bench/false-reads.mjs` | QR symbols read from photographs that have none.                   |
@@ -763,10 +832,11 @@ yarn corpus:blackbox  # the ZXing and zxing-cpp test images (~121 MB, Apache-2.0
 yarn corpus:datamatrix # three Data Matrix sets (CC BY 4.0 and CC BY-SA 2.5)
 yarn corpus:aztec     # two Aztec sets (~524 MB, CC BY-SA 2.5)
 yarn corpus:microqr   # two Micro QR sets (~5 MB, Apache-2.0 and CC BY 4.0)
+yarn corpus:rmqr      # what few rMQR images there are (8 small sets, ~8 MB; most Apache-2.0, MIT or CC0, two without a stated licence)
 yarn corpus:pdf417    # three small PDF417 sets (19 images, ~37 MB on disk after ~100 MB of downloads, of which 66 MB is the test sheet's archive; CC BY 4.0, CC BY-SA 2.5 and one without a stated licence)
 ```
 
-The design and coverage notes are in [`plan/`](plan): [the QR decoder's design](plan/qr-decoder.md), [QR coverage](plan/qr-coverage.md), [linear coverage](plan/linear-coverage.md), [Data Matrix](plan/data-matrix.md), [Aztec](plan/aztec.md), [Micro QR](plan/micro-qr.md), [PDF417](plan/pdf417.md) and [the method](plan/method.md).
+The design and coverage notes are in [`plan/`](plan): [the QR decoder's design](plan/qr-decoder.md), [QR coverage](plan/qr-coverage.md), [linear coverage](plan/linear-coverage.md), [Data Matrix](plan/data-matrix.md), [Aztec](plan/aztec.md), [Micro QR](plan/micro-qr.md), [rMQR](plan/rmqr.md), [PDF417](plan/pdf417.md) and [the method](plan/method.md).
 
 ## 🥂 License
 
@@ -779,6 +849,8 @@ The design and coverage notes are in [`plan/`](plan): [the QR decoder's design](
 [karrach]: https://www.mdpi.com/2313-433X/7/9/163
 [se-dmtx]: https://zenodo.org/records/18772915
 [cobra]: https://zenodo.org/records/22656451
+[rrmqr]: https://github.com/Safari77/rrmqr
+[rmqr-payloads]: https://github.com/edoardottt/malicious-rMQR-Codes
 [dynamsoft]: https://github.com/Dynamsoft/datasets-from-dynamsoft
 [dynamsoft-sheet]: https://www.dynamsoft.com/barcode-test-sheet
 [se-barcode]: https://zenodo.org/records/18775177

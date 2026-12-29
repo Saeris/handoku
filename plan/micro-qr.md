@@ -8,7 +8,7 @@ Nothing here has been checked against ISO/IEC 18004, which is sold and which we 
 
 The other way was an option on the QR decoder. Two things decided it. An app that reads only QR should not ship this: it grew by 8 bytes gzipped, for sharing how segments are read, and would have grown by about 7.5 kB. And the two have less in common than their names: what the QR decoder does with three finders, a second copy of the format and alignment patterns has no counterpart here, while laying a grid outwards from one square is what the Aztec reader does. It shares the finder search, the error correction and the segments with QR, and the grid with Aztec. An app that reads both runs both, side by side in the worker scanner.
 
-rMQR is not built. It would fit beside this: its symbols have the same finder, and nothing but the layout and the format field assumes a square.
+rMQR, which has the same finder and is not square, has [an entry point of its own](rmqr.md) as well.
 
 ## Modules to text: what was built
 
