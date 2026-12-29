@@ -1,7 +1,7 @@
 /**
  * Scanning across frames rather than within one.
  *
- * A hard symbol costs more than one frame can afford. On the benchmark corpus the decoder reads 97% with no time limit, 75% at the 120ms default and 37% at 40ms.
+ * A hard symbol costs more than one frame can afford. On the benchmark corpus the decoder reads 95% with no time limit, 79% at the 120ms default and 64% at 40ms.
  *
  * That is a false choice, because a camera is not a still image. It supplies thirty frames a second, each nearly free and each slightly different.
  *

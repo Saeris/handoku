@@ -13,8 +13,12 @@ import { GUESS_COST, SHAPES } from "../shapes.js";
 import type { BitMatrix, SymbolDecoder } from "../types.js";
 import { encodeWithBwip as encodeAztec } from "./helpers/aztec.js";
 import { encodeWithBwip as encodeDataMatrix } from "./helpers/data-matrix.js";
-import { encodeWithBwip as encodeMicroQr } from "./helpers/micro-qr.js";
-import { photograph, photographWrapped } from "./render.js";
+import {
+  codewordModules,
+  encodeWithBwip as encodeMicroQr,
+  shapeOf as microShapeOf
+} from "./helpers/micro-qr.js";
+import { photograph, photographWrapped, wrap } from "./render.js";
 
 const TEXT = `HANDOKU 7`;
 const PATIENT = { timeBudgetMs: 0 };
@@ -86,6 +90,33 @@ describe(`symbols wrapped round something`, () => {
           expect(decoder.decode(image)).toBeNull();
         }
       );
+    }
+  );
+
+  it.runIf(isOn).each([0, 0.4])(
+    `has its corners where a Data Matrix ends at an angle of %f, though it read lying flat, because whoever crops to them would cut into it`,
+    (way) => {
+      const matrix = rowsOf(encodeDataMatrix(TEXT, { version: `24x24` }));
+      const wrapping = { module: 5, way, turn: 0.4 };
+      const image = photographWrapped(matrix, wrapping);
+      const symbol = createDataMatrixDecoder(PATIENT).decode(image);
+      expect(symbol?.value).toBe(TEXT);
+      const off = [
+        [-12, -12],
+        [12, -12],
+        [12, 12],
+        [-12, 12]
+      ].map(([x, y]) => {
+        const at = wrap(x, y, 12, wrapping);
+        const gaps = symbol!.cornerPoints.map((corner) =>
+          Math.hypot(
+            corner.x - at.x - image.width / 2,
+            corner.y - at.y - image.height / 2
+          )
+        );
+        return Math.min(...gaps) / wrapping.module;
+      });
+      expect(Math.max(...off)).toBeLessThan(0.3);
     }
   );
 
@@ -166,6 +197,20 @@ describe(`a repair in a symbol that is read through one guessed grid after anoth
       expect(read(4, 0.9)).toBeUndefined();
     }
   );
+
+  it(`has to leave more in a small Micro QR symbol, where a guessed grid may repair three codewords and not the four that a flat one may`, () => {
+    const matrix = encodeMicroQr(`HANDO`, `M3-M`);
+    const modules = codewordModules(microShapeOf(`M3-M`));
+    const read = (wrong: number, cost: number): string | undefined => {
+      const soft = Float32Array.from(matrix.bits, (bit) => bit * 2 - 1);
+      for (let word = 0; word < wrong; word++) soft[modules[2 * word][0]] *= -1;
+      const [format] = readFormats(fieldOf(soft, matrix.width), [`M3`]);
+      return decodeData(soft, format, { cost })?.value;
+    };
+    expect(read(4, 0)).toBe(`HANDO`);
+    expect(read(4, GUESS_COST)).toBeUndefined();
+    expect(read(3, GUESS_COST)).toBe(`HANDO`);
+  });
 
   it(`is not to be had in an M1, whose two check codewords can only just vouch for one reading`, () => {
     const matrix = encodeMicroQr(`12345`, `M1`);
