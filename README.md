@@ -37,9 +37,9 @@ ESM only, Node 22 or later, and no dependencies.
 
 It exists because every JavaScript alternative is unmaintained: jsQR's last code commit was August 2021, qr-scanner's November 2022, and `BarcodeDetector` is still a WICG incubation that Safari has never shipped.
 
-On the 718 photographs of the [BoofCV benchmark][boofcv] it reads 688, or 95.8%, where version 0.1 read 558. The reader was developed against those photographs, so read that figure as an upper bound. It is not set beside other decoders' published figures here, because those were measured in other ways and are not comparable.
+On the 718 photographs of the [BoofCV benchmark][boofcv] it reads 685, or 95.4%, where version 0.1 read 558. Most of what it misses there is damaged or crumpled. The reader was developed against those photographs, so read that figure as an upper bound. It is not set beside other decoders' published figures here, because those were measured in other ways and are not comparable.
 
-The photographs in the next table were never used to develop the reader, and neither version returned wrong text on them: the two readings that differ from the jsQR labels are faults in the labels. The figures are correct reads with no time budget. They are from before the way it repairs [a symbol that something lies over](plan/qr-decoder.md#what-lies-over-a-symbol) changed, and have not been taken again.
+The photographs in the next table were never used to develop the reader, and neither version returned wrong text on them: the two readings that differ from the jsQR labels are faults in the labels. The figures are correct reads with no time budget. They are of an earlier version and have not been taken again. Since then the way it repairs [a symbol that something lies over](plan/qr-decoder.md#what-lies-over-a-symbol) has changed, and so has the way it reads [one that is not flat](plan/qr-decoder.md#symbols-that-are-not-flat). The second matters most to the curved surfaces and the folded prints: curves should read about as before, and folds less.
 
 | set                                 | images | 0.1 | now |
 | ----------------------------------- | ------ | --- | --- |
@@ -85,7 +85,7 @@ Use a worker. A decode takes tens of milliseconds, and up to its time budget on 
 import { serveDecoder } from "@saeris/handoku/worker";
 
 // A worker has no preview to block, so it can afford more than the 120ms default.
-// On the benchmark 120ms reads 75%, one second 94% and no limit 96%, but with no
+// On the benchmark 120ms reads 79%, one second 94% and no limit 95%, but with no
 // limit a frame that cannot be read may take over ten seconds, and by then the camera
 // has a better one.
 serveDecoder(self, { timeBudgetMs: 1000 });
@@ -432,7 +432,7 @@ The measurements per format, and what was tried and rejected, are in [plan/linea
 
 ## 🔳 Data Matrix
 
-`@saeris/handoku/datamatrix` reads the square codes marked on parts, circuit boards, medicine packs and postage. It has the same shape as the other decoders and is a separate entry point: 44 kB minified, 19 kB gzipped.
+`@saeris/handoku/datamatrix` reads the square codes marked on parts, circuit boards, medicine packs and postage. It has the same shape as the other decoders and is a separate entry point: 48 kB minified, 21 kB gzipped.
 
 ```ts
 import { createDataMatrixDecoder } from "@saeris/handoku/datamatrix";
@@ -466,7 +466,7 @@ If you know which sizes are printed, name them. Fewer sizes are fewer ways for s
 
 ### How well it reads
 
-With no time budget. The first group was looked at while the decoder was written, so those figures flatter it. The second was scored once, when it was finished, and nothing was changed afterwards until the way it repairs [a symbol that something lies over](plan/qr-decoder.md#what-lies-over-a-symbol). It has not been scored again with that.
+With no time budget. The first group was looked at while the decoder was written, so those figures flatter it. The second was scored once, when it was finished, and nothing was changed afterwards until the way it repairs [a symbol that something lies over](plan/qr-decoder.md#what-lies-over-a-symbol) and the way it reads [one that is not flat](plan/qr-decoder.md#symbols-that-are-not-flat). It has not been scored again with those.
 
 | Set                                                                     | Images | Symbols  | Read    | Misread |
 | ----------------------------------------------------------------------- | ------ | -------- | ------- | ------- |
@@ -489,7 +489,7 @@ On the Karrach set the authors report 96 of 111 for libdmtx, and 110 for the bes
 - **The clear space around it matters on the two solid sides.** A line printed against either of them usually hides the symbol. Against the two open sides it does no harm.
 - Glare across a mark on metal, a symbol right at the edge of the image, and modules printed out of line are the misses that remain in the sets above. The very long rectangles are the weakest when seen at a slant.
 - **Two labels in one grid** can come out as a text that is on neither, in the sizes from 52x52 on, as for [QR codes](#limits), and are checked for in the same way. Of 257,712 made-up mixtures of texts that differ in 1 to 3 characters, with cuts, squares, strips and tiles, none read wrongly, and 18 did before. With each codeword from either label at random, which is not how labels cover each other, it was 9 in 26,688 at 52x52, for 3 in 10 before.
-- **With the default 120ms, large symbols and small or damaged ones can run out of time.** Of 214 still images 205 read without a limit and 187 within it, on a desktop. The median read took 20ms.
+- **With the default 120ms, large symbols and small or damaged ones can run out of time.** Of 214 still images 206 read without a limit and 198 within it, on a desktop. The median read took 20ms.
 - **Without a budget, an image that holds no symbol is slow:** 0.8s at the median, 6s for photographs over four megapixels, and 42s for the worst of the 2,000. Everything square in it is looked at. Keep the budget on. Of 400 such images 359 used up the default 120ms on a desktop, and nine in ten of those stopped within 2ms of it. The worst ran over by 9ms up to four megapixels and by 95ms at twelve, because preparing an image that large is a single step. Patterns made up to be slow, of up to six megapixels, ran over by up to 35ms. For still images set a second or two, not `0`, unless you know there is a symbol.
 
 ```bash
@@ -503,7 +503,7 @@ How it finds a symbol, and what was tried, is in [plan/data-matrix.md](plan/data
 
 ## 🎯 Aztec
 
-`@saeris/handoku/aztec` reads the square codes with a bullseye in the middle, as on train tickets and boarding passes. It has the same shape as the other decoders and is a separate entry point: 39 kB minified, 17 kB gzipped.
+`@saeris/handoku/aztec` reads the square codes with a bullseye in the middle, as on train tickets and boarding passes. It has the same shape as the other decoders and is a separate entry point: 43 kB minified, 18 kB gzipped.
 
 ```ts
 import { createAztecDecoder } from "@saeris/handoku/aztec";
@@ -537,7 +537,7 @@ Runes, the smallest Aztec symbols, hold a number up to 255. They have to be aske
 
 ### How well it reads
 
-With no time budget and runes asked for. The first group was looked at while the decoder was written, so those figures flatter it. The second was scored when it was finished, and once more after a review led to fixes, which is what is shown. [The notes](plan/aztec.md#held-out-sets) have both. The way it repairs [a symbol that something lies over](plan/qr-decoder.md#what-lies-over-a-symbol) has changed since, and it has not been scored again with that.
+With no time budget and runes asked for. The first group was looked at while the decoder was written, so those figures flatter it. The second was scored when it was finished, and once more after a review led to fixes, which is what is shown. [The notes](plan/aztec.md#held-out-sets) have both. The way it repairs [a symbol that something lies over](plan/qr-decoder.md#what-lies-over-a-symbol) and the way it reads [one that is not flat](plan/qr-decoder.md#symbols-that-are-not-flat) have changed since, and it has not been scored again with that.
 
 | Set                                                                           | Images | Symbols | Read      | Misread |
 | ----------------------------------------------------------------------------- | ------ | ------- | --------- | ------- |
@@ -553,7 +553,7 @@ The sheets that were photographed have more than one symbol on them, and many ph
 
 ### Limits
 
-- **Symbols that do not lie flat are the weak spot**, as the last two rows show. More than half of them are missed. A gentle bend along the rows or columns of the symbol is followed. A fold, a crease, or a tight curve seen at a slant mostly is not.
+- **Symbols that do not lie flat are the weak spot**, as the last two rows show. More than half of them are missed. That was an earlier version. This one follows a curve that goes any one way, and not one that bends more ways than that: a fold or a crease is only read as far as error correction makes up for it.
 - **The whole bullseye has to be in view.** Error correction covers the data and not the finder.
 - **Two labels in one grid can read as the text of one with a letter too many.** That takes one stuck over part of another of the same size and lined up with it, so that what says how long the text is comes from the one and the text from the other. Of 118,000 such mixtures made up with 5 layers, 1 in 100 read so. Nothing else in an Aztec symbol shows it.
 - **It returns one symbol per image**, the first that reads.
@@ -573,7 +573,7 @@ How it finds a symbol, and what was tried, is in [plan/aztec.md](plan/aztec.md).
 
 ## 🔬 Micro QR
 
-`@saeris/handoku/microqr` reads the small relative of QR that has one square in its corner and not three, as on circuit boards and components. It has the same shape as the other decoders and is a separate entry point: 40 kB minified, 17 kB gzipped, of which 8 kB is new to an app that has the QR decoder already.
+`@saeris/handoku/microqr` reads the small relative of QR that has one square in its corner and not three, as on circuit boards and components. It has the same shape as the other decoders and is a separate entry point: 44 kB minified, 19 kB gzipped, of which 7 kB is new to an app that has the QR decoder already.
 
 ```ts
 import { createMicroQrDecoder } from "@saeris/handoku/microqr";
@@ -607,7 +607,7 @@ M1 holds up to five digits. It has to be asked for because so little in it can b
 
 ### How well it reads
 
-With no time budget and M1 asked for. The first row was looked at while the decoder was written, so that figure flatters it. The others were scored when it was finished, and again after a review had led to changes. Both times gave the same figures. The way it repairs [a symbol that something lies over](plan/qr-decoder.md#what-lies-over-a-symbol) has changed since, and they have not been scored again with that.
+With no time budget and M1 asked for. The first row was looked at while the decoder was written, so that figure flatters it. The others were scored when it was finished, and again after a review had led to changes. Both times gave the same figures. The way it repairs [a symbol that something lies over](plan/qr-decoder.md#what-lies-over-a-symbol) and the way it reads [one that is not flat](plan/qr-decoder.md#symbols-that-are-not-flat) have changed since, and they have not been scored again with that.
 
 | Set                                                                      | Images | Symbols | Read      | Misread |
 | ------------------------------------------------------------------------ | ------ | ------- | --------- | ------- |
@@ -623,7 +623,7 @@ The labels of the last set say where the symbols are and not what they say. All 
 
 - **Damage to the finder or to the strip beside it is the weak spot.** The strip says which version and level a symbol is, and there is one copy of it where QR has two. Five of the eight missed in the first held-out set had a patch there.
 - **It needs a little paper on every side.** A symbol cut out with none at all is read if it is the whole image, and one that ends at the edge of a photograph mostly is not.
-- **Tight curves are mostly missed,** and so are many symbols with the hard edge of a shadow across them.
+- **Tight curves are often missed,** and so are many symbols with the hard edge of a shadow across them. Of 24 drawn round a pin that turned them by 45 degrees from the middle to the edge, 15 read.
 - **It returns one symbol per image**, the first that reads.
 - **In a picture full of QR codes it may not be found.** The search gives up on a view after 48 finder patterns.
 - **The default 120ms is enough for most images.** On one thread of a desktop it reads all 17 images worked on, and an earlier version read 470 of the 471 that it could in the first held-out set.

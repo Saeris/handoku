@@ -75,10 +75,10 @@ Turning over each module of the mode message of sound 15x15 and 19x19 compact sy
 1. **Threshold** at up to nine scales and settings, from one of at most 1.5 megapixels. One kind compares a pixel with its near surroundings, for blur, and one enlarges the image, for modules under two pixels. This only proposes places to look. Everything after it works on the grey image.
 2. **Find bullseyes**: seven runs of like length along a row, the same down the column and across, and on both diagonals.
 3. **Outline one**, by going out from the middle in 64 directions to the point halfway between two edges of a ring. Blur moves the two edges opposite ways, so halfway stays where it is.
-4. **Settle a grid on the bullseye**, by moving sides and corners for as long as the rings stand out more. What does not look like a bullseye by then is dropped.
-5. **Read the ring** round it, for either kind and all eight ways of lying. If it does not read, take out blur, and then bend the grid.
-6. **Let the grid out from the middle**, half as far again each time, and settle it at each step on the reference grid, the ring, and on modules being of one colour throughout. A symbol on a cylinder is followed by two more values, how much it turns and which way its depth shows.
-7. **Sample and decode**, as the modules look and with blur taken out, and in the end [as if something lay over the symbol](qr-decoder.md#what-lies-over-a-symbol). If it does not read, bend the grid by its boundaries, up to four times.
+4. **Settle a grid on the bullseye**, by moving sides and corners for as long as the rings stand out more. What does not look like a bullseye by then is dropped. Then the grid of the middle 15 modules is settled on the orientation marks and the lines beside the bullseye as well, for the few ways of lying that show best.
+5. **Read the ring** round it, for either kind and all eight ways of lying. If it does not read, take out blur.
+6. **Let the grid out from the middle**, half as far again each time, and settle it at each step on the bullseye, the marks round it and as much of the reference grid as it has reached. A compact symbol has nothing of that outside its ring, so its grid is laid by the ring alone.
+7. **Sample and decode**, as the modules look and with blur taken out, and in the end [as if something lay over the symbol](qr-decoder.md#what-lies-over-a-symbol). If it does not read, take it for one that is not flat: grids that curve one way, [from a short list](qr-decoder.md#symbols-that-are-not-flat), are let out in the same way, and the best eight read.
 
 ## What each change did
 
@@ -119,9 +119,9 @@ The drawings by kind, and by how far the cylinder was turned:
 | Compact                             | 272 of 754 | 413 of 752 | 506 of 738 |
 | Compact, cropped at the last module | 174 of 754 | 288 of 752 | 362 of 738 |
 
-**What goes wrong is the grid, and not the finding.** Of 40 misses taken at even steps through the list, the bullseye was found in all, the ring was read in 37, and in 36 the data was sampled and failed error correction. The fit does have a cylinder in it, but it was tried on gentler ones of our own drawing, bent along their rows and with no perspective, and these are bent more, at an angle and with perspective. Why the ones that are not turned do worst was not looked into. That is where to go next, and it needs a new set to be measured on, because this one has now been seen.
+**What goes wrong is the grid, and not the finding.** Of 40 misses taken at even steps through the list, the bullseye was found in all, the ring was read in 37, and in 36 the data was sampled and failed error correction. The fit does have a cylinder in it, but it was tried on gentler ones of our own drawing, bent along their rows and with no perspective, and these are bent more, at an angle and with perspective. Why the ones that are not turned do worst was not looked into. That is where to go next, and it needs a new set to be measured on, because this one has now been seen. Since then grids that curve any one way, seen in perspective, are tried [from a list](qr-decoder.md#symbols-that-are-not-flat). The set was not scored again with that.
 
-On 540 images of our own drawing, sixty to a kind, it read 512 and misread none: all 60 plain, noisy and faint, 59 at a slant, 58 on a curve and 58 partly covered, 56 with modules of 1.3 to 2.3 px, 51 on a tighter curve, and 50 with a blur whose spread is 0.3 to 0.65 of a module.
+On 540 images of our own drawing, sixty to a kind, an earlier version read 512 and misread none: all 60 plain, noisy and faint, 59 at a slant, 58 on a curve and 58 partly covered, 56 with modules of 1.3 to 2.3 px, 51 on a tighter curve, and 50 with a blur whose spread is 0.3 to 0.65 of a module.
 
 ## False reads
 
@@ -129,7 +129,7 @@ On 540 images of our own drawing, sixty to a kind, it read 512 and misread none:
 
 ## Time
 
-The deadline is looked at in every loop whose length depends on what is in the image, and within the error correction, which for the largest symbols takes up to 50 ms a try. What is not interrupted, longest first: thresholding the image once, 61 to 104 ms at twelve megapixels; laying a large symbol flat to bend a grid to it, or taking blur out of it, 20 to 40 ms; and making one copy of the image or its negative, about 17 ms at twelve megapixels.
+The deadline is looked at in every loop whose length depends on what is in the image, and within the error correction, which for the largest symbols takes up to 50 ms a try. What is not interrupted, longest first: thresholding the image once, 61 to 104 ms at twelve megapixels; taking blur out of a large symbol, 20 to 40 ms; and making one copy of the image or its negative, about 17 ms at twelve megapixels.
 
 A symbol that could not have a quarter of itself in the image is turned down as soon as its mode message is read. Before that, one 15x15 middle that claimed 151 modules, in an image of 63 by 63 pixels, took 11 s without a budget, and now takes 0.06 s. With 120 ms, one in 84 by 84 pixels took 256 ms, and now 9 ms. Symbols cut off by the frame do read, down to about half their area if they have little to say, so the limit is well below that.
 
@@ -155,5 +155,7 @@ Patterns made up to be slow, seven runs of each on one thread. They were drawn a
 | Bullseyes of 16 px modules, 4000x3000          | 120, 120 ms                     | 2.0 s     |
 
 **With no budget there is no useful limit.** The worst that was found is a sheet of the middles of large symbols with noise between them, each claiming as much as the image has room for. One of them took 0.3 s, four 2.7 s, nine 16.7 s and sixteen, in 136 by 136 pixels, 69 s. One that claims the largest size took 12 s then. With guesses at what lies over a symbol it takes 13 s, where the version before them took 11 in the same run, and one with half of its data readable 11 s for 8. And 2000 by 2000 pixels have room for more than a thousand, so by that rate it would be hours. That was worked out and not run.
+
+With one grid for the whole of a symbol, one of 32 layers that cannot be read takes 5 s with no budget, where the version before took 11 in the same run, and one of 8 layers 0.4 s for 1.0. With 120 ms the larger went over by up to 22 ms at twelve megapixels, for 11 before, and by up to 16 ms at 477 by 477 pixels, for 24. The sheets above were not timed again.
 
 Where the deadline falls matters more than the pattern. On sixteen photographs of twelve megapixels and more it came in the middle of a threshold for most, and the worst of seven runs of each took from 120 to 200 ms. The longest single step in them was that threshold, at up to 103 ms.
