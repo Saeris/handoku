@@ -59,16 +59,16 @@ Clean renders with one condition varied at a time, so that a limit is attributab
 
 ## Real-photograph coverage
 
-The 718-image BoofCV benchmark (`node bench/corpus.mjs`), which is photographs rather than renders: **685 of 718, 95.4%**, with no time budget. The reader was developed against these images, so the figure is an upper bound. An earlier version of this note set it beside figures published for BoofCV, ZBar, ZXing and jsQR; the BoofCV and ZBar figures were a vendor's re-run that counts results overlapping a labelled outline, per code and averaged per category over 536 images, not payloads read per image over 718, and the ZXing figure is not on either page. They have been removed.
+The 718-image BoofCV benchmark (`node bench/corpus.mjs`), which is photographs rather than renders: **682 of 718, 95.0%**, with no time budget. The reader was developed against these images, so the figure is an upper bound. An earlier version of this note set it beside figures published for BoofCV, ZBar, ZXing and jsQR; the BoofCV and ZBar figures were a vendor's re-run that counts results overlapping a labelled outline, per code and averaged per category over 536 images, not payloads read per image over 718, and the ZXing figure is not on either page. They have been removed.
 
 | category       | images | before | now | rate now |
 | -------------- | ------ | ------ | --- | -------- |
 | `nominal`      | 125    | 120    | 123 | 98.4%    |
-| `curved`       | 67     | 46     | 66  | 98.5%    |
+| `curved`       | 67     | 46     | 65  | 97.0%    |
 | `noncompliant` | 67     | 62     | 67  | 100.0%   |
 | `glare`        | 56     | 36     | 49  | 87.5%    |
-| `blurred`      | 53     | 41     | 52  | 98.1%    |
-| `damaged`      | 48     | 28     | 33  | 68.8%    |
+| `blurred`      | 53     | 41     | 51  | 96.2%    |
+| `damaged`      | 48     | 28     | 32  | 66.7%    |
 | `rotations`    | 44     | 39     | 44  | 100.0%   |
 | `perspective`  | 43     | 29     | 39  | 90.7%    |
 | `close`        | 42     | 39     | 42  | 100.0%   |
@@ -79,11 +79,11 @@ The 718-image BoofCV benchmark (`node bench/corpus.mjs`), which is photographs r
 | `monitor`      | 25     | 20     | 23  | 92.0%    |
 | `shadows`      | 19     | 17     | 19  | 100.0%   |
 | `lots`         | 8      | 8      | 8   | 100.0%   |
-| **total**      | 718    | 558    | 685 | 95.4%    |
+| **total**      | 718    | 558    | 682 | 95.0%    |
 
 "Before" is the retry ladder with the payload modes added, at commit `0628459`.
 
-The version before this one read 688. Ten of those are lost since [one grid is laid over the whole of a symbol](qr-decoder.md#symbols-that-are-not-flat), and all are crumpled: `damaged` 012, 013, 014, 017, 021, 023, 024, 025 and 031, which are photographs of two receipts that had been crushed and smoothed out again, and `curved/image053`, a plastic bag with creases across the symbol. Seven are gained: `blurred/image005`, `curved` 012, 013 and 014, `damaged` 028 and 029, and `noncompliant/image026`.
+The version before this one read 688. Twelve of those are lost since [one grid is laid over the whole of a symbol](qr-decoder.md#symbols-that-are-not-flat), and ten of them are crumpled: `damaged` 012, 013, 014, 017, 021, 023, 024, 025 and 031, which are photographs of two receipts that had been crushed and smoothed out again, and `curved/image053`, a plastic bag with creases across the symbol. The other two are `curved/image055` and `blurred/image020`. Six are gained: `blurred/image005`, `curved` 012, 013 and 014, `damaged/image029`, and `noncompliant/image026`.
 
 The bench counts any text as a read, so the text was checked separately against what `zxing-wasm` reads from the same image. Where they differ, the photograph holds several symbols and each decoder reported a different one, except for `damaged/image047`, whose undeclared bytes are valid as both GB 2312 and Shift JIS.
 
@@ -130,6 +130,7 @@ Each step was kept because the corpus number moved. The totals are from the prot
 | Going by what the blocks already repaired show, before guessing                              | 690   |
 | One guess for all blocks, no more of them than an image can vouch for, and blocks that agree | 688   |
 | One grid laid over the whole symbol, flat or by a short list of shapes, instead of a mesh    | 685   |
+| The surfaces of the list fixed, where the image had a say in how deep they bend              | 682   |
 
 The lesson from the first line to the second: thresholding pixels before the grid is known was the constraint that held everything else down. Earlier rounds here tested soft decisions, erasures, alignment patterns, supplied corners and supplied sizes against the ladder, found each worth nothing, and concluded that the geometric search was exhausted and `high_version` was over its error budget. Each of those was right about the ladder and wrong about the photographs. `high_version` now reads 34 of 34.
 
@@ -140,17 +141,19 @@ They are the corners of the grid through which the symbol read, after it was lin
 A symbol can read correctly through a grid that is wrong at a corner, for two reasons:
 
 - **A false finder.** A piece of data that resembles one, posed at a correlation of about 0.46 where a real one scores 0.98, takes the place of the top-right or bottom-left finder. A finder holds no data, so few enough modules are lost for Reed-Solomon to repair. From version 7 on there are alignment patterns all over the symbol, and a finder that does not fit in with them is left out, like an alignment pattern that does not.
-- **A symbol that is not quite flat.** Error correction makes up for a flat grid on a gentle curve, and the corners of that grid are then modules off. So if the patterns show poorly through a flat grid that read, shapes are laid as well, and if they show better through one of those, the corners are the ones it has.
+- **A symbol that is not quite flat.** Error correction makes up for a flat grid on a gentle curve, and the corners of that grid are then modules off. So if the patterns do not show clearly through a flat grid that read, the first few shapes are laid as well, and the others if they show better through one of those. If they do in the end, the corners are the ones that shape has.
 
 How far off the worst of the four corners is, in modules, on 48 drawings of each kind, of those that read:
 
 | Drawings               | Before: median, worst | Now: median, worst |
 | ---------------------- | --------------------- | ------------------ |
 | At a slant             | 0.15, 0.52            | 0.01, 0.08         |
-| With patches over them | 0.22, 0.96            | 0.02, 0.18         |
-| Round a cylinder       | 0.46, 9.34            | 0.30, 1.30         |
+| With patches over them | 0.27, 0.70            | 0.02, 9.30         |
+| Round a cylinder       | 0.40, 10.39           | 0.38, 5.53         |
 
-Against the corners that are marked by hand in the corpus, in the 346 photographs that have such marks and that both read: the worst of the four is off by 0.94% of the symbol's side at the median, where it was 1.31%, and by 5.0% in the 99th of 100, where it was 7.5%. The worst two are worse than before, `curved/image054` with 12.7% for 4.6% and `curved/image051` with 11.6% for 4.5%.
+The 9.30 is one drawing of the 44 that read, and the next worst is within half a module. Which grid it read through was not looked up.
+
+Against the corners that are marked by hand in the corpus, in the 344 photographs that have such marks and that both read: the worst of the four is off by 0.93% of the symbol's side at the median, where it was 1.30%, and by 6.7% in the 99th of 100, where it was 7.5%. The worst two are worse than before, `curved/image054` with 11.9% for 3.4% and `curved/image051` with 11.7% for 4.5%.
 
 ### Tried and rejected
 
@@ -201,10 +204,10 @@ Which leaves the choices that jitter does not test: what steps exist, how many r
 
 ### The next lever
 
-Little is left in this corpus: of the 33 that do not read, ten are crumpled, and ten more had a good grid and more damage than their error correction holds when that was last looked into. What would move real scanning now is the camera and not the photograph.
+Little is left in this corpus: of the 36 that do not read, ten are crumpled, and ten more had a good grid and more damage than their error correction holds when that was last looked into. What would move real scanning now is the camera and not the photograph.
 
 - **Combining frames.** Successive frames of one symbol have glare and blur in different places. Reed-Solomon blocks solved in one frame could be kept for the next, as `RepairedBlocks` already does between attempts on one image, or the soft modules could be averaged. Either needs a way to tell that two frames show the same symbol.
-- **A new corpus.** At 95.4% this one no longer tells good changes from bad. Frames recorded from a phone, with the misses kept, would.
+- **A new corpus.** At 95.0% this one no longer tells good changes from bad. Frames recorded from a phone, with the misses kept, would.
 
 ## Performance
 
@@ -219,7 +222,7 @@ Desktop figures, on the built output. The last row is of the present version, an
 | `noise.mjs`, six frames of grain           | 18.8s   | 5.0s    |
 | `corpus.mjs`, all 718                      | 137s    | 29s     |
 
-With no budget most images take well under a second, but one that looks like a symbol and cannot be read costs up to about 3 seconds, because every retry gets its turn, where it took 10 with the version before in the same run. A made-up version 40 at level H of which nothing can be read takes 11 seconds, where that took 62, and one at level L 12 for 76.
+With no budget most images take well under a second, but one that looks like a symbol and cannot be read costs up to about 5 seconds, because every retry gets its turn, where it took 11 with the version before in the same run. A made-up version 40 at level H of which nothing can be read takes 14 seconds, where that took 63, and one at level L 14 for 76.
 
 **The same photograph can come back with other corners than before.** Of the 688 that read both before there were guesses and since, 20 do. One, `bright_spots/image020`, has several symbols and returns another of them. The other 19 have the same text, and in 15 of them the corner that is furthest from the one marked by hand is as close as it was, to half a pixel, or closer. Four are further off, the worst of them `curved/image055`, 56 px where it was 23 on a side of 805, and `curved/image011`, 14 where it was 7 on 359. That was when guesses came in, and how corners are worked out has changed since; see [Corner points](#corner-points).
 
@@ -227,23 +230,23 @@ With no budget most images take well under a second, but one that looks like a s
 
 `timeBudgetMs` is checked inside every step that can run long: every 16 rows of a finder scan, every trio of finders weighed, every alignment pattern looked for, every grid laid, every round of undoing blur and every block that fails. `time-budget.spec.ts` counts the looks at the clock, so none of them can quietly go. What is left uninterrupted is a single pass over the whole image, such as thresholding it, and settling one grid and reading it.
 
-Over the corpus at up to 1600 pixels wide, on a desktop with half or more of its processor busy with other work, a 120ms budget overran by 42ms or less in 99 of 100 images that used it up and by 48ms at most; a 40ms budget by 13ms and 26ms. Before realigning, undoing blur and weighing trios looked at the clock, the same run gave 95ms and 110ms, and 84ms and 100ms. An unreadable version 40 symbol at 1600x1200, which used to be the worst case at up to 74ms over, was up to 25ms over. A frame of 12 megapixels takes longer to prepare than 40ms allows for: up to about 40ms over. The old ladder overran by up to 10 seconds. All of these are of the version before one grid was laid over a whole symbol. With that, no photograph of the corpus ran over 120ms by more than 28ms with four workers, and an unreadable version 40 by 31ms at nearly 14 megapixels and by 29ms at 0.3. On a slower device a step takes proportionally longer.
+Over the corpus at up to 1600 pixels wide, on a desktop with half or more of its processor busy with other work, a 120ms budget overran by 42ms or less in 99 of 100 images that used it up and by 48ms at most; a 40ms budget by 13ms and 26ms. Before realigning, undoing blur and weighing trios looked at the clock, the same run gave 95ms and 110ms, and 84ms and 100ms. An unreadable version 40 symbol at 1600x1200, which used to be the worst case at up to 74ms over, was up to 25ms over. A frame of 12 megapixels takes longer to prepare than 40ms allows for: up to about 40ms over. The old ladder overran by up to 10 seconds. All of these are of the version before one grid was laid over a whole symbol. With that, on four workers in each of three runs, 99 of 100 photographs that used up 120ms ran over by 32ms or less, and the worst of all by 72ms, which took no longer than its budget in the other two. The version before ran over by up to 39ms in the same runs. An unreadable version 40 ran over by 39ms at nearly 14 megapixels and by 11ms at 0.3. On a slower device a step takes proportionally longer.
 
 The progressive scanner decides whether a symbol is in view from the finders the decoder has already looked for. Only where it ran out of time to look does it look again, for up to half the budget, so on a frame of grain at a 40ms budget it takes about 65ms, where it took 150ms. In 12 megapixels it took up to 111ms, where it took 300ms.
 
-The first decode in a process takes several times as long as the tenth, 70 to 120ms against 20 to 25ms, while the engine compiles. Decoding a tiny symbol four times beforehand cuts that by half or more but costs about as much itself, on the same thread, so nothing is warmed up on the caller's behalf.
+The first decode in a process takes several times as long as the tenth, 70 to 120ms against 20 to 25ms, or 20 to 40 since the corners are [looked for on curved surfaces](#corner-points) too, while the engine compiles. Decoding a tiny symbol four times beforehand cuts that by half or more but costs about as much itself, on the same thread, so nothing is warmed up on the caller's behalf.
 
 | budget    | before | now   |
 | --------- | ------ | ----- |
-| 40ms      |        | 63.8% |
-| 120ms     | 57.7%  | 78.6% |
-| 250ms     |        | 87.2% |
-| 500ms     | 63.1%  | 92.9% |
-| 1000ms    | 69.5%  | 94.4% |
-| 2000ms    |        | 95.3% |
-| unlimited | 77.7%  | 95.4% |
+| 40ms      |        | 63.2% |
+| 120ms     | 57.7%  | 76.6% |
+| 250ms     |        | 85.7% |
+| 500ms     | 63.1%  | 92.8% |
+| 1000ms    | 69.5%  | 94.3% |
+| 2000ms    |        | 95.0% |
+| unlimited | 77.7%  | 95.0% |
 
-These come from `corpus.mjs --budget`, with 16 workers sharing the machine and each compiling the decoder as it starts, so a single warm decoder does somewhat better: with four, 120ms read 608 images (85%), where the version before [one grid was laid over a whole symbol](qr-decoder.md#symbols-that-are-not-flat) read 594 in the same run. The column "now" was run again with that change. Re-measure them on the machine at hand and never compare a new figure with one recorded here.
+These come from `corpus.mjs --budget`, with 16 workers sharing the machine and each compiling the decoder as it starts, so a single warm decoder does somewhat better: with four, 120ms read 603 to 611 images (84%), where the version before [one grid was laid over a whole symbol](qr-decoder.md#symbols-that-are-not-flat) read 591 to 597 in the same runs. The column "now" was run again with that change. Re-measure them on the machine at hand and never compare a new figure with one recorded here.
 
 The finder search was reordered after that table was made; see [Textured backgrounds](#textured-backgrounds). Read by both builds in turn, in one warm process with a limit of two seconds, the corpus images were done within:
 
@@ -259,7 +262,7 @@ The finder search was reordered after that table was made; see [Textured backgro
 
 `corpus.mjs --budget 120` with its 16 workers, on a machine that other work kept over 85% busy, read 415 and 427 before and 512 and 525 after. At 500ms the same run gave anything from 579 to 659 for either build, so it cannot tell them apart there.
 
-For a worker, 1000ms is a better setting than none. It costs about 1 point, and saves the seconds that a frame which cannot be read may take, 12 of them for a made-up one of the largest size. The camera has long since replaced such a frame.
+For a worker, 1000ms is a better setting than none. It costs about 1 point, and saves the seconds that a frame which cannot be read may take, 14 of them for a made-up one of the largest size. The camera has long since replaced such a frame.
 
 ### No GPU
 

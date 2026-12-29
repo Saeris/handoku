@@ -53,7 +53,7 @@ All of that is error correction alone, which is what `decodeDataMatrix` does. Th
 3. **Follow the two alternating edges**, by sweeping a ray from the end of each solid one and keeping the direction in which the alternation goes on longest. The number of changes is the size, and the two edges place the far corner. One of them has to be followed to its end.
 4. **Fit a grid** for up to four likely sizes, moving corners and whole sides for as long as neighbours that must be one dark and one light differ more. Roughly first, and finely only for sizes that could still win.
 5. **Sample, judge each module against its neighbourhood, and check the finder.** No more than 12% of its modules may have the wrong colour: 4 of 36 in a 10x10, 7 of 60 in a 16x16. Only then is it decoded, as the modules look and with blur taken out, and in the end [as if something lay over it](qr-decoder.md#what-lies-over-a-symbol).
-6. **If it does not read, take it for one that is not flat**, once everything else in this view of the image has been read flat. Grids that curve one way are laid by the corners, the counted boundaries and the finder, [from a short list](qr-decoder.md#symbols-that-are-not-flat), and the best four read. No more than 5% of the finder may have the wrong colour through one of those, because the best of many grids makes a wrong finder look right: with 12%, a 10x10 to 14x14 with a solid line where an alternating edge belongs was read.
+6. **If it does not read, take it for one that is not flat**, once everything else in this view of the image has been read flat. Grids that curve one way are laid by the corners, the counted boundaries and the finder, [from a fixed list](qr-decoder.md#symbols-that-are-not-flat), and the best four read. No more than 5% of the finder may have the wrong colour through one of those, because the best of many grids makes a wrong finder look right: with 12%, a 10x10 to 14x14 with a solid line where an alternating edge belongs was read.
 7. **A square gets one more try, mirrored.** A mirrored rectangle shows itself by lying the wrong way.
 
 Shapes and hulls were chosen because a published comparison found that connected shapes did best on laser-marked metal, and because they did well from the start: 242 of the 266 development symbols on the first complete run, and 102 of Karrach's 111 on the second. No other way of finding the solid edges was built, so there is no figure of ours to compare it with.
@@ -70,7 +70,11 @@ A run is all 266 symbols of the development sets, with no time budget.
 | Rough fit first, on fewer points                                                               | 255  | 0       | 84 ms, 5.0 s   |
 | An edge has to be followed to its end; hopeless grids dropped sooner; large images start small | 254  | 0       | 41 ms, 1.1 s   |
 
-Since then the grid is no longer bent module by module. In the 214 symbols of the first two sets it read 205 before that and 206 since, with no limit, and 186 and 198 within 120 ms. All 266 were scored again too: 255 read and none was misread, 86 ms at the median and 1.2 s at the worst.
+Since then the grid is no longer bent module by module. In the 214 symbols of the first two sets it read 205 before that and 206 since, with no limit, and 188 and 194 within 120 ms, on four threads that had decoded a few images before. All 266 were scored again too: 255 read and none was misread, where 254 did before.
+
+**Within 120 ms the bench finds a little less than before.** Five runs of all 266 on one thread that starts cold read 170 to 185, and 179 to 193 with the version before. The bench runs about three times slower than the same images decoded one after another, and there is less to spare: a read takes 39 ms at the median for 23, because [the corners are looked for](qr-decoder.md#symbols-that-are-not-flat) on a surface that curves as well.
+
+**What it reads less of** is a symbol that curves and is stretched too. See [the drawings of those](qr-decoder.md#symbols-that-are-not-flat).
 
 The first two runs listed three misreads, all the same label with its line breaks spelt as spaces, and the bench now takes those for the same. Times were taken on a machine doing other work, and only show the direction.
 
@@ -93,6 +97,6 @@ So nothing was read falsely with the check or without it, and what it is worth h
 
 That is why 10x10 is on by default. `sizes` leaves it out.
 
-A 144x144 that cannot be read takes 1.0 s with no budget, for 0.9 before the grid was laid in one piece, and a 52x52 0.3 s for 0.5. With 120 ms neither went over by more than 8 ms.
+A 144x144 that cannot be read takes 1.1 s with no budget, for 0.9 before the grid was laid in one piece, and a 52x52 0.3 s for 0.4. With 120 ms neither went over by more than 5 ms.
 
 An image without a symbol is the slow case. With no budget, those thousand took 0.8 s each at the median and 37 s at the worst, on sixteen threads at low priority. Nearly all of that goes on fitting grids to shapes that are not symbols, which is where to look first if it has to be faster.

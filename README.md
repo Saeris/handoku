@@ -37,7 +37,7 @@ ESM only, Node 22 or later, and no dependencies.
 
 It exists because every JavaScript alternative is unmaintained: jsQR's last code commit was August 2021, qr-scanner's November 2022, and `BarcodeDetector` is still a WICG incubation that Safari has never shipped.
 
-On the 718 photographs of the [BoofCV benchmark][boofcv] it reads 685, or 95.4%, where version 0.1 read 558. Most of what it misses there is damaged or crumpled. The reader was developed against those photographs, so read that figure as an upper bound. It is not set beside other decoders' published figures here, because those were measured in other ways and are not comparable.
+On the 718 photographs of the [BoofCV benchmark][boofcv] it reads 682, or 95.0%, where version 0.1 read 558. Most of what it misses there is damaged or crumpled. The reader was developed against those photographs, so read that figure as an upper bound. It is not set beside other decoders' published figures here, because those were measured in other ways and are not comparable.
 
 The photographs in the next table were never used to develop the reader, and neither version returned wrong text on them: the two readings that differ from the jsQR labels are faults in the labels. The figures are correct reads with no time budget. They are of an earlier version and have not been taken again. Since then the way it repairs [a symbol that something lies over](plan/qr-decoder.md#what-lies-over-a-symbol) has changed, and so has the way it reads [one that is not flat](plan/qr-decoder.md#symbols-that-are-not-flat). The second matters most to the curved surfaces and the folded prints: curves should read about as before, and folds less.
 
@@ -85,7 +85,7 @@ Use a worker. A decode takes tens of milliseconds, and up to its time budget on 
 import { serveDecoder } from "@saeris/handoku/worker";
 
 // A worker has no preview to block, so it can afford more than the 120ms default.
-// On the benchmark 120ms reads 79%, one second 94% and no limit 95%, but with no
+// On the benchmark 120ms reads 77%, one second 94% and no limit 95%, but with no
 // limit a frame that cannot be read may take over ten seconds, and by then the camera
 // has a better one.
 serveDecoder(self, { timeBudgetMs: 1000 });
@@ -219,8 +219,8 @@ serveDecoder(self, {
 
 - It does not open the camera, ask for permission, or draw anything. It takes pixels; [the demo](examples/astro) shows the rest.
 - A mistake in the calling code throws: dimensions that are not positive integers, or data that is not exactly one byte per pixel (four for `toGray`). A well-formed image with no symbol returns `null`.
-- **A QR time budget is kept to within one step.** The clock is checked throughout, but a single pass over the whole image is not interrupted. On a busy desktop, with images up to 1600px wide, a 120ms budget was overrun by up to 48ms and a 40ms one by up to 26ms. Larger images and slower devices run over by proportionally more. `createProgressiveScanner` can add half the budget again after a frame that does not read, to see whether a symbol is in view. The barcode reader in `@saeris/handoku/linear` keeps to its budget within 10ms.
-- **The first decode is slow.** While the JavaScript engine compiles the decoder, a frame takes 70 to 120ms that later takes 20 to 25ms. At the 40ms the progressive scanner starts on, expect the first frame to be missed. If it matters, decode any small image that holds a symbol a few times before opening the camera.
+- **A QR time budget is kept to within one step.** The clock is checked throughout, but a single pass over the whole image is not interrupted. On a busy desktop, with images up to 1600px wide, a 120ms budget was overrun by 32ms or less in 99 of 100 photographs that used it up and by 72ms at the worst, and a 40ms one by up to 26ms. Larger images and slower devices run over by proportionally more. `createProgressiveScanner` can add half the budget again after a frame that does not read, to see whether a symbol is in view. The barcode reader in `@saeris/handoku/linear` keeps to its budget within 10ms.
+- **The first decode is slow.** While the JavaScript engine compiles the decoder, a frame takes 70 to 120ms that later takes 20 to 40ms. At the 40ms the progressive scanner starts on, expect the first frame to be missed. If it matters, decode any small image that holds a symbol a few times before opening the camera.
 - **Two labels in one grid can come out as a text that is on neither.** That takes one stuck over part of another of the same version, level and mask, lined up with it to the module, or a screen that changes its code while the picture is taken. Larger versions are repaired in parts, and one part can then be of the one label and the next of the other. The reader looks at which modules were wrong, and refuses the symbol if that goes by codewords, which damage knows nothing of. That catches nearly all of them and not all. Of 7.6 million bare grids of modules, made up of two labels that differ in a few characters with cuts, squares, strips and tiles, 574 still read wrongly, where 36,017 did without the check or guesses. The worst were tiles of eight modules in version 6 at level M, 1 in 143, and strips across version 8 at level M, 1 in 800. Of 31,997 pictures of such mixtures none did, for 567. The check costs reads as well. Of symbols with one thing over them that are repaired rightly it refuses 1 in 258, and more with dirt all down one side: 1 in 50 of version 6 at level M, and 18 of 240 of version 40 at level L. Of mixtures it refuses many that would have read as the one label or the other.
 - **Cost grows with the image, so downscale untrusted or very large ones first.** On a desktop a 12 megapixel image stops within about 40ms of the default 120ms budget, but most of that budget goes on preparing it. With no budget, one without a symbol took 3s and about 370MB. There is no built-in size limit; if the pixels come from someone else, set one.
 
@@ -432,7 +432,7 @@ The measurements per format, and what was tried and rejected, are in [plan/linea
 
 ## 🔳 Data Matrix
 
-`@saeris/handoku/datamatrix` reads the square codes marked on parts, circuit boards, medicine packs and postage. It has the same shape as the other decoders and is a separate entry point: 48 kB minified, 21 kB gzipped.
+`@saeris/handoku/datamatrix` reads the square codes marked on parts, circuit boards, medicine packs and postage. It has the same shape as the other decoders and is a separate entry point: 53 kB minified, 23 kB gzipped.
 
 ```ts
 import { createDataMatrixDecoder } from "@saeris/handoku/datamatrix";
@@ -489,7 +489,7 @@ On the Karrach set the authors report 96 of 111 for libdmtx, and 110 for the bes
 - **The clear space around it matters on the two solid sides.** A line printed against either of them usually hides the symbol. Against the two open sides it does no harm.
 - Glare across a mark on metal, a symbol right at the edge of the image, and modules printed out of line are the misses that remain in the sets above. The very long rectangles are the weakest when seen at a slant.
 - **Two labels in one grid** can come out as a text that is on neither, in the sizes from 52x52 on, as for [QR codes](#limits), and are checked for in the same way. Of 257,712 made-up mixtures of texts that differ in 1 to 3 characters, with cuts, squares, strips and tiles, none read wrongly, and 18 did before. With each codeword from either label at random, which is not how labels cover each other, it was 9 in 26,688 at 52x52, for 3 in 10 before.
-- **With the default 120ms, large symbols and small or damaged ones can run out of time.** Of 214 still images 206 read without a limit and 198 within it, on a desktop. The median read took 20ms.
+- **With the default 120ms, large symbols and small or damaged ones can run out of time.** Of 214 still images 206 read without a limit and 194 within it, on a desktop. The median read took 39ms.
 - **Without a budget, an image that holds no symbol is slow:** 0.8s at the median, 6s for photographs over four megapixels, and 42s for the worst of the 2,000. Everything square in it is looked at. Keep the budget on. Of 400 such images 359 used up the default 120ms on a desktop, and nine in ten of those stopped within 2ms of it. The worst ran over by 9ms up to four megapixels and by 95ms at twelve, because preparing an image that large is a single step. Patterns made up to be slow, of up to six megapixels, ran over by up to 35ms. For still images set a second or two, not `0`, unless you know there is a symbol.
 
 ```bash
@@ -503,7 +503,7 @@ How it finds a symbol, and what was tried, is in [plan/data-matrix.md](plan/data
 
 ## 🎯 Aztec
 
-`@saeris/handoku/aztec` reads the square codes with a bullseye in the middle, as on train tickets and boarding passes. It has the same shape as the other decoders and is a separate entry point: 43 kB minified, 18 kB gzipped.
+`@saeris/handoku/aztec` reads the square codes with a bullseye in the middle, as on train tickets and boarding passes. It has the same shape as the other decoders and is a separate entry point: 48 kB minified, 21 kB gzipped.
 
 ```ts
 import { createAztecDecoder } from "@saeris/handoku/aztec";
@@ -573,7 +573,7 @@ How it finds a symbol, and what was tried, is in [plan/aztec.md](plan/aztec.md).
 
 ## 🔬 Micro QR
 
-`@saeris/handoku/microqr` reads the small relative of QR that has one square in its corner and not three, as on circuit boards and components. It has the same shape as the other decoders and is a separate entry point: 44 kB minified, 19 kB gzipped, of which 7 kB is new to an app that has the QR decoder already.
+`@saeris/handoku/microqr` reads the small relative of QR that has one square in its corner and not three, as on circuit boards and components. It has the same shape as the other decoders and is a separate entry point: 49 kB minified, 21 kB gzipped, of which 7 kB is new to an app that has the QR decoder already.
 
 ```ts
 import { createMicroQrDecoder } from "@saeris/handoku/microqr";
@@ -623,7 +623,7 @@ The labels of the last set say where the symbols are and not what they say. All 
 
 - **Damage to the finder or to the strip beside it is the weak spot.** The strip says which version and level a symbol is, and there is one copy of it where QR has two. Five of the eight missed in the first held-out set had a patch there.
 - **It needs a little paper on every side.** A symbol cut out with none at all is read if it is the whole image, and one that ends at the edge of a photograph mostly is not.
-- **Tight curves are often missed,** and so are many symbols with the hard edge of a shadow across them. Of 24 drawn round a pin that turned them by 45 degrees from the middle to the edge, 15 read.
+- **Tight curves are often missed,** and so are many symbols with the hard edge of a shadow across them. Of 40 drawn round a pin that turned them by 45 degrees from the middle to the edge, 36 read, and by 63 degrees, 12.
 - **It returns one symbol per image**, the first that reads.
 - **In a picture full of QR codes it may not be found.** The search gives up on a view after 48 finder patterns.
 - **The default 120ms is enough for most images.** On one thread of a desktop it reads all 17 images worked on, and an earlier version read 470 of the 471 that it could in the first held-out set.
@@ -642,7 +642,7 @@ How it finds a symbol, and what was tried, is in [plan/micro-qr.md](plan/micro-q
 
 ## 📏 rMQR
 
-`@saeris/handoku/rmqr` reads Rectangular Micro QR: strips of 7 to 17 rows for tubes, cables, the edges of boards and other places that are long and narrow. It has the same shape as the other decoders and is a separate entry point: 37 kB minified, 16 kB gzipped, of which 8 kB is new to an app that has the QR decoder already.
+`@saeris/handoku/rmqr` reads Rectangular Micro QR: strips of 7 to 17 rows for tubes, cables, the edges of boards and other places that are long and narrow. It has the same shape as the other decoders and is a separate entry point: 48 kB minified, 21 kB gzipped, of which 7 kB is new to an app that has the QR decoder already.
 
 ```ts
 import { createRmqrDecoder } from "@saeris/handoku/rmqr";
@@ -673,31 +673,31 @@ createRmqrDecoder({
 
 ### How well it reads
 
-**Few images of rMQR are published, so this is known mostly from pictures of our own drawing.** With no time budget. The first group was looked at while the decoder was written, so that figure flatters it. The second was scored when it was finished, and the decoder was not changed after.
+**Few images of rMQR are published, so this is known mostly from pictures of our own drawing.** With no time budget. The first group was looked at while the decoder was written, so that figure flatters it. The second was scored when it was finished, and once more after the way it reads [a symbol that is not flat](plan/qr-decoder.md#symbols-that-are-not-flat) had changed, which is what is shown. [The notes](plan/rmqr.md#held-out-sets) have both.
 
 | Set                                                                                     | Images | Symbols | Read    | Misread |
 | --------------------------------------------------------------------------------------- | ------ | ------- | ------- | ------- |
 | _Worked on:_ 12 drawings, and a photograph of storage bins                              | 13     | 37      | 37      | 0       |
-| **Held out:** [zxing-cpp][zxing-cpp], photographs of a sheet of labels and of more bins | 3      | 97      | **91**  | 0       |
+| **Held out:** [zxing-cpp][zxing-cpp], photographs of a sheet of labels and of more bins | 3      | 97      | **92**  | 0       |
 | **Held out:** [rrmqr][rrmqr], drawings of every size but one and a photograph of two    | 67     | 68      | **68**  | 0       |
 | **Held out:** [malicious-rMQR-Codes][rmqr-payloads], drawings                           | 402    | 303     | **303** | 0       |
 
 The photographs are of three things by two people. Six of the 37 worked-on symbols, drawings from Wikimedia Commons, are labelled with what this reader made of them, so they show that they read and not that they read rightly. The wall of bins goes on below the rows that are counted: about 35 more symbols in its lower three rows are partly covered, and are not among the 97. The other 99 drawings of the last set cannot be read: the program that made them worked out the wrong check codewords for three of the formats. Some of the labels were wrong when this was first scored, and [the notes](plan/rmqr.md#held-out-sets) say how that was settled.
 
-Of 1,900 symbols of our own drawing it read 1,768, and misread none. It read all that were plain, turned, mirrored, at a slant, noisy, faint or on a gentle curve, 74 of 100 on a tight one and 20 of 100 that were heavily blurred.
+Of 1,900 symbols of our own drawing it read 1,787, and misread none. It read all that were plain, turned, mirrored, at a slant, noisy, faint or on a gentle curve, 79 of 100 on a tight one and 30 of 100 that were heavily blurred.
 
 **Nothing was read that was not there** in all 1,202 images of four of our sets of QR and Micro QR codes, nor in 1,500 images picked from all our sets. The second is a sample, so it says that false reads are rare and not that there are none.
 
 ### Limits
 
 - **The larger finder has to be whole.** The format field beside it need not be, because there is a second one at the far end.
-- **Tight curves and heavy blur are the weak spots.** Where the strip goes round a cable by more than about 40 degrees to either side of the middle, a quarter are missed.
+- **Tight curves and heavy blur are the weak spots.** Where the strip goes round a cable by more than about 40 degrees to either side of the middle, a fifth are missed. A strip that lies in waves, or bends more than one way, reads only as far as error correction makes up for it.
 - **It needs a little paper on every side.** A symbol cut out with none at all is read if it is the whole image.
 - **Where two labels overlap, parts of both can read as a text that neither says.** It takes two symbols of the same size and level that line up module for module, with the left part of one and the right part of the other in view, and a format with more than one block of error correction. One block can then be repaired to one label and the next to the other, each soundly. Of about 200,000 such pairs, made up as modules and cut at a random place, 22 read as a mixture, all of them in formats with more than one block. The QR decoder has the same limit.
 - **It returns one symbol per image**, the first that reads.
-- **The default 120ms is enough for a clean picture, but not for every hard one.** On one thread of a desktop it read every image above that holds one symbol, and 21 of 40 symbols of our own drawing on tight curves, where three quarters read without a limit.
-- **The budget can be overrun by the length of one step.** The longest step is a pass over the whole image, so it grows with it. With the default of 120ms, patterns made up to be slow ran over by up to 18ms at one megapixel and 26ms at twelve, and by 39ms in an earlier run. A budget that ends just as that step begins is overrun by all of it: about 0.1s at twelve megapixels, and 0.4s at 48. An independent review saw a blank image of 48 megapixels overrun the default by about 80ms. Scale a large photograph down first if that matters.
-- **Without a budget, an image full of finder patterns takes long:** 39s for a made-up one of 640x480 and 20s for a photograph of a sheet with hundreds of Micro QR symbols, and there may be worse. Even 220x200 can take 11s. For still images set a second or two, not `0`, unless you know what they hold.
+- **The default 120ms is enough for a clean picture, but not for every hard one.** On one thread of a desktop it read every image above that holds one symbol, and 28 of 40 symbols of our own drawing on tight curves, where four fifths read without a limit.
+- **The budget can be overrun by the length of one step.** The longest step is a pass over the whole image, so it grows with it. With the default of 120ms, patterns made up to be slow ran over by up to 25ms at one megapixel and 15ms at twelve, and by 39ms in an earlier run. A budget that ends just as that step begins is overrun by all of it: about 0.1s at twelve megapixels, and 0.4s at 48. An independent review saw a blank image of 48 megapixels overrun the default by about 80ms. Scale a large photograph down first if that matters.
+- **Without a budget, an image full of finder patterns takes long:** 23s for a made-up one of 640x480 and as much for a photograph of a sheet with hundreds of Micro QR symbols, and there may be worse. Even 220x200 can take 16s. For still images set a second or two, not `0`, unless you know what they hold.
 
 ```bash
 yarn corpus:rmqr                             # fetch every set

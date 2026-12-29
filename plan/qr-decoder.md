@@ -118,12 +118,12 @@ after stages 1 and 2 hold.
 
 ## From pixels to modules
 
-The first decoder thresholded the image, looked for a symbol in the black and white result, and retried with other filters when that failed. It reached 77.7% of the corpus. The present one reads 95.4%, in less than a ninth of the time, by not trusting the threshold with anything but a guess at where the finders are. Results by category, what was tried and what is left are in [qr-coverage.md](qr-coverage.md).
+The first decoder thresholded the image, looked for a symbol in the black and white result, and retried with other filters when that failed. It reached 77.7% of the corpus. The present one reads 95.0%, in less than a ninth of the time, by not trusting the threshold with anything but a guess at where the finders are. Results by category, what was tried and what is left are in [qr-coverage.md](qr-coverage.md).
 
 1. **Finders** (`finders.ts`). The image is thresholded at half size, full size, a quarter and an eighth. Rows that cross something shaped 1:3:1 are gathered and scored by the rings around them in 16 directions, the places that many rows cross first. The rest, which on a textured background is thousands, wait until those have been tried. The outer ring is not required to be 1 module wide, since without a quiet zone it merges with what is next to it.
 2. **Trios** (`trios.ts`). Three finders are ranked by how well they could be one symbol. Distances are counted in modules along the line between two finders, which survives perspective, and the timing pattern between them has the last word. When only two are good, the third is searched for where a symbol would have it.
 3. **Pose** (`pose.ts`). Each finder is fitted on the grey image by correlation, for its position and both its axes to a fraction of a pixel. The timing and format patterns are then read from the poses alone. This is the gate: 9 in 10 of the trios in photographs without a symbol fail here, before anything expensive.
-4. **Grid** (`grid.ts`, `shapes.ts`). One flat grid in perspective is laid over the whole symbol by the finders, the timing patterns between them and the alignment patterns. If the symbol does not read through that, grids that curve one way are laid by the same patterns, from a short list; see [Symbols that are not flat](#symbols-that-are-not-flat).
+4. **Grid** (`grid.ts`, `shapes.ts`). One flat grid in perspective is laid over the whole symbol by the finders, the timing patterns between them and the alignment patterns. If the symbol does not read through that, grids that curve one way are laid by the same patterns, from a fixed list; see [Symbols that are not flat](#symbols-that-are-not-flat).
 5. **Modules** (`soft-modules.ts`). Every module is the average of nine samples, compared with a threshold from the modules around it, and keeps how sure it is. Then what neighbouring modules spill into each other is estimated and taken out, which is what reads a blurred symbol.
 6. **Blocks** (`soft-decode.ts`, `reed-solomon.ts`). Each block is repaired as it was read. If that fails, the symbol is taken to have something lying over it, and where that is gets guessed; see [below](#what-lies-over-a-symbol). A block that was solved once stays solved, whichever grid is laid next.
 
@@ -141,68 +141,77 @@ Only when that fails for every candidate are the exhaustive steps taken: more of
 
 ### Symbols that are not flat
 
-**What is lost.** Symbols on crumpled paper. Ten QR photographs that read before no longer do, and all ten are of receipts that had been crushed or of a creased bag; seven others read that did not, so 685 of 718 read with no limit where 688 did. Of drawings of a Data Matrix on a page that bends, 70 of 100 read where 78 did. The photographs of the other three codes lost none.
+**What is lost.** Symbols on crumpled paper. Twelve QR photographs that read before no longer do, and ten of them are of receipts that had been crushed or of a creased bag; six others read that did not, so 682 of 718 read with no limit where 688 did. What is drawn round a cylinder reads more often than before, but not if it was also stretched: of 200 drawings of a Data Matrix like that 109 read where 172 did. The photographs of the other four codes lost none.
 
 A crease, a bubble or a crumpled page bends a symbol in more than one way, and is read only as far as error correction makes up for the difference. The reader used to place a point every four or five modules, each by itself, and could follow those. It could also slide off by a whole module in one part of a symbol and not know. Now one grid is laid over the whole of a symbol at once.
 
-A symbol is taken to be flat or to curve one way and stay straight the other, as a label on a bottle does, a page that lies open and a card that is held in the hand. `shapes.ts` has what the four matrix readers share:
+A symbol is taken to be flat or to curve one way and stay straight the other, as a label on a bottle does, a page that lies open and a card that is held in the hand. `shapes.ts` has what the five matrix readers share:
 
-1. **A camera with a dozen numbers.** A point of the symbol is a place on the surface, how far along the curve, how far across it and how deep, and the camera takes that to a point of the image. Flat it has eight numbers to find and curved eleven. They follow from all the patterns that are printed on every symbol of its size, by least squares: finders, timing and alignment patterns, the solid and alternating edges of a Data Matrix, the bullseye, its marks and the reference grid of an Aztec code.
-2. **Settling it.** Pairs of neighbours that have to be one dark and one light are compared all over those patterns, and the camera is moved to where they differ most, all pairs pulling on the same dozen numbers. That takes up to twelve rounds, and mostly four or five. Micro QR and Aztec have their patterns in one part of the symbol, so there it goes outwards in steps. Each step ends by lining the grid up with the edges between dark and light, and so does laying a curved grid over a Data Matrix.
-3. **A list of shapes, tried in order.** Which way a symbol curves is not measured. There are sixteen ways, and for each of them four degrees of how tightly. Four ways that are well apart are laid first, as gentle and as tight as it goes, then those to either side of the best, a step finer each time, and in the end the best with the two degrees between: eighteen grids at the most, whatever is in the image. Where it is open at which of up to three places the fourth corner of a small QR code is, the first eight are laid for each of them and for none, which makes up to 42. Each gets one figure for how well the patterns show through all of it. How deep it bends is for the camera to say.
-4. **The best few are read**, up to four at first in a QR code and sixteen when it is come back to, four in Data Matrix, eight in Aztec and twelve in Micro QR, and error correction says whether one was right. Grids that are nowhere more than a quarter of a module apart count as one.
+1. **A list of surfaces.** An entry is a piece of a cylinder with the symbol on it, in units of the symbol: which way it curves, one of sixteen, and how far it turns from the middle to a point half the longer side away, one of 128 even steps up to 1.4 radians, bulging or hollow. How deep it bends follows from that. The list is the same for every image, nothing in an entry is fitted to one, and what lies between two entries is not laid.
+2. **A camera.** What the image settles is where the surface is, how it is turned, how large it looks, how strong the perspective is and where the middle of the lens was: nine numbers, and eight for a flat symbol. They start from the patterns that are printed on every symbol of its size and could be found as such: finders and alignment patterns, the corners and boundaries of a Data Matrix, the bullseye of an Aztec code. How near a surface comes to those is not used to compare one entry with another. A few points are met about as well by many shapes, so it says little, and what is said next says more.
+3. **Settling it.** Pairs of neighbours that have to be one dark and one light are compared all over the fixed patterns, and the camera is moved to where they differ most, all pairs pulling on the same few numbers. That takes up to twelve rounds, and mostly four or five. Micro QR, Aztec and rMQR have their finder in one part of the symbol, so there it goes outwards in steps. Each step ends by lining the grid up with the edges between dark and light, and so does laying a curved grid over a Data Matrix. What comes of it is one figure for how well the patterns show through the grid.
+4. **A few of the list are laid**, and that figure alone says which come next. First four ways that are well apart, bulging and hollow, a quarter of the way to the tightest and then five eighths of it. Then the ways to either side of the best, and in the end the best way with more and with less of a turn, by steps that are halved until they no longer show. A clear lead ends it early. A small symbol has some 34 laid at the most. A QR code of over 100 modules has a gentle turn laid first, and the tighter ones only when it is come back to. A strip has the way along it laid first. Where it is open at which of up to three places the fourth corner of a small QR code is, the first of them are laid for each and for none.
+5. **The best few are read**, up to four at first in a QR code and sixteen when it is come back to, four in Data Matrix, eight in Aztec and twelve in Micro QR and rMQR, and error correction says whether one was right. Grids that are nowhere more than a quarter of a module apart count as one.
+
+A first version had four degrees of tightness and left it to the camera how deep the surface bent. With the surface fixed the decoder reads 682 of the 718 photographs where that one read 685, 747 of 960 drawings of symbols on cylinders where it read 736, and fewer of the drawings described next.
+
+**A symbol that no camera would see like that** is followed less closely than it was: one that curves and was also printed or scaled with modules longer one way than the other. Flat, any such proportion is still followed.
 
 No module of data has a say in where a grid goes, before or after it is read. That is what makes a wrong grid harmless: it is wrong in the same way all over, and does not bend towards whatever would make it read.
 
-**What the guesses may go wrong.** Each grid is one more chance for random codewords to add up. So in Data Matrix, Aztec and Micro QR a repair through a curved grid has to leave 6 bits more than through a flat one, which makes up for up to 64 grids, and an M1, which has no bits to spare, is not read through one at all. In a QR code no repair within the limits of the standard leaves less than 30 bits, so there it makes no difference.
+**What the guesses may go wrong.** Each grid is one more chance for random codewords to add up. So in Data Matrix, Aztec, Micro QR and rMQR a repair through a curved grid has to leave 6 bits more than through a flat one, which makes up for up to 64 grids, and an M1, which has no bits to spare, is not read through one at all. In a QR code no repair within the limits of the standard leaves less than 30 bits, so there it makes no difference.
 
-Pictures of the smallest sizes, spoilt so that none should read, gave no text in 17,844 of them, and none with the version before. That is too few to tell the two apart, so each block that was put to error correction as it was read was counted, with the chance that random codewords would pass there. That gives how many wrong blocks to expect in a million such pictures, before anything looks at what the block says:
+Pictures of the smallest sizes, spoilt so that none should read, gave no text in 17,263 of them, and none with the version before. That is too few to tell the two apart, so each block that was put to error correction as it was read was counted, with the chance that random codewords would pass there. That gives how many wrong blocks to expect in a million such pictures, before anything looks at what the block says:
 
 | Size               | Pictures | Before | Now  |
 | ------------------ | -------- | ------ | ---- |
-| Data Matrix, 10x10 | 3,694    | 3.87   | 2.69 |
-| Data Matrix, 12x12 | 2,924    | 2.72   | 1.13 |
-| Data Matrix, 8x18  | 2,777    | 1.58   | 0.56 |
-| Aztec, compact 1   | 1,702    | 2.17   | 0.64 |
-| Micro QR, M1       | 2,229    | 0.01   | 0.01 |
-| Micro QR, M2-L     | 2,033    | 0.18   | 0.17 |
-| Micro QR, M3-L     | 1,196    | 0.16   | 0.80 |
-| Micro QR, M4-L     | 1,145    | 0.03   | 0.06 |
-| QR, 1-L            | 144      | 0.09   | 0.06 |
+| Data Matrix, 10x10 | 4,532    | 3.89   | 2.68 |
+| Data Matrix, 12x12 | 3,440    | 2.73   | 0.97 |
+| Data Matrix, 8x18  | 2,849    | 1.60   | 0.53 |
+| Aztec, compact 1   | 1,587    | 1.29   | 0.63 |
+| Micro QR, M1       | 1,606    | 0.01   | 0.01 |
+| Micro QR, M2-L     | 1,460    | 0.19   | 0.16 |
+| Micro QR, M3-L     | 833      | 0.15   | 0.74 |
+| Micro QR, M4-L     | 812      | 0.04   | 0.04 |
+| QR, 1-L            | 144      | 0.09   | 0.07 |
 
-It is worse in M3-L, where more than ten times as many different blocks are read from one picture as before, and still under one in a million.
+It is worse in M3-L, where more than ten times as many different blocks are read from one picture as before, and still under one in a million. rMQR was not counted like this. It read nothing in 12,000 pictures of its own symbols with random modules for data, and none before.
 
-**Curved grids come last.** Most of what will not read is no symbol, and laying eighteen grids takes longer than reading it flat. So Data Matrix, Aztec and Micro QR go through everything that was found in one view of the image flat, and only then come back to it. In an earlier version, which did not wait, 182 of 214 photographs of a Data Matrix read within 120 ms, and flat grids alone read 196 of them in the same run.
+**Curved grids come last.** Most of what will not read is no symbol, and laying dozens of grids takes longer than reading it flat. So Data Matrix, Aztec, Micro QR and rMQR go through everything that was found in one view of the image flat, and only then come back to it. In an earlier version, which did not wait, 182 of 214 photographs of a Data Matrix read within 120 ms, and flat grids alone read 196 of them in the same run.
 
-**It can be turned off.** `SHAPES` in `shapes.ts` is the one switch. With it off every reader lays flat grids alone, and everything compiles, lints and passes as it is. The tests of what is curved are then skipped: those of guessing in `shapes.spec.ts`, two each in `aztec-decoder.spec.ts`, `data-matrix-decoder.spec.ts` and `micro-qr-decoder.spec.ts`, and one each in `hard-symbols.spec.ts` and `time-budget.spec.ts`. `wrapped-symbols.spec.ts` runs all four readers without it whether it is on or off.
+**Looking for the corners is what takes longer now.** A symbol that read through a flat grid through which the patterns do not show clearly has the first eight shapes laid as well, to see whether [its corners](qr-coverage.md#corner-points) are better taken from one of those. The rest of the list follows only if one of the eight shows more. The text is known by then, and is handed back with the corners. Of the QR photographs, the ones that read take 38 ms at the median where they took 21 with the version before, and 13 without this; for Data Matrix it is 39, 23 and 23.
 
-What it reads, with no limit and with 120 ms, against the version before it and against flat grids alone. None read as a wrong text:
+**It can be turned off.** `SHAPES` in `shapes.ts` is the one switch. With it off every reader lays flat grids alone, and everything compiles, lints and passes as it is. The tests of what is curved are then skipped: those of guessing in `shapes.spec.ts`, four in `rmqr-decoder.spec.ts`, two each in `aztec-decoder.spec.ts`, `data-matrix-decoder.spec.ts` and `micro-qr-decoder.spec.ts`, and one each in `hard-symbols.spec.ts`, `time-budget.spec.ts` and `rmqr-time-steps.spec.ts`. `wrapped-symbols.spec.ts` runs all five readers without it whether it is on or off.
+
+What it reads, with no limit and with 120 ms, against the version before it and against flat grids alone. None read as a wrong text. rMQR is [apart](rmqr.md#symbols-of-our-own-drawing):
 
 | What                                | Of    | Before, no limit | Flat only | Now   | Before, 120 ms | Flat only | Now   |
 | ----------------------------------- | ----- | ---------------- | --------- | ----- | -------------- | --------- | ----- |
-| QR photographs                      | 718   | 688              | 645       | 685   | 594            | 579       | 608   |
-| Data Matrix, photographs and prints | 214   | 205              | 202       | 206   | 186            | 195       | 198   |
+| QR photographs                      | 718   | 688              | 646       | 682   | 591            | 579       | 603   |
+| Data Matrix, photographs and prints | 214   | 205              | 202       | 206   | 188            | 196       | 194   |
 | Aztec                               | 88    | 84               | 84        | 84    | 84             | 84        | 84    |
 | Micro QR                            | 17    | 17               | 17        | 17    | 17             | 17        | 17    |
-| QR drawings                         | 2,100 | 1,703            | 1,674     | 1,716 | 1,619          | 1,632     | 1,673 |
-| Data Matrix drawings                | 2,100 | 1,476            | 1,379     | 1,462 | 1,359          | 1,312     | 1,355 |
-| Aztec drawings                      | 2,100 | 1,914            | 1,829     | 1,948 | 1,890          | 1,821     | 1,927 |
-| Micro QR drawings                   | 1,700 | 1,559            | 1,551     | 1,563 | 1,553          | 1,551     | 1,560 |
+| QR drawings                         | 2,100 | 1,699            | 1,671     | 1,707 | 1,605          | 1,625     | 1,643 |
+| Data Matrix drawings                | 2,100 | 1,476            | 1,380     | 1,415 | 1,373          | 1,315     | 1,325 |
+| Aztec drawings                      | 2,100 | 1,914            | 1,829     | 1,934 | 1,890          | 1,822     | 1,837 |
+| Micro QR drawings                   | 1,700 | 1,559            | 1,551     | 1,562 | 1,552          | 1,551     | 1,556 |
 
-The drawings had three seconds where it says no limit. The three were run in turn on the same threads, the photographs with a limit on four and the rest on eight or sixteen. The photographs are the ones that all of this was worked out on, so take them for an upper bound. No set that was held out has been scored since.
+**The curved ones among the drawings of the three larger codes are stretched**, by up to a third across the curve, as if printed that way. No camera would see an evenly printed symbol like that, and they are what Data Matrix and, within 120 ms, Aztec lose: of the 100 that curve and the 100 that curve more, Data Matrix reads 73 and 36 with no limit where 94 and 78 read before, and Aztec 66 and 13 within 120 ms where 93 and 52 did, though with no limit it reads 93 and 74 where 94 and 62 did. With flat grids alone Data Matrix reads 63 and 18 of them.
 
-Drawn round a cylinder, seen from close by, with the bend at any angle to the symbol, 24 of each. The turn is from the middle of the symbol to its edge, in radians:
+The drawings had three seconds where it says no limit. The three were run in turn on the same threads, the photographs with a limit on four and the rest on eight or sixteen, and flat grids alone were run apart where there was no limit. The photographs are the ones that all of this was worked out on, so take them for an upper bound. Of the sets that were held out only that of rMQR has been scored since.
 
-| Read of 24 at a turn of | 0.3 | 0.5 | 0.65 | 0.8 | 0.95 |
-| ----------------------- | --- | --- | ---- | --- | ---- |
-| QR, before              | 24  | 24  | 23   | 21  | 17   |
-| QR, now                 | 24  | 24  | 24   | 24  | 21   |
-| Aztec, before           | 24  | 24  | 24   | 24  | 23   |
-| Aztec, now              | 24  | 24  | 24   | 24  | 24   |
-| Micro QR, before        | 24  | 23  | 17   | 9   | 8    |
-| Micro QR, now           | 24  | 24  | 20   | 15  | 17   |
+Drawn round a cylinder in their right proportions, seen from close by, with the bend at any angle to the symbol, 40 of each and with no limit. The turn is from the middle of the symbol to its edge, in radians:
 
-A Data Matrix is about as good at it as it was: 22 of 24 both before and now at 0.5. An earlier build of this version was tried on tighter ones too, and read 14 at 0.65 and 9 at 0.8, where 15 and 8 read before.
+| Read of 40 at a turn of | 0.3 | 0.5 | 0.65 | 0.8 | 0.95 | 1.1 |
+| ----------------------- | --- | --- | ---- | --- | ---- | --- |
+| QR, before              | 40  | 40  | 35   | 33  | 23   | 11  |
+| QR, now                 | 40  | 40  | 39   | 36  | 30   | 17  |
+| Micro QR, before        | 40  | 38  | 33   | 20  | 5    | 0   |
+| Micro QR, now           | 39  | 40  | 40   | 36  | 26   | 12  |
+| Data Matrix, before     | 38  | 27  | 21   | 8   | 4    | 6   |
+| Data Matrix, now        | 39  | 28  | 21   | 12  | 6    | 6   |
+| Aztec, before           | 40  | 40  | 40   | 40  | 40   | 38  |
+| Aztec, now              | 40  | 40  | 40   | 40  | 40   | 40  |
 
 ### What lies over a symbol
 
@@ -272,7 +281,7 @@ The same in pictures, four pixels to a module with a little grain, through `crea
 | Strips of 32 pixels    | 5-Q, 7-Q                 | 1,085    | 47     | 0   |
 | Every other two lines  | 5-Q, 7-Q                 | 4,019    | 180    | 0   |
 
-With [one grid laid over the whole of a symbol](#symbols-that-are-not-flat) and no limit of time, none of 31,558 pictures of labels that differ in 1 to 5 characters read as a text on neither, at 5-H, 7-H and 10-Q, and none of 2,826 of labels with nothing in common. The version before it read none wrongly there either. That was measured with the first check still in place.
+With [one grid laid over the whole of a symbol](#symbols-that-are-not-flat) none of 40,544 pictures of labels with nothing in common read as a text on neither within 120 ms, at 5-Q, 6-M, 7-Q and 8-H, and none of 827 of labels that differ in 1 to 5 characters with no limit of time, at 5-H, 7-H and 10-Q. The version before it read none wrongly there either. An earlier build was run on more of the second kind, 31,558, and read none wrongly. How modules are turned into text did not change, so grids of modules read as they did.
 
 **What it costs.** Grids of one label, with random modules or a flat patch over a corner, a side, a band or two places, scratches, blobs, a shadow or single errors: of 899,568 that are repaired rightly without this it refuses 3,486, or 0.39 in 100, and none of the grids read wrongly. Even so more read than before there were guesses, of nearly every kind and version, and where fewer do it is by 1 in 90 at the most. The worst is random modules all down one side, 1.3 in 100 at 5-Q, 1.99 at 6-M and 18 of 240 at 40-L. Of what error correction repairs by itself, it refuses 1 in 500 with a line of one module down the symbol, and 1 in 90 at 15-H with one across. Of mixtures it also refuses many that would have read as the one label or the other: of the grids with a straight cut, 89 in 100 read before there were guesses and 68 do now, and of those with a strip of four modules of another label over a 7-Q, which all read before, 83 do.
 

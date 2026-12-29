@@ -78,7 +78,7 @@ Turning over each module of the mode message of sound 15x15 and 19x19 compact sy
 4. **Settle a grid on the bullseye**, by moving sides and corners for as long as the rings stand out more. What does not look like a bullseye by then is dropped. Then the grid of the middle 15 modules is settled on the orientation marks and the lines beside the bullseye as well, for the few ways of lying that show best.
 5. **Read the ring** round it, for either kind and all eight ways of lying. If it does not read, take out blur.
 6. **Let the grid out from the middle**, half as far again each time, and settle it at each step on the bullseye, the marks round it and as much of the reference grid as it has reached. A compact symbol has nothing of that outside its ring, so its grid is laid by the ring alone.
-7. **Sample and decode**, as the modules look and with blur taken out, and in the end [as if something lay over the symbol](qr-decoder.md#what-lies-over-a-symbol). If it does not read, take it for one that is not flat: grids that curve one way, [from a short list](qr-decoder.md#symbols-that-are-not-flat), are let out in the same way, and the best eight read.
+7. **Sample and decode**, as the modules look and with blur taken out, and in the end [as if something lay over the symbol](qr-decoder.md#what-lies-over-a-symbol). If it does not read, take it for one that is not flat: grids that curve one way, [from a fixed list](qr-decoder.md#symbols-that-are-not-flat), are let out in the same way, and the best eight read.
 
 ## What each change did
 
@@ -156,6 +156,6 @@ Patterns made up to be slow, seven runs of each on one thread. They were drawn a
 
 **With no budget there is no useful limit.** The worst that was found is a sheet of the middles of large symbols with noise between them, each claiming as much as the image has room for. One of them took 0.3 s, four 2.7 s, nine 16.7 s and sixteen, in 136 by 136 pixels, 69 s. One that claims the largest size took 12 s then. With guesses at what lies over a symbol it takes 13 s, where the version before them took 11 in the same run, and one with half of its data readable 11 s for 8. And 2000 by 2000 pixels have room for more than a thousand, so by that rate it would be hours. That was worked out and not run.
 
-With one grid for the whole of a symbol, one of 32 layers that cannot be read takes 5 s with no budget, where the version before took 11 in the same run, and one of 8 layers 0.4 s for 1.0. With 120 ms the larger went over by up to 22 ms at twelve megapixels, for 11 before, and by up to 16 ms at 477 by 477 pixels, for 24. The sheets above were not timed again.
+With one grid for the whole of a symbol, one of 32 layers that cannot be read takes 5 s with no budget, where the version before took 11 in the same run, and one of 8 layers 0.6 s for 1.0. With 120 ms the larger went over by up to 25 ms at twelve megapixels, for 12 before, and by up to 18 ms at 477 by 477 pixels, for 26. The sheets above were not timed again.
 
 Where the deadline falls matters more than the pattern. On sixteen photographs of twelve megapixels and more it came in the middle of a threshold for most, and the worst of seven runs of each took from 120 to 200 ms. The longest single step in them was that threshold, at up to 103 ms.

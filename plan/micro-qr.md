@@ -60,7 +60,7 @@ The review also led to a second case, which is mended as well. In a full M3-M wh
 4. **Look round it.** Two sides have to be paper, and the other two have to have the first module of a timing pattern and a format field. Of whatever the field could mean, in all four ways of lying and mirrored, the three with the least damage are tried. If it does not read, blur is taken out and it is looked at again.
 5. **Let the grid out from the finder**, by at most 1.4 times at each step, and settle it on the finder, as much of the timing patterns as it has reached, and the paper beside them. Each step ends by lining the grid up with the edges between dark and light, since nothing is printed near the corner opposite the finder, and what is a little off at the finder is far off there.
 6. **Check for paper** on the far sides as well. With a finder in the corner and no paper beyond the far sides it is more likely a piece of something larger.
-7. **Sample and decode**, as the modules look and with blur taken out, and in the end [as if something lay over the symbol](qr-decoder.md#what-lies-over-a-symbol). If it does not read, take it for one that is not flat: grids that curve one way, [from a short list](qr-decoder.md#symbols-that-are-not-flat), are let out in the same way, and the best twelve read.
+7. **Sample and decode**, as the modules look and with blur taken out, and in the end [as if something lay over the symbol](qr-decoder.md#what-lies-over-a-symbol). If it does not read, take it for one that is not flat: grids that curve one way, [from a fixed list](qr-decoder.md#symbols-that-are-not-flat), are let out in the same way, and the best twelve read.
 
 An image without any margin is laid on paper and tried once more, if it is about square and at most a megapixel. Encoders write such files. Only finders in its corners are looked at then.
 
@@ -87,9 +87,9 @@ On 1,500 symbols of our own drawing, 100 to a kind, it reads 1,369 and misreads 
 
 Most of those that are covered and not read are past what their error correction can repair, even if every module that is not covered were read correctly.
 
-That was before it guessed at [what lies over a symbol](qr-decoder.md#what-lies-over-a-symbol) and was not drawn again. On other drawings, 100 to a kind, that took those that are partly covered from 48 to 56 and those with a grey disc on them from 65 to 67, and those with the edge of a shadow across them from 59 down to 55. The other fourteen kinds read as they did, or one more, and none was misread. Then the way it reads [a symbol that is not flat](qr-decoder.md#symbols-that-are-not-flat) changed. Of those 1,700 drawings 1,559 read before that and 1,563 since, and none was misread.
+That was before it guessed at [what lies over a symbol](qr-decoder.md#what-lies-over-a-symbol) and was not drawn again. On other drawings, 100 to a kind, that took those that are partly covered from 48 to 56 and those with a grey disc on them from 65 to 67, and those with the edge of a shadow across them from 59 down to 55. The other fourteen kinds read as they did, or one more, and none was misread. Then the way it reads [a symbol that is not flat](qr-decoder.md#symbols-that-are-not-flat) changed. Of those 1,700 drawings 1,559 read before that and 1,562 since, and none was misread.
 
-On cylinders at any angle to the symbol an earlier version read 257 of 490. This one reads all of 24 at half a radian, 20 at 0.65, 15 at 0.8 and 17 at 0.95, where the version before it read 23, 17, 9 and 8 of the same drawings.
+On cylinders at any angle to the symbol an earlier version read 257 of 490. This one reads all of 40 at half a radian and at 0.65, 36 at 0.8, 26 at 0.95 and 12 at 1.1, where the version before it read 38, 33, 20, 5 and none of the same drawings.
 
 ## Held-out sets
 
@@ -161,7 +161,7 @@ A sheet of spoilt symbols takes 8 s, whether it has 0.9 or 3 megapixels, because
 | 2000x1500, with noise, half of it light on dark      | 50 s         | 19 to 23 s    |
 | 2100x1500, the same with three sizes of module in it | 23 s         | 9 to 13 s     |
 
-The version with curved grids was timed on one spoilt M4 alone. With no budget it took 108 ms where the version before took 92 in the same run, and with 120 ms neither went over by more than 15 ms at twelve megapixels.
+The version with curved grids was timed on one spoilt M4 alone. With no budget it took 179 ms where the version before took 112 in the same run, and with 120 ms it went over by up to 5 ms at twelve megapixels, for 19 before.
 
 Larger images, or ones made with more care, may take longer. So for still images set a budget of a second or two and not 0, unless you know what they hold.
 
