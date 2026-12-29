@@ -47,9 +47,15 @@ const agreeAfter = (
 const isOnLeft = (x: number, y: number): boolean => x + 0.3 * y < 15;
 const twoLabels: Damage = (x, y, block) => isOnLeft(x, y) === (block === 3);
 
-/** The same places as for two labels, and fewer of them. */
+/** One block went to the label below, and has wrong what little there is of the one above. */
+const strip =
+  (gone: number): Damage =>
+  (_, y, block) =>
+    block === gone ? y < 2 : y > 11;
+
+/** As far apart as with two labels, but fewer. */
 const fewOfTwoLabels: Damage = (x, y, block) =>
-  y % 3 === 0 && twoLabels(x, y, block);
+  block === 3 ? x < 8 && y < 7 : x > 12 && y > 12;
 
 const sticker: Damage = (x, y) => x > 4 && x < 15 && y > 7 && y < 17;
 
@@ -57,6 +63,16 @@ describe(`whether the blocks of a symbol went to the same label`, () => {
   it(`is doubted where some have wrong what the others have right, because each block may be sound and the text still be on no label`, () => {
     expect(agreeAfter(twoLabels)).toBe(false);
   });
+
+  it.each([
+    [`the first`, 0],
+    [`the last`, 3]
+  ])(
+    `is doubted if only %s block went to the other one and has little wrong, because the rest shows it`,
+    (_, gone) => {
+      expect(agreeAfter(strip(gone))).toBe(false);
+    }
+  );
 
   it(`is not doubted for one label over another, if all blocks went to the same one`, () => {
     expect(agreeAfter((x, y) => !isOnLeft(x, y))).toBe(true);

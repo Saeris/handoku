@@ -181,6 +181,20 @@ type Read = (expired: () => boolean, attempts?: Attempts) => unknown;
 const softly = (bits: ArrayLike<number>): Float32Array =>
   Float32Array.from(bits, (bit) => (bit === 1 ? 1 : -1));
 
+/** The modules of a symbol with a rectangle over them, which is light or dark. */
+const coveredBy = (
+  [left, top, width, height]: readonly [number, number, number, number],
+  bits: ArrayLike<unknown>,
+  columns: number,
+  shade: 0 | 1 = 0
+): Uint8Array =>
+  Uint8Array.from(bits, (bit, i) => {
+    const x = (i % columns) - left;
+    const y = Math.trunc(i / columns) - top;
+    const isUnder = x >= 0 && y >= 0 && x < width && y < height;
+    return isUnder ? shade : Number(bit);
+  });
+
 /** One reading of a symbol each whose data is grain, so that no guess comes to anything. */
 const RUINED: readonly (readonly [string, () => Read])[] = [
   [
@@ -312,6 +326,43 @@ describe(`symbols that are partly covered`, () => {
         // One more is whoever called the error correction.
         expect(looksOf(stopAt, new Attempts()) - stopAt).toBeLessThan(3);
       }
+    }
+  );
+
+  it(`does not compare the blocks of a symbol once time is up, because in the largest that takes as long as all the rest`, () => {
+    // WHY: these are repaired without a guess, and nothing before that looks at the clock.
+    const matrix = encodeQR(`HANDOKU`, { ecLevel: `H`, version: 5 });
+    const size = matrix.length;
+    const soft = softly(coveredBy([13, 11, 15, 15], matrix.flat(), size));
+    const readQr = (expired: () => boolean): string | undefined =>
+      decodeSoft(soft, size, new Map(), expired)?.payload.value;
+    expect(readQr(() => false)).toBe(`HANDOKU`);
+    expect(readQr(() => true)).toBeUndefined();
+
+    const large = symbolSize(72, 72);
+    if (large === null) throw new Error(`No such size`);
+    const { bits } = encodeDataMatrix(LONG, { version: `72x72` });
+    const covered = coveredBy([20, 20, 24, 24], bits, 72);
+    const readDataMatrix = (expired: () => boolean): string | undefined =>
+      decodeModules(covered, large, { expired })?.value;
+    expect(readDataMatrix(() => false)).toBe(LONG);
+    expect(readDataMatrix(() => true)).toBeUndefined();
+  });
+
+  it.skipIf(!GUESSING.isOn)(
+    `does not go by what was wrong in one block of a QR code to repair the others once time is up`,
+    () => {
+      const matrix = encodeQR(`HANDOKU`, { ecLevel: `H`, version: 5 });
+      const size = matrix.length;
+      const soft = softly(coveredBy([12, 24, 20, 9], matrix.flat(), size, 1));
+      const read = (stopAt: number): string | undefined => {
+        let looks = 0;
+        const expired = (): boolean => ++looks >= stopAt;
+        return decodeSoft(soft, size, new Map(), expired)?.payload.value;
+      };
+      expect(read(Infinity)).toBe(`HANDOKU`);
+      // The first look is for the one block that error correction could not repair by itself.
+      expect(read(2)).toBeUndefined();
     }
   );
 

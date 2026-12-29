@@ -205,6 +205,15 @@ describe.skipIf(!GUESSING.isOn)(
         expect(again.steps).toBeGreaterThan(0);
       });
 
+      it(`goes over them again if fewer blocks are left, because a guess that repairs one of two is no use and may be all that the one needs`, () => {
+        const attempts = new Attempts();
+        const blocks = [covered(), ruined(3)];
+        expect(repair(blocks, { attempts })).toStrictEqual([]);
+        const repairs = [undefined, REPAIRED];
+        const found = repair(blocks, { attempts, repairs });
+        expect(found[0]?.codewords).toStrictEqual(SOUND);
+      });
+
       it(`stops when all guesses together are as likely to go wrong as one repair is, because each image is only one chance to be right`, () => {
         const attempts = new Attempts();
         let made = 0;
@@ -293,6 +302,52 @@ describe.skipIf(!GUESSING.isOn)(
       });
     });
 
+    it(`makes no guess where it could do without no more than error correction finds by itself, because that could only go wrong`, () => {
+      const plan = planOf(1);
+      const attempts = new Attempts();
+      // Of four check codewords three have to be left over, which leaves one to do without. One error can be repaired as well.
+      const means = { ...meansOf(newField()), checks: 4 };
+      repairCovered([ruined(3)], [], plan, means, attempts, never);
+      expect(attempts.risk).toBe(0);
+    });
+
+    it(`makes its guesses anew for the same symbol with more check codewords, because the size of a guess goes by what can be spared`, () => {
+      const plan = planOf(1);
+      const more = 20;
+      const sound = Uint8Array.from(
+        encode(Array.from(SOUND.subarray(0, COLUMNS * ROWS - more)), more)
+      );
+      const under = sound.map((value, i) =>
+        i % COLUMNS < 4 ? value ^ 0x5a : value
+      );
+      const means = meansOf(newField());
+      repairCovered([ruined(3)], [], plan, means, new Attempts(), never);
+      const repairs: (Repair | undefined)[] = [];
+      const others = { ...means, checks: more };
+      repairCovered([under], repairs, plan, others, new Attempts(), never);
+      expect(repairs[0]?.codewords).toStrictEqual(sound);
+    });
+
+    it(`looks at the clock within a repair as well, because one of a large block takes longer than all that is done with a small one`, () => {
+      const long = 200;
+      const plan: Plan = {
+        columns: 20,
+        codewordOf: Array.from({ length: long }, (_, i) => i),
+        placeOf: Array.from({ length: long }, (_, i) => [0, i] as const)
+      };
+      const field = newField();
+      const means = { ...meansOf(field), checks: 100 };
+      let looks = 0;
+      const expired = (): boolean => {
+        looks++;
+        return false;
+      };
+      const block = Uint8Array.from({ length: long }, (_, i) => (i * 77) % 251);
+      repairCovered([block], [], plan, means, new Attempts(), expired);
+      // A repair takes some 7,000.
+      expect(field.steps / looks).toBeLessThan(3000);
+    });
+
     it(`leaves alone the blocks that were repaired already`, () => {
       const repairs = repair([covered(25), covered()], { repairs: [REPAIRED] });
       expect(repairs[0]).toBe(REPAIRED);
@@ -308,7 +363,7 @@ describe.skipIf(!GUESSING.isOn)(
       expect(field.steps).toBe(alone.steps);
       // The second block is what fails here, and the first is only asked before that is known.
       const other = newField();
-      repair([covered(), spoilt], { field: other });
+      repair([wrongAt(25), spoilt], { field: other });
       expect(other.steps).toBeLessThan(1.1 * alone.steps);
     });
 
