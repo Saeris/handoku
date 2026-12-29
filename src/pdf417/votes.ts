@@ -51,6 +51,15 @@ export class Votes {
     }
     return value;
   }
+
+  /** How many of the first `count` codewords nothing was read of. */
+  unread(count: number): number {
+    let unread = 0;
+    for (let cell = 0; cell < count; cell++) {
+      if (this.best(cell) < 0) unread++;
+    }
+    return unread;
+  }
 }
 
 /** Decode what was voted for, leaving out what was never read. What lies over a codeword mostly keeps it from being read at all, so there is no more to be guessed here. */
@@ -60,13 +69,11 @@ export const decodeVotes = (
   level: number,
   expired: () => boolean
 ): Pdf417DecodeResult | null => {
+  // More than error correction could do without. For the largest symbols it takes long to find that out.
+  if (votes.unread(count) > checksOf(level) - 2) return null;
   const read = Int16Array.from({ length: count }, (_, cell) =>
     votes.best(cell)
   );
-  // More than error correction could do without. For the largest symbols it takes long to find that out.
-  if (read.filter((value) => value < 0).length > checksOf(level) - 2) {
-    return null;
-  }
   const codewords = read.map((value) => Math.max(0, value));
   for (const cell of unreadOf(read)) codewords[cell] = -1;
   return expired() ? null : decodePdf417(codewords, level, expired);

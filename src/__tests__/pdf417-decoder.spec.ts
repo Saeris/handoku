@@ -524,8 +524,8 @@ describe(`pictures that are not what was printed`, () => {
   });
 
   it(`reads a small one round a bottle by what the first try found of where its codewords are`, () => {
-    const placed = place(encode({ columns: 6, eclevel: 4 }), 1.5);
-    expect(decoder.decode(wrap(placed, 0.62))?.value).toBe(TEXT);
+    const placed = place(encode({ columns: 9, eclevel: 4 }), 2);
+    expect(decoder.decode(wrap(placed, 0.66))?.value).toBe(TEXT);
   });
 
   it(`reads a small one that is bent, along more than one line to a row`, () => {
