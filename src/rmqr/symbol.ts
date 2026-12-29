@@ -197,6 +197,8 @@ const GROWTH = 2;
 const ON_FINDER = [0.2, 0.08] as const;
 const ON_THE_WAY = [0.25, 0.1] as const;
 const AT_LAST = [0.05] as const;
+/** Points to judge the grid by on the way. Where it ends up is settled with more. */
+const FEW_POINTS = 300;
 /** The most of the modules with a fixed colour that may have the other one while the grid is let out. Where there is no symbol half of them do. */
 const MAX_WRONG = 0.3;
 /** Rounds of bending the grid to a symbol that would not read flat. */
@@ -265,20 +267,21 @@ const layGrid = (
     const larger = cut(fit, [0, 0], [columns, rows]);
     if (larger === null) return null;
     const known = coloursOf(format, columns, rows);
-    const isWhole = columns === across && rows === down;
     ({ fit } = settle(
       image,
       larger,
       known,
       contrast,
-      isWhole ? [...ON_THE_WAY, ...AT_LAST] : ON_THE_WAY,
+      ON_THE_WAY,
       -1,
       false,
-      expired
+      expired,
+      FEW_POINTS
     ));
     if (wrongUnder(image, fit, known) > MAX_WRONG) return null;
   }
-  return fit;
+  const known = coloursOf(format, across, down);
+  return settle(image, fit, known, contrast, AT_LAST, -1, false, expired).fit;
 };
 
 /** From modules, with the ones round the symbol, to pixels. */
@@ -287,6 +290,8 @@ type Place = (x: number, y: number) => Point;
 /** Modules from left to right in one of the pieces that a bent strip is followed by, and from each piece to the next. */
 const PIECE = 15;
 const STRIDE = 5;
+/** Points to judge the grid of a piece by. There are many pieces, and little in each. */
+const PIECE_POINTS = 150;
 /** Pieces on end that may have nothing of the symbol under them, being covered. */
 const MAX_ASTRAY = 2;
 
@@ -324,7 +329,8 @@ const followStrip = (
       ON_THE_WAY,
       -1,
       false,
-      expired
+      expired,
+      PIECE_POINTS
     );
     const isLost = wrongUnder(image, fit, colours, left) > MAX_WRONG;
     astray = isLost ? astray + 1 : 0;

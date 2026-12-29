@@ -262,7 +262,7 @@ const LEAST_GAIN = 0.002;
 /** What bending a flat grid at all has to gain. Blur makes a grid of any shape go about as well, and a flat one is likelier. */
 const LEAST_BEND = 0.01;
 
-/** Points to judge a grid by. */
+/** Points to judge a grid by, unless told otherwise. */
 const MOST_POINTS = 500;
 
 /** Move the corners about for as long as the image goes with the grid better, by each of these distances in modules, and bend it too if it `canBow`. A grid that goes with it worse than `least` to begin with is left as it is. If time runs out, the best so far is returned. */
@@ -274,9 +274,10 @@ export const settle = (
   nudges: readonly number[],
   least: number,
   canBow: boolean,
-  expired: () => boolean
+  expired: () => boolean,
+  points = MOST_POINTS
 ): Settled => {
-  const probe = makeProbe(known, start.size, MOST_POINTS);
+  const probe = makeProbe(known, start.size, points);
   const module = moduleOf(start);
   const reach = Math.max(start.size, start.rows) / 2;
   let best = start;
