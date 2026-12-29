@@ -14,7 +14,6 @@ import {
   readFormat,
   readNearField,
   shareWrong,
-  type FormatGuess,
   type RmqrDecodeResult
 } from "./decode-matrix.js";
 import {
@@ -43,9 +42,8 @@ const FINDER = 9;
 /** Modules along a side of the square, with the finder in the middle, that takes in the format field whichever way the symbol lies. */
 const AROUND = 17;
 
-/** How well the image has to go with a finder before the grid is settled on it, and after. */
-const MIN_START = 0.4;
-const MIN_FINDER = 0.5;
+/** How well the image has to go with a finder before the grid is settled on it. */
+const MIN_FINDER = 0.4;
 
 /** The finder and the light modules round it. */
 const FINDER_COLOURS = Uint8Array.from({ length: FINDER * FINDER }, (_, i) => {
@@ -85,14 +83,16 @@ interface Way {
 }
 
 /** What the surroundings of a finder say, and which way round. */
-interface Found extends FormatGuess, Way {}
+interface Found extends Way {
+  readonly format: Format;
+}
 
 /** The most of the paper beside a symbol that may look dark. In the middle of something else half of it does. */
 const MAX_DARK = 1 / 3;
 /** Modules along the top of a symbol that have to have paper over them. */
 const ALONG = 12;
 
-/** The symbols whose finder this could be, the likeliest first, and every way that one could lie by where the paper is. */
+/** The symbols whose finder this could be, and every way that one could lie by where the paper is. */
 const readAround = (soft: Float32Array): { found: Found[]; ways: Way[] } => {
   const found: Found[] = [];
   const ways: Way[] = [];
@@ -125,10 +125,10 @@ const readAround = (soft: Float32Array): { found: Found[]; ways: Way[] } => {
     }
     if (dark > MAX_DARK * count) continue;
     ways.push({ quarters, isMirrored });
-    const guess = readNearField(FIELD_MODULES.map(([x, y]) => at(x, y)));
-    if (guess !== null) found.push({ ...guess, quarters, isMirrored });
+    const format = readNearField(FIELD_MODULES.map(([x, y]) => at(x, y)));
+    if (format !== null) found.push({ format, quarters, isMirrored });
   }
-  return { found: found.toSorted((a, b) => a.errors - b.errors), ways };
+  return { found, ways };
 };
 
 /** The colours of the modules from one outside of the top left of a symbol, for so many across and down. */
@@ -508,18 +508,16 @@ const formatFromFarEnd = (
     }
     if (expired()) return null;
     const soft = softModules(sample(image, fit), across, height + 2);
-    for (const each of [soft, sharpen(soft, edgesOf(height, across), across)]) {
-      const format = readFormat(inner(each, size), size);
-      if (format === null) continue;
-      const known = coloursOf(format, across, height + 2);
-      const end = (all: ArrayLike<number>): number[] =>
-        Array.from(all).filter((_, i) => i % across >= across - PIECE);
-      if (
-        shareWrong(Float32Array.from(end(each)), Uint8Array.from(end(known))) <=
-        MAX_WRONG_END
-      ) {
-        return format;
-      }
+    const format = readFormat(inner(soft, size), size);
+    if (format === null) continue;
+    const known = coloursOf(format, across, height + 2);
+    const end = (all: ArrayLike<number>): number[] =>
+      Array.from(all).filter((_, i) => i % across >= across - PIECE);
+    if (
+      shareWrong(Float32Array.from(end(soft)), Uint8Array.from(end(known))) <=
+      MAX_WRONG_END
+    ) {
+      return format;
     }
   }
   return null;
@@ -547,7 +545,7 @@ export const readSymbol = (
     FINDER_COLOURS,
     contrast,
     ON_FINDER,
-    MIN_START,
+    MIN_FINDER,
     false,
     expired
   );

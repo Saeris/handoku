@@ -56,17 +56,10 @@ const errorsIn = (
   return errors;
 };
 
-/** A format that a field may have been meant as, and how many of its modules have the wrong colour for that. */
-export interface FormatGuess {
-  readonly format: Format;
-  readonly errors: number;
-}
-
 /** What the field beside the finder says, or `null` if it is not close to any format. */
-export const readNearField = (field: ArrayLike<number>): FormatGuess | null => {
+export const readNearField = (field: ArrayLike<number>): Format | null => {
   for (let index = 0; index < FORMATS; index++) {
-    const errors = errorsIn(field, index, 0);
-    if (errors <= MAX_FIELD_ERRORS) return { format: formatOf(index), errors };
+    if (errorsIn(field, index, 0) <= MAX_FIELD_ERRORS) return formatOf(index);
   }
   return null;
 };
@@ -199,7 +192,7 @@ export const decodeData = (
     for (const [i, place] of places.entries()) words[place] = repaired[i];
   }
 
-  // In half of the sizes the checks of level M are among those of level H. A sound symbol of level H passes for one of level M there, whose last data are really checks.
+  // In 11 of the 32 sizes the checks of level M are among those of level H. A sound symbol of level H passes for one of level M there, whose last data are really checks.
   if (level === `M` && isSound(words, formatOf(index + FORMATS / 2))) {
     return null;
   }
