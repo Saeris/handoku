@@ -9,6 +9,7 @@ import { SYMBOL_SIZES } from "../datamatrix/sizes.js";
 import { decodeData, readFormats, fieldOf } from "../microqr/decode-matrix.js";
 import { createMicroQrDecoder } from "../microqr/index.js";
 import { createQrDecoder } from "../qr/decoder.js";
+import { createRmqrDecoder } from "../rmqr/index.js";
 import { GUESS_COST, SHAPES } from "../shapes.js";
 import type { BitMatrix, SymbolDecoder } from "../types.js";
 import { encodeWithBwip as encodeAztec } from "./helpers/aztec.js";
@@ -18,6 +19,7 @@ import {
   encodeWithBwip as encodeMicroQr,
   shapeOf as microShapeOf
 } from "./helpers/micro-qr.js";
+import { encodeWithBwip as encodeRmqr, formatNamed } from "./helpers/rmqr.js";
 import { photograph, photographWrapped, wrap } from "./render.js";
 
 const TEXT = `HANDOKU 7`;
@@ -64,6 +66,13 @@ const SAMPLES: readonly Sample[] = [
     decoder: createMicroQrDecoder(PATIENT),
     turn: 0.4,
     ways: [0.4, 2.2]
+  },
+  {
+    name: `rMQR symbol`,
+    matrix: rowsOf(encodeRmqr(TEXT, formatNamed(`R11x59`, `M`))),
+    decoder: createRmqrDecoder(PATIENT),
+    turn: 0.7,
+    ways: [0, 0.15]
   }
 ];
 

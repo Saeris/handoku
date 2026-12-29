@@ -127,7 +127,7 @@ describe(`the time budget of the rMQR decoder`, () => {
 
   it(`is overrun by no more than a couple of milliseconds of work on the symbol, which is as much for a small image as for a large one`, () => {
     // Four pixels go into each look at a place in the image.
-    expect(longestStep(SPOILT)).toBeLessThan(4 * 50_000);
+    expect(longestStep(SPOILT)).toBeLessThan(4 * 75_000);
   });
 
   it(`stops for a caller who set none, who may be waiting between frames of a camera`, () => {

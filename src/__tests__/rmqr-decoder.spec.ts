@@ -2,6 +2,7 @@ import { encodeQR } from "etiket/qr";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { blur, invertGray } from "../binarize.js";
 import { createRmqrDecoder, type RmqrDecoderOptions } from "../rmqr/index.js";
+import { SHAPES } from "../shapes.js";
 import type { BitMatrix, GrayImage, Point, RmqrVersion } from "../types.js";
 import { serveDecoder } from "../worker.js";
 import { randoms } from "./helpers/linear.js";
@@ -12,7 +13,13 @@ import {
   rowsOf,
   scrambleData
 } from "./helpers/rmqr.js";
-import { cover, noise, photograph, render } from "./render.js";
+import {
+  cover,
+  noise,
+  photograph,
+  photographWrapped,
+  render
+} from "./render.js";
 
 const decoder = createRmqrDecoder({ timeBudgetMs: 0 });
 
@@ -173,7 +180,7 @@ describe(`reading an rMQR symbol from an image`, () => {
     }
   );
 
-  it.each([`R7x77`, `R9x139`, `R13x59`] as const)(
+  it.runIf(SHAPES.isOn).each([`R7x77`, `R9x139`, `R13x59`] as const)(
     `reads an %s one lengthwise round a cable, and says where its far end is, though error correction alone would make up for a flat grid that misses it`,
     (version) => {
       const placed = place(encode(version, `H`), 6);
@@ -183,17 +190,33 @@ describe(`reading an rMQR symbol from an image`, () => {
     }
   );
 
-  it(`reads a full one round a thin cable and out of focus, by taking each module from the piece of the grid that it is in the middle of`, () => {
-    for (const [version, text] of [
-      [`R9x43`, `40721531`],
-      [`R13x43`, `407215312345678901234567`]
-    ] as const) {
-      const matrix = encodeWithBwip(text, formatNamed(version, `M`));
-      const bent = wrap(place(matrix, 6), version === `R9x43` ? 0.8 : 0.7);
-      const blurred = grainy(blur(blur(blur(bent, 3), 3), 3), 6);
-      expect(decoder.decode(blurred)?.value).toBe(text);
+  it.runIf(SHAPES.isOn)(
+    `reads a full one round a thin cable and out of focus, by laying one grid over the shape of the whole`,
+    () => {
+      for (const [version, text] of [
+        [`R9x43`, `40721531`],
+        [`R13x43`, `407215312345678901234567`]
+      ] as const) {
+        const matrix = encodeWithBwip(text, formatNamed(version, `M`));
+        const bent = wrap(place(matrix, 6), version === `R9x43` ? 0.8 : 0.7);
+        const blurred = grainy(blur(blur(blur(bent, 3), 3), 3), 6);
+        expect(decoder.decode(blurred)?.value).toBe(text);
+      }
     }
-  });
+  );
+
+  it.runIf(SHAPES.isOn)(
+    `reads one aslant round a cable, though the patterns show best through a shape that is wrong and only then through the right one`,
+    () => {
+      const matrix = encodeWithBwip(`HANDOKU 7`, formatNamed(`R13x59`, `M`));
+      const image = photographWrapped(rowsOf(matrix), {
+        module: 6,
+        way: 0.3,
+        turn: 0.75
+      });
+      expect(decoder.decode(image)?.value).toBe(`HANDOKU 7`);
+    }
+  );
 
   it(`reads a long one out of focus, by letting the grid out a little at a time so that it never starts far from where it belongs`, () => {
     for (const degrees of [17, 40]) {
@@ -203,20 +226,23 @@ describe(`reading an rMQR symbol from an image`, () => {
     }
   });
 
-  it(`reads one lengthwise round a cable that has a thumb on a part of it`, () => {
-    const placed = place(encode(`R11x139`, `H`), 6);
-    const { image, corners } = placed;
-    const [{ x, y }, , far] = corners;
-    const [left, top, bottom] = [x, y, far.y].map(Math.round);
-    const held = cover(
-      image,
-      [left + 300, top - 24, left + 396, bottom + 24],
-      90
-    );
-    expect(decoder.decode(wrap({ ...placed, image: held }, 0.6))?.value).toBe(
-      TEXT
-    );
-  });
+  it.runIf(SHAPES.isOn)(
+    `reads one lengthwise round a cable that has a thumb on a part of it`,
+    () => {
+      const placed = place(encode(`R11x139`, `H`), 6);
+      const { image, corners } = placed;
+      const [{ x, y }, , far] = corners;
+      const [left, top, bottom] = [x, y, far.y].map(Math.round);
+      const held = cover(
+        image,
+        [left + 300, top - 24, left + 396, bottom + 24],
+        90
+      );
+      expect(decoder.decode(wrap({ ...placed, image: held }, 0.6))?.value).toBe(
+        TEXT
+      );
+    }
+  );
 
   it.each([128, 255])(
     `reads one with something of shade %i over five of its codewords and not over seven, because without being told where the damage is it can only repair six`,
@@ -237,7 +263,7 @@ describe(`reading an rMQR symbol from an image`, () => {
     expect(decoder.decode(image)?.value).toBe(TEXT);
   });
 
-  it(`reads one lying flat with things over the middle and the far end, which a strip that is followed piece by piece is lost under`, () => {
+  it(`reads one lying flat with things over the middle and the far end, which are no worse for one grid over all of it than damage anywhere else`, () => {
     const { image, corners } = place(encode(`R11x139`, `H`), 5);
     const [left, top, right, bottom] = [corners[0], corners[2]]
       .flatMap(({ x, y }) => [x, y])
