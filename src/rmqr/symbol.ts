@@ -570,7 +570,8 @@ const formatFromFarEnd = (
         ON_THE_WAY,
         -1,
         false,
-        expired
+        expired,
+        FEW_POINTS
       ));
       if (wrongUnder(image, fit, known) > MAX_WRONG) return null;
     }
