@@ -25,11 +25,6 @@ import {
 
 /** Certainty, in bits, that no block is accepted without at the first try: a random one would pass once in 260,000. Each further try is another chance for that, so with every doubling of them it takes a bit more. */
 const MIN_CERTAINTY = 18;
-/** How often one reading of the modules tries to repair a block, at most. */
-const TRIES = 3;
-
-/** How sure a module has to be of its colour, where 1 is as dark or as light as its neighbourhood gets, not to be passed on as doubtful. */
-const DOUBTFUL = 0.3;
 
 /** What a successful matrix decode yields. */
 export interface RmqrDecodeResult extends RmqrPayload {
@@ -133,30 +128,24 @@ const readData = (words: Uint8Array, format: Format): RmqrPayload | null => {
   return readRmqrBitstream(Uint8Array.from(bits), format);
 };
 
-/** Repair one block, which has been tried so often `before`. `null` if that cannot be done, or not so that it can be vouched for. */
+/**
+ * Repair one block, which has been tried so often `before`. `null` if that cannot be done, or not so that it can be vouched for.
+ *
+ * `marked` are the codewords that a caller knows to be damaged, by their place in the block.
+ */
 const repair = (
   words: Uint8Array,
-  trust: Float32Array,
+  marked: readonly number[],
   checks: number,
   before: number
 ): Uint8Array | null => {
-  const doubtful = Array.from(words.keys())
-    .filter((i) => trust[i] < DOUBTFUL)
-    .toSorted((a, b) => trust[a] - trust[b])
-    .slice(0, checks);
-  // Without the erasures first. They are guesses, and a block that can do without them has more left to vouch for it.
-  const half = doubtful.slice(0, doubtful.length >> 1);
-  const guesses = [[], half, doubtful].filter(
-    ({ length }, i, all) => i === 0 || length > all[i - 1].length
-  );
-  for (const [i, erasures] of guesses.entries()) {
-    const block = words.slice();
-    const errors = repairBlock(block, checks, erasures);
-    if (errors < 0) continue;
-    const bits = certainty(words.length, checks, erasures.length, errors);
-    if (bits >= MIN_CERTAINTY + Math.log2(before + i + 1)) return block;
-  }
-  return null;
+  const floor = MIN_CERTAINTY + Math.log2(before + 1);
+  const left = (erasures: number, errors: number): number =>
+    certainty(words.length, checks, erasures, errors);
+  // Each takes from what vouches for the block, so no more are given up than leave enough. The rest are taken as they were read.
+  const erasures = marked.filter((_, i) => left(i + 1, 0) >= floor);
+  const errors = repairBlock(words, checks, erasures);
+  return errors >= 0 && left(erasures.length, errors) >= floor ? words : null;
 };
 
 /** The digit of the symbology identifier. */
@@ -167,31 +156,32 @@ const variantOf = ({ fnc1, segments }: RmqrPayload): number =>
 /**
  * Read the data of an upright symbol whose format is known.
  *
- * `soft` is how dark each module is: positive for dark, and near zero for one that could be either. `readings` is how often the same symbol has been sampled and come to nothing.
+ * `soft` is how dark each module is: positive for dark. `readings` is how often the same symbol has been sampled and come to nothing. `unreliable` is the mask that `decodeRmqr` takes, for the symbol upright.
  */
 export const decodeData = (
   soft: Float32Array,
   format: Format,
-  readings = 0
+  readings = 0,
+  unreliable?: Uint8Array
 ): RmqrDecodeResult | null => {
   const { size, level, index } = format;
   const { data: modules, flipped } = planOf(size);
   const words = new Uint8Array(modules.length >> 3);
-  const trust = new Float32Array(words.length).fill(Infinity);
+  const marked = new Set<number>();
   // Up to seven modules at the end are left over.
   for (let i = 0; i < words.length * 8; i++) {
-    const value = soft[modules[i]];
-    if (value > 0 !== (flipped[i] === 1)) words[i >> 3] |= 0x80 >> (i % 8);
-    trust[i >> 3] = Math.min(trust[i >> 3], Math.abs(value));
+    const isDark = soft[modules[i]] > 0;
+    if (isDark !== (flipped[i] === 1)) words[i >> 3] |= 0x80 >> (i % 8);
+    if (unreliable?.[modules[i]] === 1) marked.add(i >> 3);
   }
 
   const blocks = blocksOf(format);
   for (const places of shareOut(blocks)) {
     const repaired = repair(
       Uint8Array.from(places, (place) => words[place]),
-      Float32Array.from(places, (place) => trust[place]),
+      Array.from(places.keys()).filter((i) => marked.has(places[i])),
       blocks.checks,
-      TRIES * readings
+      readings
     );
     if (repaired === null) return null;
     for (const [i, place] of places.entries()) words[place] = repaired[i];
@@ -240,7 +230,7 @@ const sizeOf = (rows: number, columns: number): Size | undefined =>
  *
  * `matrix` is the whole symbol without a quiet zone, whichever way it is turned and also in a mirror: the corner that has the finder says which way that is.
  *
- * `unreliable` marks modules the imaging layer could not read confidently, as a mask the same shape as `matrix` where 1 marks "do not trust this". Knowing where the damage is lets a symbol repair up to twice as much of it, short of the check codewords that are kept to vouch for the result.
+ * `unreliable` marks modules that are known to be damaged, as a mask the same shape as `matrix` where 1 marks "do not trust this". A codeword with such a module is worked out from the others, which costs half as much as finding a wrong one, so a symbol can repair up to twice as much, short of the check codewords that are kept to vouch for the result. Where more are marked than that allows, only the first are left out. A mark on a codeword that was right costs as much as one on damage.
  *
  * Returns `null` for anything unreadable.
  */
@@ -257,21 +247,20 @@ export const decodeRmqr = (
   // Of a strip, the finder can only be at one of the four corners.
   const [best] = [0, 1, 2, 3]
     .map((corner) => {
-      const soft = Float32Array.from({ length: rows * columns }, (_, i) => {
+      const from = Array.from({ length: rows * columns }, (_, i) => {
         const x = i % columns;
         const y = Math.trunc(i / columns);
         const along = corner % 2 === 0 ? x : columns - 1 - x;
         const down = corner < 2 ? y : rows - 1 - y;
-        const from = isUpright ? down * width + along : along * width + down;
-        return (
-          (bits[from] === 1 ? 1 : -1) * (unreliable?.[from] === 1 ? 0.1 : 1)
-        );
+        return isUpright ? down * width + along : along * width + down;
       });
-      return { soft, wrong: shareWrong(soft, known) };
+      const soft = Float32Array.from(from, (i) => (bits[i] === 1 ? 1 : -1));
+      return { from, soft, wrong: shareWrong(soft, known) };
     })
     .toSorted((a, b) => a.wrong - b.wrong);
   if (best.wrong > MAX_WRONG_KNOWN) return null;
 
   const format = readFormat(best.soft, size);
-  return format && decodeData(best.soft, format);
+  const mask = unreliable && Uint8Array.from(best.from, (i) => unreliable[i]);
+  return format && decodeData(best.soft, format, 0, mask);
 };

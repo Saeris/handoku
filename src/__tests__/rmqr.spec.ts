@@ -425,65 +425,54 @@ describe(`the damage an rMQR symbol survives`, () => {
       expect(known(5)).toBeUndefined();
     });
 
-    it(`and takes more of it with every try, because each is another chance for random modules to pass`, () => {
-      // Two that are known and two that are not leave 18.2 bits, and that is only found out at the third try.
-      const { damaged, mask } = damage(
-        matrix,
-        words.slice(0, 2),
-        2,
-        randoms(7)
-      );
-      const { damaged: more } = damage(
-        damaged,
-        words.slice(2, 4),
-        2,
-        randoms(8)
-      );
-      expect(decodeRmqr(more, mask)).toBeNull();
-      // Four in known places leave 24, found out at the third try as well: enough, unless the symbol was read often before.
-      const four = damage(matrix, words, 4, randoms(9));
-      const soft = surely(four.damaged).map(
-        (value, i) => value * (four.mask[i] === 1 ? 0.1 : 1)
-      );
-      expect(decodeData(soft, small, 20)?.value).toBe(SHORT);
-      expect(decodeData(soft, small, 30)).toBeNull();
+    it(`and takes more of it with every reading that came to nothing, because each is another chance for random modules to pass`, () => {
+      // Three wrong ones of 13 leave 23.8 bits, which are enough until there were 57 readings.
+      const { damaged } = damage(matrix, words, 3, randoms(7));
+      expect(decodeData(surely(damaged), small, 50)?.value).toBe(SHORT);
+      expect(decodeData(surely(damaged), small, 60)).toBeNull();
     });
 
-    it(`by the least sure of its codewords first, because in glare or blur all of them are in doubt and most are right`, () => {
-      const { damaged } = damage(matrix, words.slice(9), 4, randoms(12));
-      const soft = surely(damaged);
-      for (const [i, modules] of words.entries()) {
-        // Three of the wrong ones are the least sure of all, and the fourth is no less sure than those that are right.
-        for (const module of modules) soft[module] *= i < 10 ? 0.2 : 0.05;
-      }
-      expect(decodeData(soft, small)?.value).toBe(SHORT);
+    it(`so that no more is left out than leaves enough, and what else is marked is taken as it was read, because it may be right`, () => {
+      const everything = new Uint8Array(matrix.bits.length).fill(1);
+      const read = (from: number): string | undefined => {
+        const { damaged } = damage(
+          matrix,
+          words.slice(from, from + 4),
+          4,
+          randoms(9)
+        );
+        return decodeRmqr(damaged, everything)?.value;
+      };
+      // Four can be left out, and those are the first.
+      expect(read(0)).toBe(SHORT);
+      expect(read(4)).toBeUndefined();
     });
+  });
 
-    it(`and a module a fifth as dark as its surroundings get is in doubt, because blur seldom leaves any at nothing`, () => {
-      const { damaged, mask } = damage(matrix, words, 4, randoms(13));
-      const soft = (sure: number): Float32Array =>
-        surely(damaged).map((value, i) => value * (mask[i] === 1 ? sure : 1));
-      expect(decodeData(soft(0.2), small)?.value).toBe(SHORT);
-      expect(decodeData(soft(0.6), small)).toBeNull();
-    });
-
-    it(`without what is in doubt if it can be, because that is only a guess at where the damage is`, () => {
-      // WHY: these two differ in nine codewords. With four of the first changed to the second and the other five marked, believing the marks gives the second.
-      const smallest = formatNamed(`R11x27`, `M`);
-      const [first, second] = [`4207`, `0007`].map((text) =>
-        encodeWithBwip(text, smallest)
-      );
-      const differing = firstBlockOf(smallest).filter((modules) =>
-        modules.some((module) => first.bits[module] !== second.bits[module])
-      );
-      expect(differing).toHaveLength(9);
-      const bits = first.bits.slice();
-      const mask = new Uint8Array(bits.length);
-      for (const module of differing.slice(0, 4).flat()) {
-        bits[module] = second.bits[module];
-      }
-      for (const module of differing.slice(4).flat()) mask[module] = 1;
-      expect(decodeRmqr({ ...first, bits }, mask)?.value).toBe(`4207`);
-    });
+  it(`is found by the marks in every way of lying, because they are in the places of the modules as they were given`, () => {
+    const matrix = encodeWithBwip(SHORT, format);
+    const { damaged, mask } = damage(
+      matrix,
+      firstBlockOf(format),
+      blocksOf(format).checks - 3,
+      randoms(23)
+    );
+    const { width, height, bits } = damaged;
+    const from = Array.from(bits.keys());
+    const lying = [
+      from.toReversed(),
+      // On its side, and in a mirror.
+      from.map((i) => (i % height) * width + Math.trunc(i / height))
+    ];
+    for (const [i, places] of lying.entries()) {
+      const turned = {
+        width: i === 0 ? width : height,
+        height: i === 0 ? height : width,
+        bits: Uint8Array.from(places, (place) => bits[place])
+      };
+      const marks = Uint8Array.from(places, (place) => mask[place]);
+      expect(decodeRmqr(turned, marks)?.value).toBe(SHORT);
+      expect(decodeRmqr(turned)).toBeNull();
+    }
   });
 });

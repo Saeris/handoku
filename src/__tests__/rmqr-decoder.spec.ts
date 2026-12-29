@@ -218,6 +218,20 @@ describe(`reading an rMQR symbol from an image`, () => {
     );
   });
 
+  it.each([128, 255])(
+    `reads one with something of shade %i over five of its codewords and not over seven, because without being told where the damage is it can only repair six`,
+    (shade) => {
+      const { image, corners } = place(encode(`R11x43`), 5);
+      const [{ x, y }] = corners;
+      const read = (columns: number): string | undefined =>
+        decoder.decode(
+          cover(image, [x + 70, y + 5, x + 70 + columns * 5, y + 50], shade)
+        )?.value;
+      expect(read(3)).toBe(TEXT);
+      expect(read(5)).toBeUndefined();
+    }
+  );
+
   it(`reads one that leans away in an image cut close round it, which is shorter than its near end makes the strip out to be`, () => {
     const { image } = place(encode(`R7x77`), 5, 0, [0.4, -0.4, -0.4, 0.4], 2);
     expect(decoder.decode(image)?.value).toBe(TEXT);
