@@ -363,10 +363,17 @@ const reachesEnd = (image: GrayImage, fit: Fit, format: Format): boolean => {
   );
 };
 
+/** How far it got with one finder. */
+interface Progress {
+  /** How often modules were decoded and came to nothing. */
+  readings: number;
+}
+
 /** Decode the modules once they have been sampled, as they are and then with blur taken out. */
 const readModules = (
   grays: Float32Array,
-  format: Format
+  format: Format,
+  progress: Progress
 ): RmqrDecodeResult | null => {
   const across = format.size.columns + 2;
   const down = format.size.rows + 2;
@@ -375,7 +382,7 @@ const readModules = (
   for (const soft of [plain, sharp]) {
     const symbol = inner(soft, format.size);
     const sure = readFormat(symbol, format.size);
-    const payload = sure && decodeData(symbol, sure);
+    const payload = sure && decodeData(symbol, sure, progress.readings++);
     if (payload !== null) return payload;
   }
   return null;
@@ -388,6 +395,7 @@ const readStrip = (
   format: Format,
   isMirrored: boolean,
   contrast: number,
+  progress: Progress,
   expired: () => boolean
 ): Reading | null => {
   const { columns, rows } = format.size;
@@ -406,14 +414,18 @@ const readStrip = (
   const flat = layGrid(image, first, format, columns + 2, contrast, expired);
   const readFlat = (): Reading | null => {
     if (flat === null || expired()) return null;
-    const payload = readModules(sample(image, flat), format);
+    const payload = readModules(sample(image, flat), format, progress);
     return payload && reading(payload, (x, y) => project(flat.grid, x, y));
   };
   const readBent = (): Reading | null => {
     if (expired()) return null;
     const place = followStrip(image, first, format, contrast, expired);
     if (place === null || expired()) return null;
-    const payload = readModules(sampleStrip(image, place, format), format);
+    const payload = readModules(
+      sampleStrip(image, place, format),
+      format,
+      progress
+    );
     return payload && reading(payload, place);
   };
   // Error correction can make up for a flat grid that misses the far end of a bent strip, but the corners would be wrong.
@@ -555,13 +567,22 @@ export const readSymbol = (
 
   const plain = softModules(sample(image, around), AROUND);
   const sharp = sharpen(plain, AROUND_COLOURS, AROUND);
+  const progress: Progress = { readings: 0 };
   const tried = new Set<string>();
   const attempt = (format: Format, way: Way, from: Fit): Reading | null => {
     const name = `${format.index} ${way.isMirrored} ${way.quarters}`;
     if (tried.has(name) || expired()) return null;
     tried.add(name);
     if (!hasRoomFor(image, from, format.size)) return null;
-    return readStrip(image, from, format, way.isMirrored, contrast, expired);
+    return readStrip(
+      image,
+      from,
+      format,
+      way.isMirrored,
+      contrast,
+      progress,
+      expired
+    );
   };
   for (const { found } of [readAround(plain), readAround(sharp)]) {
     for (const guess of found) {

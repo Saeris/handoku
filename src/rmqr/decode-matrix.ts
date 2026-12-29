@@ -23,8 +23,10 @@ import {
   type Size
 } from "./layout.js";
 
-/** Certainty, in bits, that no block is accepted without: a random one would pass once in 260,000 tries. */
+/** Certainty, in bits, that no block is accepted without at the first try: a random one would pass once in 260,000. Each further try is another chance for that, so with every doubling of them it takes a bit more. */
 const MIN_CERTAINTY = 18;
+/** How often one reading of the modules tries to repair a block, at most. */
+const TRIES = 3;
 
 /** How sure a module has to be of its colour, where 1 is as dark or as light as its neighbourhood gets, not to be passed on as doubtful. */
 const DOUBTFUL = 0.3;
@@ -131,11 +133,12 @@ const readData = (words: Uint8Array, format: Format): RmqrPayload | null => {
   return readRmqrBitstream(Uint8Array.from(bits), format);
 };
 
-/** Repair one block. `null` if that cannot be done, or not so that it can be vouched for. */
+/** Repair one block, which has been tried so often `before`. `null` if that cannot be done, or not so that it can be vouched for. */
 const repair = (
   words: Uint8Array,
   trust: Float32Array,
-  checks: number
+  checks: number,
+  before: number
 ): Uint8Array | null => {
   const doubtful = Array.from(words.keys())
     .filter((i) => trust[i] < DOUBTFUL)
@@ -146,12 +149,12 @@ const repair = (
   const guesses = [[], half, doubtful].filter(
     ({ length }, i, all) => i === 0 || length > all[i - 1].length
   );
-  for (const erasures of guesses) {
+  for (const [i, erasures] of guesses.entries()) {
     const block = words.slice();
     const errors = repairBlock(block, checks, erasures);
     if (errors < 0) continue;
     const bits = certainty(words.length, checks, erasures.length, errors);
-    if (bits >= MIN_CERTAINTY) return block;
+    if (bits >= MIN_CERTAINTY + Math.log2(before + i + 1)) return block;
   }
   return null;
 };
@@ -164,11 +167,12 @@ const variantOf = ({ fnc1, segments }: RmqrPayload): number =>
 /**
  * Read the data of an upright symbol whose format is known.
  *
- * `soft` is how dark each module is: positive for dark, and near zero for one that could be either.
+ * `soft` is how dark each module is: positive for dark, and near zero for one that could be either. `readings` is how often the same symbol has been sampled and come to nothing.
  */
 export const decodeData = (
   soft: Float32Array,
-  format: Format
+  format: Format,
+  readings = 0
 ): RmqrDecodeResult | null => {
   const { size, level, index } = format;
   const { data: modules, flipped } = planOf(size);
@@ -186,7 +190,8 @@ export const decodeData = (
     const repaired = repair(
       Uint8Array.from(places, (place) => words[place]),
       Float32Array.from(places, (place) => trust[place]),
-      blocks.checks
+      blocks.checks,
+      TRIES * readings
     );
     if (repaired === null) return null;
     for (const [i, place] of places.entries()) words[place] = repaired[i];

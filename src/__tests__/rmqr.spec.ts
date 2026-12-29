@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { decodeRmqr } from "../rmqr/decode-matrix.js";
+import { decodeData, decodeRmqr } from "../rmqr/decode-matrix.js";
 import {
   FIELD_MODULES,
   FORMATS,
@@ -86,6 +86,10 @@ const quarter = (turned: BitMatrix): BitMatrix => ({
     return turned.bits[(turned.height - 1 - x) * turned.width + y];
   })
 });
+
+/** How dark each module is, where all are as sure as can be. */
+const surely = ({ bits }: BitMatrix): Float32Array =>
+  Float32Array.from(bits, (bit) => (bit === 1 ? 1 : -1));
 
 /** Change some of these codewords by at least one module each. */
 const damage = (
@@ -210,7 +214,7 @@ describe(`an rMQR symbol`, () => {
     ).toBeNull();
   });
 
-  it(`is nothing when a third of the modules that are the same in all of its size are wrong, though its data is sound`, () => {
+  it(`is nothing when more than a quarter of the modules that are the same in all of its size are wrong, though its data is sound`, () => {
     // WHY: in what is no symbol at all half of them are, and there is nothing else to say so before the check codewords.
     const random = randoms(23);
     const matrix = encodeWithBwip(SHORT, formatNamed(`R13x77`, `M`));
@@ -221,8 +225,8 @@ describe(`an rMQR symbol`, () => {
       .map(([place]) => place);
     const some = (share: number): number[] =>
       shuffled(known, random).slice(0, share * known.length);
-    expect(decodeRmqr(flipAt(matrix, some(0.33)))).toBeNull();
-    expect(decodeRmqr(flipAt(matrix, some(0.15)))?.value).toBe(SHORT);
+    expect(decodeRmqr(flipAt(matrix, some(0.28)))).toBeNull();
+    expect(decodeRmqr(flipAt(matrix, some(0.2)))?.value).toBe(SHORT);
   });
 
   it(`holds Kanji, two bytes of Shift JIS to a character`, () => {
@@ -236,6 +240,22 @@ describe(`an rMQR symbol`, () => {
       value: `点茗点茗`,
       segments: [{ mode: `kanji` }]
     });
+  });
+
+  it(`holds a character of Kanji in every size and level, each of which counts them with a number of bits of its own`, () => {
+    const character = Buffer.from([0x93, 0x5f]).toString(`latin1`);
+    for (const format of EVERY) {
+      const matrix = encodeWithBwip(character, format, {
+        suppresskanjimode: false,
+        binarytext: true
+      });
+      const { value, segments } = decodeRmqr(matrix) ?? {};
+      expect({ name: nameOf(format), value, segments }).toMatchObject({
+        name: nameOf(format),
+        value: `点`,
+        segments: [{ mode: `kanji` }]
+      });
+    }
   });
 
   it(`changes mode in the middle, as encoders do to make a text fit`, () => {
@@ -326,12 +346,19 @@ describe(`the format of an rMQR symbol`, () => {
   ] as const)(
     `does not make a full %s-H symbol of %s read as %s when both of its fields say M, though nothing in it looks damaged`,
     (version, text, _wrong) => {
-      // WHY: in five sizes the check codewords of level M are among those of level H. Read as M, such a symbol is sound, and its last data are really checks. Without a rule for it 728 of 300,000 full and half full symbols read as something else.
+      // WHY: in 11 of the 32 sizes the check codewords of level M are among those of level H. Read as M, such a symbol is sound, and its last data are really checks. Without a rule for it 728 of 300,000 full and half full symbols read as something else.
       const format = formatNamed(version, `H`);
       const matrix = encodeWithBwip(text, format);
       expect(decodeRmqr(matrix)?.value).toBe(text);
       const swapped = withFormat(matrix, format.index - FORMATS / 2);
       expect(decodeRmqr(swapped)).toBeNull();
+      // Nor when a codeword is damaged, which level M repairs before anybody can see what the symbol was.
+      const random = randoms(31);
+      const words = firstBlockOf(formatNamed(version, `M`));
+      for (let round = 0; round < 20; round++) {
+        const { damaged } = damage(swapped, words, 1, random);
+        expect(decodeRmqr(damaged)).toBeNull();
+      }
     }
   );
 
@@ -379,5 +406,84 @@ describe(`the damage an rMQR symbol survives`, () => {
     for (let round = 0; round < 500; round++) {
       expect(decodeRmqr(scrambleData(matrix, small, random), mask)).toBeNull();
     }
+  });
+
+  describe(`is judged by what is left to vouch for the text`, () => {
+    // One block of 13 codewords, 7 of them checks.
+    const small = formatNamed(`R7x43`, `M`);
+    const matrix = encodeWithBwip(SHORT, small);
+    const words = firstBlockOf(small);
+
+    it(`which takes 18 bits, because at 16 random modules would pass for a text once in 65,000 looks`, () => {
+      const random = randoms(41);
+      const known = (count: number): string | undefined => {
+        const { damaged, mask } = damage(matrix, words, count, random);
+        return decodeRmqr(damaged, mask)?.value;
+      };
+      // Each codeword in doubt takes 8 bits from the 56 of the checks.
+      expect(known(4)).toBe(SHORT);
+      expect(known(5)).toBeUndefined();
+    });
+
+    it(`and takes more of it with every try, because each is another chance for random modules to pass`, () => {
+      // Two that are known and two that are not leave 18.2 bits, and that is only found out at the third try.
+      const { damaged, mask } = damage(
+        matrix,
+        words.slice(0, 2),
+        2,
+        randoms(7)
+      );
+      const { damaged: more } = damage(
+        damaged,
+        words.slice(2, 4),
+        2,
+        randoms(8)
+      );
+      expect(decodeRmqr(more, mask)).toBeNull();
+      // Four in known places leave 24, found out at the third try as well: enough, unless the symbol was read often before.
+      const four = damage(matrix, words, 4, randoms(9));
+      const soft = surely(four.damaged).map(
+        (value, i) => value * (four.mask[i] === 1 ? 0.1 : 1)
+      );
+      expect(decodeData(soft, small, 20)?.value).toBe(SHORT);
+      expect(decodeData(soft, small, 30)).toBeNull();
+    });
+
+    it(`by the least sure of its codewords first, because in glare or blur all of them are in doubt and most are right`, () => {
+      const { damaged } = damage(matrix, words.slice(9), 4, randoms(12));
+      const soft = surely(damaged);
+      for (const [i, modules] of words.entries()) {
+        // Three of the wrong ones are the least sure of all, and the fourth is no less sure than those that are right.
+        for (const module of modules) soft[module] *= i < 10 ? 0.2 : 0.05;
+      }
+      expect(decodeData(soft, small)?.value).toBe(SHORT);
+    });
+
+    it(`and a module a fifth as dark as its surroundings get is in doubt, because blur seldom leaves any at nothing`, () => {
+      const { damaged, mask } = damage(matrix, words, 4, randoms(13));
+      const soft = (sure: number): Float32Array =>
+        surely(damaged).map((value, i) => value * (mask[i] === 1 ? sure : 1));
+      expect(decodeData(soft(0.2), small)?.value).toBe(SHORT);
+      expect(decodeData(soft(0.6), small)).toBeNull();
+    });
+
+    it(`without what is in doubt if it can be, because that is only a guess at where the damage is`, () => {
+      // WHY: these two differ in nine codewords. With four of the first changed to the second and the other five marked, believing the marks gives the second.
+      const smallest = formatNamed(`R11x27`, `M`);
+      const [first, second] = [`4207`, `0007`].map((text) =>
+        encodeWithBwip(text, smallest)
+      );
+      const differing = firstBlockOf(smallest).filter((modules) =>
+        modules.some((module) => first.bits[module] !== second.bits[module])
+      );
+      expect(differing).toHaveLength(9);
+      const bits = first.bits.slice();
+      const mask = new Uint8Array(bits.length);
+      for (const module of differing.slice(0, 4).flat()) {
+        bits[module] = second.bits[module];
+      }
+      for (const module of differing.slice(4).flat()) mask[module] = 1;
+      expect(decodeRmqr({ ...first, bits }, mask)?.value).toBe(`4207`);
+    });
   });
 });
