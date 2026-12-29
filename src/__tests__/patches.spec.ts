@@ -142,11 +142,17 @@ describe(`repairing blocks as if something lay over the symbol`, () => {
       expect(follow(FIRST, wrongAt(...BESIDE, 14))[1]).toBeUndefined();
     });
 
-    it(`does not begin once time is up, because a large symbol has dozens of blocks to try`, () => {
+    it(`does not go through the blocks once time is up, because a large symbol has dozens of them`, () => {
       const field = newField();
-      const blocks = [FIRST, wrongAt(...BESIDE)];
-      repair(blocks, field, () => true, [REPAIRED]);
+      const blocks = [
+        FIRST,
+        ...Array.from({ length: 8 }, () => wrongAt(...BESIDE))
+      ];
+      let looks = 0;
+      repair(blocks, field, () => ++looks > 0, [REPAIRED]);
       expect(field.steps).toBe(0);
+      // Once here, and once before guessing.
+      expect(looks).toBeLessThanOrEqual(2);
     });
   });
 
