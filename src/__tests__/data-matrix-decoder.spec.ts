@@ -190,7 +190,7 @@ describe(`reading a Data Matrix from an image`, () => {
     }
   );
 
-  it(`goes on bending the grid while the symbol will not read, because the finder alone does not say how far the middle is out`, () => {
+  it(`reads a small one round a bottle, whose finder and timing are all there is to say how far the middle is out`, () => {
     const wrapped = wrap(place(encode(`18x18`), 6), 0.8);
     expect(decoder.decode(wrapped)?.value).toBe(TEXT);
   });

@@ -5,8 +5,22 @@
  */
 
 import { softModules } from "../qr/soft-modules.js";
-import { readEachWay, shareWrong, type Leftovers } from "../readings.js";
+import { shareWrong, type Leftovers } from "../readings.js";
 import type { Attempts } from "../patches.js";
+import {
+  GUESS_COST,
+  gridThrough,
+  layShapes,
+  outlineGrid,
+  pairsOf,
+  placeOn,
+  sampleGrid,
+  settleOutwards,
+  type Grid,
+  type Landmark,
+  type Layer,
+  type Pairs
+} from "../shapes.js";
 import type { GrayImage, Point } from "../types.js";
 import { decodeModules, type DataMatrixDecodeResult } from "./decode-matrix.js";
 import type { Legs } from "./finder.js";
@@ -20,7 +34,6 @@ import {
 } from "./grid.js";
 import { sharpen } from "./sharpen.js";
 import type { SymbolSize } from "./sizes.js";
-import { bendToFinder, bendToModules, flatWarp, sampleWarped } from "./warp.js";
 import { followTiming, type TimingEdge } from "./timing.js";
 
 /** A symbol that was read, and where it is. */
@@ -41,6 +54,8 @@ const MIN_FIT = 0.38;
 const MOST_GAIN = 0.15;
 /** The share of the finder's modules, solid and alternating, that may read as the wrong colour: 4 of the 36 in a 10x10, 11 of the 92 in a 24x24. */
 const MAX_WRONG = 0.12;
+/** The same through a bent grid: one of the 36, and 4 of the 92. The best of many grids makes some of what is wrong look right, a solid line where an alternating edge belongs among it. */
+const MAX_WRONG_BENT = 0.05;
 
 const distance = (a: Point, b: Point): number =>
   Math.hypot(b.x - a.x, b.y - a.y);
@@ -231,13 +246,14 @@ const flip = (soft: Float32Array, side: number): Float32Array => {
 const decodeSoft = (
   soft: Float32Array,
   size: SymbolSize,
+  cost: number,
   expired: () => boolean,
   attempts?: Attempts
 ): DataMatrixDecodeResult | null =>
   decodeModules(
     Uint8Array.from(soft, (value) => (value > 0 ? 1 : 0)),
     size,
-    { attempts, expired }
+    { attempts, cost, expired }
   );
 
 /** A size with the grid that suits it, and the edges that led to it. */
@@ -305,15 +321,70 @@ const fitGrid = (
   return best === null || best.fit.score < MIN_FIT ? null : best;
 };
 
-/** How dark each module seems, and the share of the finder that seems wrong. */
+/** The modules under a grid by how dark each seems, and the share of the finder that seems wrong. */
 interface Attempt {
   readonly soft: Float32Array;
   readonly wrong: number;
+  readonly grid: Grid;
 }
 
-/** Rounds of bending the grid to a symbol that would not read flat, and the share of the finder that may be wrong for it to be worth that. */
-const MAX_BENDS = 4;
+/** Bent grids to read a symbol through that would not read flat, and the share of the finder that may be wrong in the flat one for it to be worth that. */
+const MOST_BENT = 4;
 const MAX_BENT = 0.3;
+/** How well what is printed on every symbol has to show through a bent grid for it to be read. */
+const MIN_SHOWN = 0.4;
+/** The most pairs a grid is settled on. */
+const MOST_PAIRS = 400;
+
+const PAIRS = new Map<SymbolSize, Pairs>();
+const pairsFor = (size: SymbolSize): Pairs => {
+  const made = PAIRS.get(size);
+  if (made !== undefined) return made;
+  const { columns, rows } = size;
+  const known = knownModules(size);
+  const pairs = pairsOf(
+    size,
+    // Every symbol has a quiet zone, and half of what holds the solid edges is that it is light.
+    (x, y) =>
+      x < 0 || y < 0 || x >= columns || y >= rows ? 0 : known[y * columns + x],
+    MOST_PAIRS
+  );
+  PAIRS.set(size, pairs);
+  return pairs;
+};
+
+/** Lays a symbol by its corners and by where one module gives way to the next along the alternating edges, which says how it is spread along each side. */
+const createLayer = (
+  image: GrayImage,
+  { size, isMirrored, fit, edges }: Fitted,
+  contrast: number,
+  expired: () => boolean
+): Layer => {
+  const { columns, rows } = size;
+  const { fromFirst, fromSecond } = edges;
+  const top = allOf(isMirrored ? fromSecond : fromFirst, columns) ?? [];
+  const right = allOf(isMirrored ? fromFirst : fromSecond, rows) ?? [];
+  const [topLeft, topRight, bottomRight, bottomLeft] = fit.corners;
+  const landmarks: Landmark[] = [
+    { column: 0, row: 0, ...topLeft },
+    { column: columns, row: 0, ...topRight },
+    { column: columns, row: rows, ...bottomRight },
+    { column: 0, row: rows, ...bottomLeft },
+    // Each was followed along the middle of its modules, the one on the right from the bottom up.
+    ...top.map((at, i) => ({ column: i + 1, row: 0.5, ...at })),
+    ...right.map((at, i) => ({
+      column: columns - 0.5,
+      row: rows - i - 1,
+      ...at
+    }))
+  ];
+  return (shape) => {
+    const grid = gridThrough(size, shape, landmarks);
+    return (
+      grid && settleOutwards(image, grid, [pairsFor(size)], contrast, expired)
+    );
+  };
+};
 
 /** Read the symbol that has these legs, or return `null` if they are not a symbol's or it is past reading. */
 export const readSymbol = (
@@ -329,89 +400,103 @@ export const readSymbol = (
   if (fitted === null || expired()) return null;
 
   const { size, isMirrored, fit } = fitted;
+  const { columns, rows } = size;
   const [topLeft, topRight, bottomRight, bottomLeft] = fit.corners;
   const known = knownModules(size);
+  const flat = gridThrough(size, null, [
+    { column: 0, row: 0, ...topLeft },
+    { column: columns, row: 0, ...topRight },
+    { column: columns, row: rows, ...bottomRight },
+    { column: 0, row: rows, ...bottomLeft }
+  ]);
+  if (flat === null) return null;
 
-  const corners: Corners = isMirrored
-    ? [topLeft, bottomLeft, bottomRight, topRight]
-    : [topLeft, topRight, bottomRight, bottomLeft];
-  const leaveSoft = (soft: Float32Array, found: Corners): void => {
-    const wrong = shareWrong(soft, known);
-    if (wrong > MAX_WRONG) return;
-    leftovers.leave(wrong, (attempts, isLate) => {
-      const payload = decodeSoft(soft, size, isLate, attempts);
-      return payload && { payload, corners: found };
-    });
+  /** The corners of a symbol read through this grid, or of its mirror image, which has its own top left where the grid has its bottom right. */
+  const outline = (
+    grid: Grid,
+    isFlipped: boolean,
+    isLate: () => boolean
+  ): Corners => {
+    const layer = createLayer(image, fitted, contrast, isLate);
+    const settled = grid === flat ? layer(null) : null;
+    const shown = settled && outlineGrid([layer], settled, isLate);
+    // Where it is flat, the corners were moved one by one to where the patterns show best.
+    const seen = shown?.shape ? shown : grid;
+    const a = placeOn(seen, 0, 0);
+    const b = placeOn(seen, columns, 0);
+    const c = placeOn(seen, columns, rows);
+    const d = placeOn(seen, 0, rows);
+    if (isFlipped) return [c, d, a, b];
+    return isMirrored ? [a, d, c, b] : [a, b, c, d];
   };
 
-  /** Read the modules under a grid, keeping what came nearest to a symbol for later. */
-  let likeliest: Attempt | null = null;
-  const attempt = (grays: Float32Array): DataMatrixDecodeResult | null =>
-    readEachWay(
-      grays,
-      {
-        judge: (seen) => judgeModules(seen, size),
-        sharpen: (plain) => sharpen(plain, known, size.columns),
-        decode: (soft) => {
-          const wrong = shareWrong(soft, known);
-          if (likeliest === null || wrong < likeliest.wrong) {
-            likeliest = { soft, wrong };
-          }
-          return wrong > MAX_WRONG ? null : decodeSoft(soft, size, expired);
-        },
-        leave: (soft) => leaveSoft(soft, corners)
-      },
-      expired
-    );
+  /** Read modules that were taken through a grid, or keep them for later. */
+  const readModules = (
+    { soft, wrong, grid }: Attempt,
+    isFlipped: boolean,
+    cost: number,
+    kept: Leftovers<Reading>,
+    isLate: () => boolean
+  ): Reading | null => {
+    if (wrong > (cost === 0 ? MAX_WRONG : MAX_WRONG_BENT)) return null;
+    const read = (
+      isOver: () => boolean,
+      attempts?: Attempts
+    ): Reading | null => {
+      const payload = decodeSoft(soft, size, cost, isOver, attempts);
+      return payload && { payload, corners: outline(grid, isFlipped, isOver) };
+    };
+    const reading = read(isLate);
+    if (reading === null) {
+      kept.leave(wrong, (attempts, isOver) => read(isOver, attempts));
+    }
+    return reading;
+  };
 
-  let warp = flatWarp(size);
-  let payload = attempt(sampleWarped(image, size, fit.grid, warp));
-  // Something that lies over a symbol leaves the grid as good as it was, and bending that takes longer than this.
-  const covered = payload === null ? leftovers.retry(expired, 1) : null;
-  if (covered !== null) return covered;
-  for (let round = 0; round < MAX_BENDS; round++) {
-    const best = likeliest as Attempt | null;
-    if (payload !== null || best === null || best.wrong > MAX_BENT) break;
-    const bent =
-      round === 0
-        ? bendToFinder(
-            image,
-            size,
-            fit.grid,
-            known,
-            {
-              top: allOf(
-                fitted.isMirrored
-                  ? fitted.edges.fromSecond
-                  : fitted.edges.fromFirst,
-                size.columns
-              ),
-              right: allOf(
-                fitted.isMirrored
-                  ? fitted.edges.fromFirst
-                  : fitted.edges.fromSecond,
-                size.rows
-              )
-            },
-            expired
-          )
-        : bendToModules(image, size, fit.grid, warp, best.soft, known, expired);
-    if (bent === null) return null;
-    warp = bent;
-    payload = attempt(sampleWarped(image, size, fit.grid, warp));
-  }
-  if (payload !== null) return { payload, corners };
+  /** Read a symbol through each of these grids until one reads, and then through the best as a mirror image. */
+  const readThrough = (
+    grids: readonly Grid[],
+    cost: number,
+    kept: Leftovers<Reading>,
+    isLate: () => boolean
+  ): { readonly reading: Reading | null; readonly wrong: number } => {
+    const attempts: Attempt[] = [];
+    for (const grid of grids) {
+      if (isLate()) break;
+      const plain = judgeModules(sampleGrid(image, grid), size);
+      for (const isSharpened of [false, true]) {
+        if (isLate()) break;
+        const soft = isSharpened ? sharpen(plain, known, columns) : plain;
+        const attempt = { soft, wrong: shareWrong(soft, known), grid };
+        const reading = readModules(attempt, false, cost, kept, isLate);
+        if (reading !== null) return { reading, wrong: attempt.wrong };
+        attempts.push(attempt);
+      }
+    }
+    if (attempts.length === 0) return { reading: null, wrong: 1 };
 
-  // A mirrored rectangle shows itself by lying the wrong way round, but a mirrored square has the finder it always had. It gets one try, since each is another chance of reading something that is not there.
-  const best = likeliest as Attempt | null;
-  if (best === null || best.wrong > MAX_WRONG) return null;
-  if (size.rows !== size.columns) return null;
-  const flipped = flip(best.soft, size.rows);
-  const flippedCorners: Corners = [bottomRight, bottomLeft, topLeft, topRight];
-  const mirrored = decodeSoft(flipped, size, expired);
-  if (mirrored !== null) {
-    return { payload: mirrored, corners: flippedCorners };
+    // A mirrored rectangle shows itself by lying the wrong way round, but a mirrored square has the finder it always had. It gets one try, since each is another chance of reading something that is not there.
+    const [best] = attempts.toSorted((a, b) => a.wrong - b.wrong);
+    if (rows !== columns || isLate()) {
+      return { reading: null, wrong: best.wrong };
+    }
+    const mirrored = { ...best, soft: flip(best.soft, rows) };
+    return {
+      reading: readModules(mirrored, true, cost, kept, isLate),
+      wrong: best.wrong
+    };
+  };
+
+  const { reading, wrong } = readThrough([flat], 0, leftovers, expired);
+  if (reading === null && wrong <= MAX_BENT) {
+    leftovers.bend((kept, isLate) => {
+      const layer = createLayer(image, fitted, contrast, isLate);
+      const bent = layShapes([layer], [flat], isLate)
+        .filter(({ score }) => score >= MIN_SHOWN)
+        .slice(0, MOST_BENT)
+        .map(({ grid }) => grid);
+      return readThrough(bent, GUESS_COST, kept, isLate).reading;
+    });
   }
-  leaveSoft(flipped, flippedCorners);
-  return null;
+  return reading;
 };
