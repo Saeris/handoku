@@ -36,7 +36,7 @@ ESM only, Node 22 or later, and no dependencies.
 
 It exists because every JavaScript alternative is unmaintained: jsQR's last code commit was August 2021, qr-scanner's November 2022, and `BarcodeDetector` is still a WICG incubation that Safari has never shipped.
 
-On the 718 photographs of the [BoofCV benchmark][boofcv] it reads 692, or 96.4%, where version 0.1 read 558. The reader was developed against those photographs, so read that figure as an upper bound. It is not set beside other decoders' published figures here, because those were measured in other ways and are not comparable.
+On the 718 photographs of the [BoofCV benchmark][boofcv] it reads 690, or 96.1%, where version 0.1 read 558. The reader was developed against those photographs, so read that figure as an upper bound. It is not set beside other decoders' published figures here, because those were measured in other ways and are not comparable.
 
 The photographs in the next table were never used to develop the reader, and neither version returned wrong text on them: the two readings that differ from the jsQR labels are faults in the labels. The figures are correct reads with no time budget. They are from before the way it repairs [a symbol that something lies over](plan/qr-decoder.md#what-lies-over-a-symbol) changed, and have not been taken again.
 
@@ -430,7 +430,7 @@ The measurements per format, and what was tried and rejected, are in [plan/linea
 
 ## 🔳 Data Matrix
 
-`@saeris/handoku/datamatrix` reads the square codes marked on parts, circuit boards, medicine packs and postage. It has the same shape as the other decoders and is a separate entry point: 40 kB minified, 17 kB gzipped.
+`@saeris/handoku/datamatrix` reads the square codes marked on parts, circuit boards, medicine packs and postage. It has the same shape as the other decoders and is a separate entry point: 41 kB minified, 17 kB gzipped.
 
 ```ts
 import { createDataMatrixDecoder } from "@saeris/handoku/datamatrix";
@@ -500,7 +500,7 @@ How it finds a symbol, and what was tried, is in [plan/data-matrix.md](plan/data
 
 ## 🎯 Aztec
 
-`@saeris/handoku/aztec` reads the square codes with a bullseye in the middle, as on train tickets and boarding passes. It has the same shape as the other decoders and is a separate entry point: 37 kB minified, 16 kB gzipped.
+`@saeris/handoku/aztec` reads the square codes with a bullseye in the middle, as on train tickets and boarding passes. It has the same shape as the other decoders and is a separate entry point: 38 kB minified, 16 kB gzipped.
 
 ```ts
 import { createAztecDecoder } from "@saeris/handoku/aztec";
@@ -569,7 +569,7 @@ How it finds a symbol, and what was tried, is in [plan/aztec.md](plan/aztec.md).
 
 ## 🔬 Micro QR
 
-`@saeris/handoku/microqr` reads the small relative of QR that has one square in its corner and not three, as on circuit boards and components. It has the same shape as the other decoders and is a separate entry point: 38 kB minified, 17 kB gzipped, of which 8 kB is new to an app that has the QR decoder already.
+`@saeris/handoku/microqr` reads the small relative of QR that has one square in its corner and not three, as on circuit boards and components. It has the same shape as the other decoders and is a separate entry point: 39 kB minified, 17 kB gzipped, of which 8 kB is new to an app that has the QR decoder already.
 
 ```ts
 import { createMicroQrDecoder } from "@saeris/handoku/microqr";
@@ -619,7 +619,7 @@ The labels of the last set say where the symbols are and not what they say. All 
 
 - **Damage to the finder or to the strip beside it is the weak spot.** The strip says which version and level a symbol is, and there is one copy of it where QR has two. Five of the eight missed in the first held-out set had a patch there.
 - **It needs a little paper on every side.** A symbol cut out with none at all is read if it is the whole image, and one that ends at the edge of a photograph mostly is not.
-- **Tight curves are mostly missed,** and so are some symbols with the hard edge of a shadow across them.
+- **Tight curves are mostly missed,** and so are many symbols with the hard edge of a shadow across them.
 - **It returns one symbol per image**, the first that reads.
 - **In a picture full of QR codes it may not be found.** The search gives up on a view after 48 finder patterns.
 - **The default 120ms is enough for most images.** On one thread of a desktop it read all 17 images worked on, and 470 of the 471 that were read in the first held-out set.

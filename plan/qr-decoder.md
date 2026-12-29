@@ -118,13 +118,13 @@ after stages 1 and 2 hold.
 
 ## From pixels to modules
 
-The first decoder thresholded the image, looked for a symbol in the black and white result, and retried with other filters when that failed. It reached 77.7% of the corpus. The present one reads 96.4%, in about a ninth of the time, by not trusting the threshold with anything but a guess at where the finders are. Results by category, what was tried and what is left are in [qr-coverage.md](qr-coverage.md).
+The first decoder thresholded the image, looked for a symbol in the black and white result, and retried with other filters when that failed. It reached 77.7% of the corpus. The present one reads 96.1%, in about a ninth of the time, by not trusting the threshold with anything but a guess at where the finders are. Results by category, what was tried and what is left are in [qr-coverage.md](qr-coverage.md).
 
 1. **Finders** (`finders.ts`). The image is thresholded at half size, full size, a quarter and an eighth. Rows that cross something shaped 1:3:1 are gathered and scored by the rings around them in 16 directions, the places that many rows cross first. The rest, which on a textured background is thousands, wait until those have been tried. The outer ring is not required to be 1 module wide, since without a quiet zone it merges with what is next to it.
 2. **Trios** (`trios.ts`). Three finders are ranked by how well they could be one symbol. Distances are counted in modules along the line between two finders, which survives perspective, and the timing pattern between them has the last word. When only two are good, the third is searched for where a symbol would have it.
 3. **Pose** (`pose.ts`). Each finder is fitted on the grey image by correlation, for its position and both its axes to a fraction of a pixel. The timing and format patterns are then read from the poses alone. This is the gate: 9 in 10 of the trios in photographs without a symbol fail here, before anything expensive.
 4. **Mesh** (`mesh.ts`). A node every 4 or 5 modules is placed from the finders outwards, each starting from where its neighbours predict and moving to where the modules around it are crispest. A flat plane from the finders and the alignment pattern is the starting point, so perspective costs nothing and a bend is a small correction to it.
-5. **Modules** (`soft-modules.ts`). Every module is the average of nine samples, compared with a threshold from the modules around it, and keeps how sure it is. Then what neighbouring modules spill into each other is estimated and taken out, which is what reads a blurred symbol. If that does not read, the thresholds are worked out once more on a scale on which a shadow takes the same off paper and ink. Micro QR does so too. For Data Matrix and Aztec it was tried and left out: it read 5 more of 2,100 drawings and none, and a Data Matrix with a solid line where an alternating edge belongs passed for a sound one.
+5. **Modules** (`soft-modules.ts`). Every module is the average of nine samples, compared with a threshold from the modules around it, and keeps how sure it is. Then what neighbouring modules spill into each other is estimated and taken out, which is what reads a blurred symbol.
 6. **Blocks** (`soft-decode.ts`, `reed-solomon.ts`). Each block is repaired as it was read. If that fails, the symbol is taken to have something lying over it, and where that is gets guessed; see [below](#what-lies-over-a-symbol). The modules read so far are used to realign the mesh, and the block solved once stays solved.
 
 Only when that fails for every candidate are the exhaustive steps taken: a denser mesh, a fourth corner somewhere else, an enlarged image, and a threshold that ignores how low the contrast is.
@@ -141,14 +141,16 @@ Only when that fails for every candidate are the exhaustive steps taken: a dense
 
 ### What lies over a symbol
 
-A label, a fingertip or a glint takes out one compact part of a symbol. Error correction repairs twice as much of it when told which codewords to do without, so it pays to know where that part is. `patches.ts` does not look for it in the image. It guesses:
+A label, a fingertip or a glint takes out one compact part of a symbol. Error correction repairs twice as much of it when told which codewords to do without, so it pays to know where that part is. `patches.ts` does not look for it in the image.
+
+Larger symbols are dealt out to several blocks, with the codewords of one lying between those of the others. When some of them can be repaired and others not, the ones that can show which of their codewords were wrong. Whatever touches those in print is likely to be under the same thing, so it is done without first, and what that repairs shows more. This follows damage of any shape. With a scratch across them it repairs 88% of 5-Q grids where guesses alone repair 83%, and 62% of 7-M for 56%. Under a square patch it adds less than one in a hundred, and among the photographs one. Then comes guessing:
 
 1. **Lay a square over the symbol**, at one place after another, about a third of its side apart. Strips along each side and along two opposite ones are laid as well, because that is what a curved label turns out of sight.
 2. **Let each out** until it has as many codewords under it as a block can spare, then three quarters as many and half as many, for a symbol that is also damaged elsewhere.
 3. **Do without the codewords under it, and repair.** A guess that misses leaves more damage than can be repaired and comes to nothing. One that has nearly all of the damage under it gives a block that adds up.
 4. **Try on the other blocks what helped with one**, since the same thing lies over all of them.
 
-A repair by a guess has to leave 18 bits, as any other, and one more for every doubling of the number of guesses, which is 64 at most in symbols with fewer than 16 check codewords to a block and 256 in others. All of them together are then as unlikely to go wrong as one repair is.
+A repair by a guess has to leave 18 bits, as any other, and one more for every doubling of the number of guesses, which is 64 at most in symbols with fewer than 16 check codewords to a block and 256 in others. One that goes by a repaired block has to leave as much as the most guesses would. All of them together are then as unlikely to go wrong as one repair is.
 
 Micro QR, Data Matrix and Aztec do the same with the same code. PDF417 does not. What lies over one of its codewords mostly keeps it from being read as a codeword at all, so which ones to do without is known, and guesses read 4 more of 576 drawings.
 
@@ -158,14 +160,14 @@ Micro QR, Data Matrix and Aztec do the same with the same code. PDF417 does not.
 
 | Symbols                             | Drawings | Error correction alone | Before | Now   |
 | ----------------------------------- | -------- | ---------------------- | ------ | ----- |
-| QR                                  | 2,100    | 1,575                  | 1,720  | 1,729 |
+| QR                                  | 2,100    | 1,575                  | 1,720  | 1,720 |
 | Data Matrix                         | 2,100    | 1,343                  | 1,409  | 1,482 |
 | Aztec                               | 2,100    | 1,854                  | 1,895  | 1,914 |
-| Micro QR                            | 1,700    | 1,534                  | 1,552  | 1,589 |
+| Micro QR                            | 1,700    | 1,534                  | 1,552  | 1,559 |
 | PDF417                              | 1,100    | 979                    | 997    | 991   |
 | PDF417, with a large part of it hit | 300      | 114                    | 175    | 168   |
 
-Those are without a limit on time, but for the seven kinds of QR drawing that are damaged the most, which had three seconds. In QR it is close to even: more under a patch, a glint or a finger, and fewer with a logo in the middle, 90 of 100 for 93, or an edge cut off, 86 for 88. Of the photographs it reads three fewer, all damaged or with a glint. The sets that are held out have not been read with it.
+Those are without a limit on time, but for the seven kinds of QR drawing that are damaged the most, which had three seconds. In QR it is even: more under a patch or a glint, and fewer with a logo in the middle, 90 of 100 for 93, an edge cut off, 84 for 88, or a shadow, 97 for 99. Of the photographs it reads five fewer, four of them damaged and one with a glint. The sets that are held out have not been read with it.
 
 ## Open questions
 

@@ -58,7 +58,7 @@ The review also led to a second case, which is mended as well. In a full M3-M wh
 4. **Look round it.** Two sides have to be paper, and the other two have to have the first module of a timing pattern and a format field. Of whatever the field could mean, in all four ways of lying and mirrored, the three with the least damage are tried. If it does not read, blur is taken out and it is looked at again.
 5. **Let the grid out from the finder**, by at most 1.4 times at each step, and settle it on the timing patterns, the format field, the paper round the symbol, and modules being of one colour throughout. Where that goes badly because of blur, it is settled once more on what the modules seem to be.
 6. **Check for paper** on the far sides as well. With a finder in the corner and no paper beyond the far sides it is more likely a piece of something larger.
-7. **Sample and decode**, as the modules look and with blur taken out, both again with shadows evened out, and in the end [as if something lay over the symbol](qr-decoder.md#what-lies-over-a-symbol). If it does not read, lay the grid again, and then bend it up to three times.
+7. **Sample and decode**, as the modules look and with blur taken out, and in the end [as if something lay over the symbol](qr-decoder.md#what-lies-over-a-symbol). If it does not read, lay the grid again, and then bend it up to three times.
 
 An image without any margin is laid on paper and tried once more, if it is about square and at most a megapixel. Encoders write such files. Only finders in its corners are looked at then.
 
@@ -85,7 +85,7 @@ On 1,500 symbols of our own drawing, 100 to a kind, it reads 1,369 and misreads 
 
 Most of those that are covered and not read are past what their error correction can repair, even if every module that is not covered were read correctly.
 
-That was before it guessed at [what lies over a symbol](qr-decoder.md#what-lies-over-a-symbol) and evened out shadows, and was not drawn again. On other drawings, 100 to a kind, the two together took those with the edge of a shadow across them from 59 to 81, those that are partly covered from 48 to 56, and those with a grey disc on them from 65 to 70. The other fourteen kinds read as they did or better, and none was misread.
+That was before it guessed at [what lies over a symbol](qr-decoder.md#what-lies-over-a-symbol) and was not drawn again. On other drawings, 100 to a kind, that took those that are partly covered from 48 to 56 and those with a grey disc on them from 65 to 67, and those with the edge of a shadow across them from 59 down to 55. The other fourteen kinds read as they did, or one more, and none was misread.
 
 On cylinders at any angle to the symbol it reads 257 of 490: nearly all that go round by half a radian from the middle of the symbol to its edge, about 60 of 98 at 0.8, few at 0.95 and none at 1.1. That is where to go next.
 
