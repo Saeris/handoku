@@ -146,7 +146,7 @@ export const formatOf = (
  *
  * It does when the mode message was misread as giving more data than there is. What satisfies all the check words satisfies the first few of them as well, so the block looks sound, and the rest of its check words would come out as text. This is the only thing that shows it.
  *
- * A message that claims one word too many leaves only the next root to show it, so after one that had to be repaired that root alone is enough to refuse. It is zero by chance as well, which costs one good symbol with a damaged ring in 64 if it has 1 or 2 layers, and in 256 or more if it is larger. A message that needed no repair is hardly ever wrong: it takes six damaged words out of seven, or seven out of ten, that happen to spell another. So there it takes as many roots to refuse as to accept.
+ * A message that claims one word too many leaves only the next root to show it, so after one that had to be repaired that root alone is enough to refuse. It is zero by chance as well, which costs one good symbol with a damaged ring in 64 if it has 1 or 2 layers, and in 256 or more if it is larger. A message that needed no repair is hardly ever wrong: it takes six damaged words out of seven, or seven out of ten, that happen to spell another. So there it takes as many roots to refuse as to accept, unless the block was repaired by a guess at what lies over the symbol: under another label the message can be clear and belong to that one.
  */
 const hasMoreChecks = (
   block: Block,

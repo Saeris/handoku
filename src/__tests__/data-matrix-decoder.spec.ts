@@ -230,6 +230,23 @@ describe(`reading a Data Matrix from an image`, () => {
     }
   );
 
+  it.skipIf(!GUESSING.isOn)(
+    `reads a mirrored one with part of it covered, though it has the finder of one that is not mirrored`,
+    () => {
+      const matrix = encode(`26x26`);
+      const mirrored = matrix.bits.map((_, i) => {
+        const [x, y] = [i % 26, Math.trunc(i / 26)];
+        return matrix.bits[(25 - x) * 26 + 25 - y];
+      });
+      const { image, corners } = place({ ...matrix, bits: mirrored }, 6);
+      const [{ x, y }] = corners;
+      const left = Math.round(x) + 60;
+      const top = Math.round(y) + 54;
+      const covered = cover(image, [left, top, left + 59, top + 59], 128);
+      expect(decoder.decode(covered)?.value).toBe(TEXT);
+    }
+  );
+
   it.each([`both`, `light-on-dark`] as const)(
     `reads light modules on a dark ground with polarity %s, which is how metal is often marked`,
     (polarity) => {

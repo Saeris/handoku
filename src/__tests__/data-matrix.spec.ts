@@ -1,8 +1,12 @@
 import { encodeDataMatrix, encodeGS1DataMatrix } from "etiket/datamatrix";
 import { describe, expect, it } from "vite-plus/test";
-import { decodeDataMatrix } from "../datamatrix/decode-matrix.js";
+import {
+  decodeDataMatrix,
+  decodeModules
+} from "../datamatrix/decode-matrix.js";
 import { placement } from "../datamatrix/placement.js";
 import { SYMBOL_SIZES, type SymbolSize } from "../datamatrix/sizes.js";
+import { Attempts, GUESSING } from "../patches.js";
 import type { BitMatrix, DataMatrixMode } from "../types.js";
 import {
   encodeWithBwip,
@@ -318,6 +322,17 @@ describe(`decodeDataMatrix`, () => {
     expect(restarted).not.toStrictEqual(symbol.bits);
     expect(decodeDataMatrix(symbol)?.value).toBe(text);
     expect(decodeDataMatrix({ ...symbol, bits: restarted })?.value).toBe(text);
+
+    if (!GUESSING.isOn) return;
+    // Something over it is over other codewords of each block then.
+    for (const bits of [symbol.bits, restarted]) {
+      const covered = bits.map((bit, i) =>
+        i % 144 > 40 && i % 144 < 100 && i > 40 * 144 && i < 100 * 144 ? 0 : bit
+      );
+      expect(decodeModules(covered, size, {})).toBeNull();
+      const attempts = new Attempts();
+      expect(decodeModules(covered, size, { attempts })?.value).toBe(text);
+    }
   });
 
   it.each([

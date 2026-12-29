@@ -1,13 +1,30 @@
 import { encodeQR } from "etiket/qr";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  decodeData as decodeAztecData,
+  formatOf,
+  readMode
+} from "../aztec/decode-matrix.js";
 import { createAztecDecoder } from "../aztec/index.js";
+import { POSES } from "../aztec/layout.js";
+import { decodeModules } from "../datamatrix/decode-matrix.js";
 import { createDataMatrixDecoder } from "../datamatrix/index.js";
+import { symbolSize } from "../datamatrix/sizes.js";
+import {
+  decodeData as decodeMicroData,
+  fieldOf,
+  readFormats
+} from "../microqr/decode-matrix.js";
 import { createMicroQrDecoder } from "../microqr/index.js";
-import { GUESSING } from "../patches.js";
+import { Attempts, GUESSING } from "../patches.js";
 import { createPdf417Decoder } from "../pdf417/index.js";
 import { createQrDecoder } from "../qr-decoder.js";
+import { decodeSoft } from "../qr/soft-decode.js";
 import type { BitMatrix, GrayImage } from "../types.js";
-import { encodeWithBwip as encodeAztec } from "./helpers/aztec.js";
+import {
+  encodeWithBwip as encodeAztec,
+  scrambleData
+} from "./helpers/aztec.js";
 import { encodeWithBwip as encodeDataMatrix } from "./helpers/data-matrix.js";
 import { randoms } from "./helpers/linear.js";
 import { encodeWithBwip as encodeMicroQr } from "./helpers/micro-qr.js";
@@ -15,7 +32,7 @@ import {
   encodeWithBwip as encodePdf417,
   withRowsOf
 } from "./helpers/pdf417.js";
-import { cover } from "./render.js";
+import { cover, noise, scramble } from "./render.js";
 
 /** Whether the readers have to do without `patches.ts`. */
 const { without } = vi.hoisted(() => ({ without: { patches: false } }));
@@ -158,6 +175,73 @@ const looksUntil = (sample: Sample, stopAt: number): number => {
   return looks;
 };
 
+/** Reads modules, with guesses if it is given what they may cost. */
+type Read = (expired: () => boolean, attempts?: Attempts) => unknown;
+
+const softly = (bits: ArrayLike<number>): Float32Array =>
+  Float32Array.from(bits, (bit) => (bit === 1 ? 1 : -1));
+
+/** One reading of a symbol each whose data is grain, so that no guess comes to anything. */
+const RUINED: readonly (readonly [string, () => Read])[] = [
+  [
+    `QR code`,
+    () => {
+      const matrix = scramble(
+        encodeQR(`HANDOKU`, { ecLevel: `H`, version: 5 }),
+        noise(4)
+      );
+      const soft = softly(matrix.flat().map(Number));
+      return (expired, attempts) =>
+        decodeSoft(soft, matrix.length, new Map(), expired, attempts);
+    }
+  ],
+  [
+    `Data Matrix`,
+    () => {
+      const size = symbolSize(24, 24);
+      if (size === null) throw new Error(`No such size`);
+      const random = randoms(3);
+      const bits = Uint8Array.from({ length: 24 * 24 }, () => 2 * random());
+      return (expired, attempts) =>
+        decodeModules(bits, size, { expired, attempts });
+    }
+  ],
+  [
+    `Aztec`,
+    () => {
+      const { bits, width } = scrambleData(
+        encodeAztec(LONG, { format: `full`, layers: 6 }),
+        { kind: `full`, size: 41 },
+        randoms(3)
+      );
+      const middle = (width - 1) / 2;
+      const mode = readMode(
+        `full`,
+        ([x, y]) => bits[(middle + y) * width + middle + x],
+        POSES[0]
+      );
+      const format = mode && formatOf(`full`, mode);
+      if (format === null) throw new Error(`The mode message was lost`);
+      return (expired, attempts) =>
+        decodeAztecData(bits, format, { attempts }, expired);
+    }
+  ],
+  [
+    `Micro QR`,
+    () => {
+      const { bits, width } = encodeMicroQr(`HANDOKU`, `M4-Q`);
+      const soft = softly(bits);
+      const [format] = readFormats(fieldOf(soft, width), [`M4`]);
+      const random = randoms(3);
+      for (let i = 0; i < soft.length; i++) {
+        if (i % width > 8 || i > 9 * width) soft[i] = random() - 0.5;
+      }
+      return (expired, attempts) =>
+        decodeMicroData(soft, format, { attempts }, expired);
+    }
+  ]
+];
+
 describe(`symbols that are partly covered`, () => {
   afterEach(() => {
     without.patches = false;
@@ -208,6 +292,26 @@ describe(`symbols that are partly covered`, () => {
         }
         expect(wrong).toStrictEqual([]);
       });
+    }
+  );
+
+  it.skipIf(!GUESSING.isOn).each(RUINED)(
+    `stops guessing at one reading of a %s as soon as time is up, because all the guesses at it take longer than there is`,
+    (_, make) => {
+      const read = make();
+      const looksOf = (stopAt: number, attempts?: Attempts): number => {
+        let looks = 0;
+        expect(read(() => ++looks >= stopAt, attempts)).toBeNull();
+        return looks;
+      };
+      const before = looksOf(Infinity);
+      const guessing = looksOf(Infinity, new Attempts()) - before;
+      expect(guessing).toBeGreaterThan(50);
+      for (const share of [0.1, 0.5, 0.9]) {
+        const stopAt = before + Math.ceil(guessing * share);
+        // One more is whoever called the error correction.
+        expect(looksOf(stopAt, new Attempts()) - stopAt).toBeLessThan(3);
+      }
     }
   );
 
