@@ -24,7 +24,7 @@ One difference from QR matters more than any other here, and most of the design 
 | EAN supplements  | none               | not read    | the main symbol beside them is                                                                 |
 | Code 32, PZN     | `code_39`          | not decoded | the Code 39 they are made of comes back as it is                                               |
 
-The names are the W3C `BarcodeDetector` ones. That specification has none for the DataBars; these three are what the ZXing-based polyfills of it use.
+The names are the W3C `BarcodeDetector` ones. That specification has none for the DataBars, and these three are our own. A symbol on several rows is reported under the name of the same symbol on one, so there are no names for the stacked kinds.
 
 ### What is on by default, and why
 
@@ -38,7 +38,7 @@ The default is still `ean_13`, `upc_a` and `ean_8`. Two questions decided it for
 | `code_93`          | 9 modules in 6 elements, 48 of 56 patterns                              | two of mod 47                                  | 4                    | yes                                                                         |
 | `databar`          | two finders, four characters in different alphabets                     | mod 79, spelt by the finders                   | 4                    | yes                                                                         |
 | `databar_expanded` | finders in an order that the length decides, characters of one alphabet | mod 211, and text that has to parse to the end | 4                    | yes                                                                         |
-| `databar_limited`  | 45 runs between clear spaces, one of 89 patterns in the middle          | mod 89                                         | 4                    | yes                                                                         |
+| `databar_limited`  | 45 runs that fit, paper on the right, one of 89 patterns in the middle  | mod 89                                         | 4                    | yes                                                                         |
 | `itf` (14)         | two wide in five, short guards                                          | mod 10, and the length                         | 8                    | only at fourteen digits; at any length a part of a symbol is a valid symbol |
 | `upc_e`            | six digits and a parity pattern                                         | mod 10, spelt by the parity                    | 4                    | no                                                                          |
 | `code_39`          | three wide in nine, self-checking                                       | none unless asked for                          | 8                    | no                                                                          |
@@ -76,7 +76,7 @@ The black-box test images of both projects, pinned to a commit each (Apache-2.0)
 
 | format             | own sets                                                                                                      | correct         | misread | false positives elsewhere |
 | ------------------ | ------------------------------------------------------------------------------------------------------------- | --------------- | ------- | ------------------------- |
-| `ean_13`           | ArTe-Lab and nine others                                                                                      | 431/651         | 0       | 0                         |
+| `ean_13`           | ArTe-Lab and nine others                                                                                      | 424/651         | 0       | 0                         |
 | `ean_8`            | zxing-cpp-1 5/9, zxing-1 5/8                                                                                  | 10/17           | 0       | 0                         |
 | `upc_a`            | nine sets                                                                                                     | 165/243         | 0       | 0                         |
 | `upc_e`            | zxing-cpp-1 3/3, -2 19/26; zxing-1 3/3, -2 38/41, -3 10/11                                                    | 73/84           | 0       | 0                         |
@@ -89,13 +89,13 @@ The black-box test images of both projects, pinned to a commit each (Apache-2.0)
 | `code_93`          | zxing-cpp-1 2/3; zxing-1 2/3                                                                                  | 4/6             | 0       | 0                         |
 | `databar`          | zxing-cpp-1 10/13, -Stk 5/7; zxing-1 6/6, -2 10/23                                                            | 31/49 = 63.3%   | 0       | 0                         |
 | `databar_expanded` | zxing-cpp-1 36/37, -2 7/7, -3 80/84, -Stk 59/64; zxing-1 35/35, -2 23/23, -3 114/117, stacked-1 62/65, -2 6/8 | 422/440 = 95.9% | 0       | 0                         |
-| `databar_limited`  | zxing-cpp-1 0/2                                                                                               | 0/2             | 0       | 0                         |
+| `databar_limited`  | zxing-cpp-1 2/2                                                                                               | 2/2             | 0       | 0                         |
 
-All together in one decoder the numbers are the same, except that `itf` and `code_39` are then the wider variants.
+All together in one decoder the numbers are the same, except for `ean_13` and that `itf` and `code_39` are then the wider variants.
 
 How to read it:
 
-- The `ean_13` row counts the default three together, because a UPC-A asked for as an EAN-13 is turned away. Asked for alone it is 424.
+- The `ean_13` row is that format asked for alone, like the others. Some of its pictures are of a UPC-A, which is then turned away. With every format asked for together it is 431.
 - Many of these pictures are cropped to the bars, and are not read on purpose: see the next section. With the edge of the frame let through as clear space, and before the rules for small symbols, `ean_8` read 16, `code_128` 68, `code_39` 31 and 35, `codabar` 26 and `code_93` 6.
 - Six of the `itf` images hold fourteen digits. The default reads five and misses a slanted one. The other 42 are other lengths, which it is right not to read.
 - `zxing/rss14-1` and `-2` contain stacked symbols and heavy blur. `zxing/ean13-5` and `upca-6` are blurred past reading and score nothing.
@@ -160,7 +160,7 @@ Two rules did it.
 
 **Digits are as wide as their neighbours**, within a fifth and a pixel. A product code was never checked for this, so four runs of anything were a digit, and a whole ITF or Code 128 passed for an EAN-13. It costs 3 of the 894 EAN-13 and UPC-A photographs, one of them in ArTe-Lab.
 
-**What is covered and not cut** cannot be settled here. If something light lies over both ends of a symbol, the piece between has clear space like any other, and nothing in the row says otherwise: a UPC-A comes back as an `ean_8` once in 7,500 of those, where it was once in 2,800, and with `upc_e` asked for an EAN-13 does once in 12,400. A Code 39 comes back as part of itself once in 200,000 and an ITF as a Code 39 once in 330,000.
+**What is covered and not cut** cannot be settled here. If something light lies over both ends of a symbol, the piece between has clear space like any other, and nothing in the row says otherwise: a UPC-A comes back as an `ean_8` once in 7,500 of those, where it was once in 2,800, and with `upc_e` asked for an EAN-13 does once in 12,400. A Code 39 comes back as part of itself once in 200,000 and an ITF as a Code 39 once in 330,000. In a later run of 600,000 of each of the twelve formats, with `databar_limited` asked for, one EAN-13 and two UPC-As came back as that.
 
 These are not near misses that a stricter limit would catch. Drawn at 40 to 60 pixels per module, where rounding is nothing, the same pieces read at the same rate, and nearly all fit to a hundredth of a module: the bars between the strips _are_ that other symbol. Refusing a `code_39` of one character would remove half of its share and every real one. What could tell is other rows, if the strip does not cover the whole height, or the digits printed underneath, and neither is in a row of widths. What did not fit exactly, some 40 in 20 million as `codabar` and `code_39`, went with the rules for small symbols.
 
@@ -215,16 +215,17 @@ A chain of two to eleven pairs, each a finder between two characters. The first 
 
 ### Limited
 
-It has no finder. What tells it from other bars is a check character in the middle, whose pattern has to be one of 89 of 441, and clear space. Two rules came out of measuring:
+It has no finder. What tells it from other bars is a check character in the middle, whose pattern has to be one of 89 of 441, clear space on the right, and how well the widths fit. Three rules came out of measuring:
 
-- **Clear space on both sides.** The standard asks for five modules on the right. With those alone, 2 whole ITFs and 3 whole Code 39s in 2 million of each ended in a valid Limited, read upside down. Four and a half on the left as well took that to none. The price is a symbol with print or the edge of the picture close to its left, and both test pictures there are turned out to be that. See [below](#measured).
+- **The widths have to fit.** With five modules of paper on the right, which is all the standard asks for, 2 whole ITFs and 3 whole Code 39s in 2 million of each ended in a valid Limited, read upside down, and one whole DataBar in five million was one from end to end. Their bars are not whole modules of a Limited. The widths chosen for them are out by a tenth of a squared module or more for each run and each pair of edges, at any size, where those of a true one are out by what rounding, ink and blur explain, and rounding explains less the larger the symbol is. So the limit is 0.3 squared pixels and 0.06 squared modules, and never more than 0.09 squared modules. A flat limit loose enough for small symbols let a DataBar through.
+- **A little paper on the left.** The standard asks for none. The guard of an EAN-8 and the whole EAN-8 to its right are a Limited to the hundredth of a module, about once in 200,000 to 350,000 pairs, and no limit on the fit can tell. The space inside a guard is one module, so two are asked for from other bars. From the edge of the picture it is three quarters of one. This replaced four and a half on the left, which kept all of that out and turned real labels away.
 - **Changes the checksum cannot see.** Its weights are powers of three modulo 89, and there are nineteen ways to move a module or two within one character that leave the sum alone. Three symbols in 3 million read at 1 to 2.2 pixels per module came back wrong that way. Each character now has to fit better than those, by the same 12 squared pixels.
 
 ### Stacked
 
 No line crosses all of a stacked symbol, so rows are read one by one and joined. `compose.ts` offers a line to `stack.ts` only when no whole symbol was read in it, so the formats on one row see what they saw before. A row that reads is followed up and down to where it ends, and counts once as many lines agree as a whole symbol needs, four by default. Rows are then joined if they are where one symbol prints them: eight modules apart at most, with more allowed for a tilt; starting at the same place, within a quarter of their width; with modules of one size, within 15%; and with nothing else read in the same place. Last, the symbology has to accept them: right order, right direction, and the checksum over all of it.
 
-They are not formats of their own, and are on wherever `databar` and `databar_expanded` are. They say the same thing in the same way, as ZXing has it, and a caller who asks for a GTIN on a sticker does not know how it was laid out.
+They are not formats of their own, and are on wherever `databar` and `databar_expanded` are. They say the same thing in the same way, and a caller who asks for a GTIN on a sticker does not know how it was laid out.
 
 Every character in a row has to be 6 squared pixels clear of its neighbours, where on one row it is 12 for the two closest together: the other one may be in another row. Without it, 64 of 306,816 DataBars read at 1 to 2.2 pixels per module were wrong, and none of 254,911 with it.
 
@@ -244,6 +245,8 @@ Wrong text, in made-up symbols given as rows of widths. _Uneven_ has every edge 
 | `databar_expanded` stacked         | 1 to 2.2          | 169,588   | 0     |
 | `databar_expanded` stacked, uneven | 1.5 to 4          | 62,288    | 0     |
 
+Whole symbols of other kinds, given to the Limited reader: none was read as one in 89 million rows of fourteen kinds, alone and side by side, at 1.2 to 8 pixels per module, nor at 3 pixels per module in 26.5 million DataBars, 25.2 million ITFs and 20.5 million pairs of EAN-8.
+
 The one-row `databar` that was there before, uneven, gives 37 wrong in 4 million drawn, to 4 for Limited and 1 for Expanded. Five million rows of random runs and five million of random modules gave no Expanded, and four million no Limited.
 
 And in pictures. `yarn bench:stacked` draws sheets of labels close together, small, blurred by up to 0.8 of a module, leaning by up to ten degrees, cut by the frame and partly covered, and gives them to the whole decoder. What comes back has to be on one of the labels:
@@ -256,7 +259,7 @@ And in pictures. `yarn bench:stacked` draws sheets of labels close together, sma
 | Truncated, on one row   | 24,000 | 8,660  | 0     |
 | Expanded, on one row    | 10,000 | 3,345  | 0     |
 
-In `yarn bench:blurred`, 19,144 Expanded and 14,436 Limited were read and none was wrong. In `yarn bench:cropped`, one EAN-13 in 100,000 with both ends covered came back as a Limited.
+In `yarn bench:blurred`, 19,144 Expanded and 14,436 Limited were read and none was wrong. In `yarn bench:cropped`, 1 EAN-13 and 2 UPC-As in 600,000 of each with both ends covered came back as a Limited, and nothing of 600,000 of each of the twelve formats cut at one end, at both, or whole.
 
 The test pictures of ZXing and zxing-cpp. Some folders were chosen by name and kept apart, and scored once, after the last change to a reader (`node bench/symbologies.mjs --held-out`):
 
@@ -264,10 +267,10 @@ The test pictures of ZXing and zxing-cpp. Some folders were chosen by name and k
 | ------------------ | --------- | ---------- | ------- |
 | `databar`          | 16/19     | 15/30      | 0       |
 | `databar_expanded` | 271/281   | 151/159    | 0       |
-| `databar_limited`  | none      | 0/2        | 0       |
+| `databar_limited`  | none      | 2/2        | 0       |
 
 - **They were not kept apart as well as they should have been.** The two projects have pictures in common, and folder names do not show it. Of those kept apart, one `databar` and nine `databar_expanded` are also in the folders worked on, and 61 are there twice. Counting each picture once and only those that are new, it is 14 of 29 and 85 of 89. `rss14-2` had also been scored before, by the reader for one row, at 6 of 23. It is 10 now.
-- **Both pictures of a Limited are refused, and by the clear space on the left alone.** One is cropped a module from its first bar. The other is a label with print three modules from it. Without that rule both read correctly. It was put in for something that made-up symbols do about once in a million, before any picture had been looked at, and it has not been changed since, because then nothing would be left to check it on. See [what to do next](#what-to-do-next).
+- **Both pictures of a Limited were refused at first, 0 of 2, and by the clear space on the left alone.** One is cropped a module from its first bar. The other is a label with print three modules from it. With the rule as it is now, scored once and not touched since, it is 2 of 2. That is no proof: why they were refused was known when the rule was changed, and both margins are small enough to let them through.
 - **The eight misses of Expanded** are three prices with letters in them, each there twice, and two pictures of one pixel per module.
 - **The misses of `databar`** in `rss14-2` are 13 of 23 photographs. Nine are symbols on one row, whose reader is as it was, and most of those are out of focus. Of the four on two rows, two are out of focus and two are sharp and lean by about ten and twenty degrees. The two in `databarStk-1` are Stacked, and one leans while the other is small.
 
@@ -295,17 +298,17 @@ What each costs, minified and gzipped with esbuild, on top of the 5,599 bytes (2
 
 `createLinearDecoder` went from 6,692 bytes (2,738 gzipped) to 23,961 (10,613), because names are only known when it runs. A caller of today who wants the old size uses `composeLinearDecoder({ symbologies: [eanUpc()] })`, at 10,557 (4,819).
 
-That was before the rest of the DataBar family, which was measured apart. The sweep is now 5,830 bytes (2,779 gzipped), because it can hand lines on to be joined, `eanUpc` alone with it 10,793 (4,964), and `createLinearDecoder` 35,439 (15,292), from 24,002 (10,624) just before:
+That was before the rest of the DataBar family, which was measured apart. The sweep is now 5,847 bytes (2,790 gzipped), because it can hand lines on to be joined, `eanUpc` alone with it 10,811 (4,978), and `createLinearDecoder` 35,746 (15,469), from 24,002 (10,624) just before:
 
 | symbology         | with the sweep, bytes | with the sweep, gzipped | added to the rest, bytes | added to the rest, gzipped |
 | ----------------- | --------------------- | ----------------------- | ------------------------ | -------------------------- |
-| `databar`         | 12,716                | 5,780                   | 2,058                    | 740                        |
-| `databarExpanded` | 15,854                | 7,180                   | 5,208                    | 2,089                      |
-| `databarLimited`  | 9,577                 | 4,533                   | 2,303                    | 956                        |
+| `databar`         | 12,708                | 5,787                   | 2,058                    | 771                        |
+| `databarExpanded` | 15,971                | 7,235                   | 5,333                    | 2,165                      |
+| `databarLimited`  | 9,734                 | 4,605                   | 2,493                    | 1,040                      |
 
 ## The time budget
 
-`timeBudgetMs` is enforced inside a pass, and the stated tolerance is 10 ms. It is checked before every row that is read and every eight rows of pixels while a pass is prepared. A test holds it on 12 megapixels of noise.
+`timeBudgetMs` is enforced inside a pass, and what overruns it is one row, or eight rows of pixels while a pass is prepared, because it is checked before each of those. A test holds it on 12 megapixels of noise.
 
 The earlier version of this file said the budget was only checked between passes and that enforcing it cost 6 points. By 0.1 the first half was no longer true: rows were checked. What overran was preparing a pass, which thresholded the whole image first, and at 12 megapixels that alone took 100 ms. Rows are now thresholded as they are visited, so there is much less to overrun, and it costs no recognition: ArTe-Lab reads the same at 120 ms as with no limit.
 
@@ -323,7 +326,7 @@ Milliseconds per frame, median and worst, on one desktop (`yarn bench:linear-cos
 
 Asking for every format costs 13% on an ordinary frame and doubles pure noise, which is still a third of what three formats used to cost.
 
-The rest of the DataBar family came later and is not in that table. On pictures of 12 megapixels made to keep it busy, rows of halves and of parts that never make a symbol, a budget of 30 ms ended at 30 and one of 120 ms at 124 at worst, with the two DataBars or with every format. With no limit the worst of those took 2.1 seconds, and bars from edge to edge 6.8 seconds with every format. The build before was not timed on them. At 120 ms no development picture of `databar` or `databar_expanded` is lost.
+The rest of the DataBar family came later and is not in that table. Pictures of 12 megapixels made to keep it busy, rows of halves and of parts that never make a symbol among them, ran over by up to 4 ms once the engine had warmed up, and by up to 14 the first time. Lines of 64,000 to 120,000 pixels, 16 high, ran over by up to 16 ms with every format, 14 with `databar` and 8 with `databar_expanded`. One run of the 1,400 was over by 56, with `databar` on such a line, and why was not found. Before Expanded was held to eleven pairs from each start, and looked at the clock between them, such a line took it 5 to 18 seconds with a budget of 120 ms. With no limit the worst of the pictures took 3.4 seconds, and bars from edge to edge 9.5 seconds, both with every format. The build before was not timed on them. At 120 ms no development picture of `databar` or `databar_expanded` is lost.
 
 ### Which budget to give a worker
 
@@ -358,7 +361,8 @@ With all formats in one decoder, 120 ms loses one `ean_13` of the 651 and nothin
 ## What to do next
 
 - **Rotation and combined damage**, the weakest groups of Dynamsoft's set when it was first scored, at 41.5% and 49.6%.
-- **The clear space on the left of a Limited.** It refuses real labels to keep out something seen only in made-up Code 39s and ITFs. Asking for it only where the bars go on to the left as an ITF or a Code 39 would, or for less of it, may keep both. It needs new photographs to check, because the two that exist have now been used.
+- **Photographs of a DataBar Limited.** There are two, and they have been used. Everything else known about that reader comes from made-up symbols.
+- **The finders of a one-row `databar`.** Its characters have to be clear of their neighbours and its finders do not, and in 11 of 28 wrong reads with uneven edges a finder was wrong. Counting them among the characters took those from 22.7 to 6.4 in a million read, and lost no photograph, but it lost 64 of 21,234 reads of blurred made-up symbols, none of which was wrong. Weighed a quarter as much, it was 9.6 in a million, for 7 reads. It was left out for that.
 - **2D components above a DataBar.** The bars say that there is one, and nothing reads it or reports it.
 - **Wrong digits from a small symbol that is out of focus.** Everything in [the section on small symbols](#small-symbols-and-the-right-kind-with-the-wrong-digits) was measured on rows of widths rounded to pixels, and a blur is not that. `bench/blurred.mjs` draws the light a blurred symbol gives off and hands the picture to the whole decoder: at one and a half to five pixels per module, blurred by up to a module, about one product code in 1,200 of those read comes back with a 1 for a 7 or a 2 for an 8, twice over. The threshold moves every edge of a narrow run the same way in every row, so the measured spread of the ink, the runners-up and the agreement of rows all pass it. A `code_39` and a `codabar` come back as a piece of themselves about once in 1,500 and once in 7,700, and a `code_128` twice in 108,885. No photograph shows any of it. One thing was tried and not kept. Refusing a reading whose lead is small for how little the light swings between bars took the product codes to 4 wrong in 600,000 read, and cost 48 of ArTe-Lab's 270 and a third of DEAL, because a small sharp symbol and a blurred one look alike on that measure. What is left is placing the edges better in the first place.
 - **Blur.** 143 of the 157 misses on ArTe-Lab are the half without autofocus. Every pass thresholds before it measures, and at this blur a narrow bar never crosses a threshold. Matching the grey profile against the expected digits is the way past that, and it needs its own misread budget.

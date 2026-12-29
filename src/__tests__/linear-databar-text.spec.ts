@@ -185,7 +185,7 @@ describe(`the text of a DataBar Expanded`, () => {
   });
 
   it(`reads the latch some encoders put after an FNC1, though FNC1 is one itself`, () => {
-    // WHY: five of the pictures in ZXing's tests are drawn like this, so labels are.
+    // WHY: six of the pictures in ZXing's tests are drawn like this, so labels are.
     const batch = pairs(`10`) + TO_LETTERS + short(`A`) + FNC1;
     expect(read(`00`, batch + TO_DIGITS + pairs(`42`))).toBe(`10A\u001D42`);
   });

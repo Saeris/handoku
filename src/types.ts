@@ -53,7 +53,7 @@ export interface Point {
  * lookup against a product database wants to know it has a GTIN-12 rather than
  * a GTIN-13.
  *
- * The three `databar` names and `micro_qr_code` are not in the BarcodeDetector specification, which has no names for them. They are what the ZXing-based polyfills of that API use. A symbol printed on several rows has the name of the same symbol on one.
+ * The three `databar` names are this package's own, because the BarcodeDetector specification has none for them. There are no others for the stacked kinds: a symbol printed on several rows has the name of the same symbol on one. `micro_qr_code` is not in the specification either, and is what the ZXing-based polyfills of that API use.
  */
 export type BarcodeFormat =
   | `qr_code`
