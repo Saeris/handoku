@@ -474,10 +474,28 @@ describe.runIf(SHAPES.isOn)(`guessing the shape of a symbol`, () => {
   });
 
   it(`says where the corners are of one that read through a flat grid, because error correction makes up for modules that the corners cannot`, () => {
-    const flat = layer(null);
+    const curve: Wrapping = { module: 6, way: 0, turn: 0.5 };
+    const image = photographWrapped(MATRIX, curve);
+    const marks = OUTLINE.map(({ column, row }) => {
+      const at = wrap(column - SIDE / 2, row - SIDE / 2, SIDE / 2, curve);
+      const x = at.x + image.width / 2;
+      return { column, row, x, y: at.y + image.height / 2 };
+    });
+    const curved: Layer = (shape) => {
+      const grid = gridThrough(image, EXTENT, shape, marks);
+      return grid && settle(image, grid, PAIRS, CONTRAST);
+    };
+    const worst = (grid: Grid) =>
+      Math.max(
+        ...marks.map(({ column, row, x, y }) => {
+          const at = placeOn(grid, column, row);
+          return Math.hypot(at.x - x, at.y - y) / curve.module;
+        })
+      );
+    const flat = curved(null);
     if (flat === null) throw new Error(`No camera sees it like that`);
-    expect(offBy(flat.grid)).toBeGreaterThan(0.7);
-    expect(offBy(outlineGrid([layer], flat, never))).toBeLessThan(0.65);
+    expect(worst(flat.grid)).toBeGreaterThan(0.9);
+    expect(worst(outlineGrid([curved], flat, never))).toBeLessThan(0.2);
   });
 
   it(`leaves the outline of one that shows clearly as it is, and lays no shape for that`, () => {
@@ -489,6 +507,20 @@ describe.runIf(SHAPES.isOn)(`guessing the shape of a symbol`, () => {
     };
     expect(outlineGrid([counted], right, never)).toBe(right.grid);
     expect(count).toBe(0);
+  });
+
+  it(`leaves the outline as it is when none of the first few shapes shows more, because most symbols are flat and what was read has to wait for that`, () => {
+    const flat = layer(null);
+    if (flat === null) throw new Error(`No camera sees it like that`);
+    let count = 0;
+    const fainter: Layer = (shape) => {
+      count++;
+      const found = layer(shape);
+      return found && { ...found, score: flat.score - 0.01 };
+    };
+    expect(outlineGrid([fainter], flat, never)).toBe(flat.grid);
+    expect(count).toBeGreaterThan(0);
+    expect(count).toBeLessThanOrEqual(8);
   });
 
   it(`lays no shape once time is up, and makes do with those it has`, () => {

@@ -1017,7 +1017,9 @@ export const layShapes = (
   layers: readonly Layer[],
   known: readonly Grid[],
   expired: () => boolean,
-  isThorough = true
+  isThorough = true,
+  /** How well the patterns have to show through one of the first few for it to be worth going on. */
+  toBeat = -Infinity
 ): Settled[] => {
   if (!SHAPES.isOn) return [];
   const { columns, rows } = extent;
@@ -1056,6 +1058,7 @@ export const layShapes = (
     laid.sort(byScore);
     // Where little is printed on every symbol of a size, it shows clearly through any of them.
     const [first, second] = laid.map(({ score }) => score);
+    if (first <= toBeat) return [];
     if (first > CLEARLY && first > second + BETTER) break;
   }
   if (laid.length === 0) return [];
@@ -1095,6 +1098,7 @@ export const outlineGrid = (
   const { grid, score } = read;
   if (score > CLEARLY) return grid;
   const isSmall = Math.min(grid.columns, grid.rows) <= LARGE;
-  const best = layShapes(grid, layers, [grid], expired, isSmall).at(0);
+  // Most of what reads is flat. Then none of the first few shows more, and the text would only have to wait for the rest.
+  const best = layShapes(grid, layers, [grid], expired, isSmall, score).at(0);
   return best !== undefined && best.score > score + BETTER ? best.grid : grid;
 };
