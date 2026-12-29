@@ -388,6 +388,13 @@ describe(`the damage an rMQR symbol survives`, () => {
         random
       );
       expect(decodeRmqr(damaged, mask)?.value).toBe(SHORT);
+      // One module is enough to say that a codeword is damaged, whichever it is.
+      const lone = new Uint8Array(mask.length);
+      for (const modules of firstBlockOf(format)) {
+        const module = modules[round % modules.length];
+        lone[module] = mask[module];
+      }
+      expect(decodeRmqr(damaged, lone)?.value).toBe(SHORT);
       if (decodeRmqr(damaged) !== null) blind++;
     }
     expect(blind).toBe(0);
