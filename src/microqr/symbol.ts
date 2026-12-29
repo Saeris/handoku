@@ -247,7 +247,7 @@ const readFormat = (
     const sharp = sharpen(plain, known, side);
     if (!isAlone(plain, side) && !isAlone(sharp, side)) return null;
     const read = readEachWay(
-      [grays],
+      grays,
       {
         judge: (seen) => softModules(seen, side),
         sharpen: (soft) => sharpen(soft, known, side),

@@ -346,7 +346,7 @@ export const readSymbol = (
   let likeliest: Attempt | null = null;
   const attempt = (grays: Float32Array): DataMatrixDecodeResult | null =>
     readEachWay(
-      [grays],
+      grays,
       {
         judge: (seen) => judgeModules(seen, size),
         sharpen: (plain) => sharpen(plain, known, size.columns),

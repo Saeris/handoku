@@ -259,7 +259,7 @@ const readLayers = (
   for (let round = 0; ; round++) {
     if (expired()) return null;
     const payload = readEachWay(
-      [grays],
+      grays,
       {
         judge: (seen) => softModules(seen, size),
         sharpen: (plain) => sharpen(plain, known, size),
