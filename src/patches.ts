@@ -327,30 +327,78 @@ export class Attempts {
   readonly tried = new Set<string>();
   /** How likely it was that any of the guesses so far would repair random codewords. */
   risk = 0;
+  /** What a guess has to leave over by now beyond what the first ones had to, in bits. */
+  more = 0;
+  /** The share of the risk there may be in all that may be used up before a guess has to leave more. */
+  #share = 0.5;
 
   /** How many more codewords to make guesses for. */
   left = MOST_CODEWORDS;
+
+  /**
+   * Take on the risk of one more guess, unless that is a guess that cannot come to anything.
+   *
+   * `riskOf` tells how large it is if the guess has to leave some bits more, and `most` how large all of them together may be. Half of that is for guesses that leave as little as they may. Then each has to leave `step` more, half of what is left is for those, and so on. So the sum never gets there, and a symbol that is come to after many others still has guesses made for it, that do without a codeword or two less.
+   */
+  take(riskOf: (more: number) => number, most: number, step: number): boolean {
+    let risk = riskOf(this.more);
+    while (this.risk + risk > this.#share * most) {
+      this.more += step;
+      this.#share += (1 - this.#share) / 2;
+      risk = riskOf(this.more);
+    }
+    this.risk += risk;
+    return risk > 0;
+  }
 }
 
 /** How likely a guess is to repair a block of random codewords, given how many of them it leaves out and the certainty it is not accepted without. */
 const createRisk = (
   length: number,
-  { checks, reserved = 0, field }: Means,
-  least: number
-): ((erased: number) => number) => {
-  const known = new Map<number, number>();
-  return (erased) => {
-    let risk = known.get(erased);
+  { checks, reserved = 0, field }: Means
+): ((erased: number, least: number) => number) => {
+  const known = new Map<string, number>();
+  return (erased, least) => {
+    const name = `${erased} ${least}`;
+    let risk = known.get(name);
     if (risk === undefined) {
       risk = 0;
       for (let errors = 0; 2 * errors + erased <= checks - reserved; errors++) {
         const bits = certainty(length, checks, erased, errors, field);
         if (bits >= least) risk += 2 ** -bits;
       }
-      known.set(erased, risk);
+      known.set(name, risk);
     }
     return risk;
   };
+};
+
+/**
+ * Tells whether a guess could have repaired the blocks that were repaired without it.
+ *
+ * What lies over a symbol lies over all of its blocks. If one of them has more wrong outside the area than the guess could have repaired in it, then something else is the matter with the symbol, and that the guess repairs another block says nothing.
+ */
+const createWitness = (
+  blocks: readonly Block[],
+  repairs: ReadonlyArray<Repair | undefined>,
+  { checks, reserved = 0, field }: Means,
+  least: number
+): ((guess: Patch) => boolean) => {
+  const repaired = blocks.flatMap((read, block) => {
+    const codewords = repairs[block]?.codewords;
+    if (codewords === undefined) return [];
+    const isWrong = Array.from(read, (value, i) => value !== codewords[i]);
+    return [{ block, isWrong, count: isWrong.filter(Boolean).length }];
+  });
+  return (guess) =>
+    repaired.every(({ block, isWrong, count }) => {
+      const erased = guess[block];
+      const errors = count - erased.filter((at) => isWrong[at]).length;
+      return (
+        2 * errors + erased.length <= checks - reserved &&
+        certainty(isWrong.length, checks, erased.length, errors, field) >= least
+      );
+    });
 };
 
 /** Repairs blocks doing without some codewords, if that leaves enough to vouch for the result. */
@@ -429,7 +477,7 @@ export const repairBeside = (
 /**
  * Repair the blocks of a symbol that error correction could not repair by itself, as if something lay over the symbol.
  *
- * It lies in one place, so a guess has to repair every block that is left. `repairs` has those that need nothing more, and the others are added to it if there is such a guess. Returns whether there is. It gives up when `expired` turns true.
+ * It lies in one place, so a guess has to repair every block that is left, and has to account for what was wrong in the others. `repairs` has those, and the ones that are left are added to it if there is such a guess. Returns whether there is. It gives up when `expired` turns true.
  */
 export const repairCovered = (
   blocks: readonly Block[],
@@ -453,16 +501,23 @@ export const repairCovered = (
   if (guesses === null) return false;
   const repair = createRepairer(blocks, means, expired);
   const least = means.least + limitsOf(means).cost;
-  const risks = blocks.map(({ length }) => createRisk(length, means, least));
+  const risks = blocks.map(({ length }) => createRisk(length, means));
+  const accountsFor = createWitness(blocks, repairs, means, least);
   for (const guess of guesses) {
+    if (!accountsFor(guess)) continue;
     const solved: Array<readonly [block: number, repair: Repair]> = [];
     for (const [i, block] of left.entries()) {
       if (expired()) return false;
+      const erased = guess[block];
       // All the guesses in an image together are to be no likelier to go wrong than a single repair is.
-      const risk = attempts.risk + risks[block](guess[block].length);
-      if (risk > 2 ** -means.least) break;
-      attempts.risk = risk;
-      const repaired = repair(block, guess[block], least);
+      const isPossible = attempts.take(
+        (more) => risks[block](erased.length, least + more),
+        2 ** -means.least,
+        Math.log2(means.field.size)
+      );
+      const repaired = isPossible
+        ? repair(block, erased, least + attempts.more)
+        : undefined;
       if (repaired === undefined) {
         left.splice(i, 1);
         left.unshift(block);

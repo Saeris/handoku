@@ -6,6 +6,7 @@ import {
   repairBeside,
   repairCovered,
   unreadOf,
+  type Block,
   type Plan,
   type Repair
 } from "../patches.js";
@@ -101,6 +102,11 @@ const follow = (
   return repairs;
 };
 
+/** What becomes of a covered block beside one that was repaired already with these codewords wrong. */
+const besideOne = (...wrong: readonly number[]): Block | undefined =>
+  repair([covered(), wrongAt(...wrong)], { repairs: [undefined, REPAIRED] })[0]
+    ?.codewords;
+
 const ruined = (seed: number): Uint8Array =>
   SOUND.map((value, i) => value ^ (1 + ((i * seed) % 255)));
 
@@ -159,6 +165,14 @@ describe.skipIf(!GUESSING.isOn)(
       ).toStrictEqual([SOUND, SOUND]);
     });
 
+    it(`has a guess account for the blocks that were repaired without it, because what lies over a symbol lies over all of its blocks`, () => {
+      // Under the guess, there may be any number.
+      expect(besideOne(0, 1, 2, 10, 11, 12, 20, 21)).toStrictEqual(SOUND);
+      // Elsewhere, no more than the guess could have repaired: with twelve left out, none.
+      expect(besideOne(0, 1, 2, 25)).toBeUndefined();
+      expect(besideOne(5, 6, 7, 8, 15, 16, 17, 18)).toBeUndefined();
+    });
+
     it(`repairs each block by what was read of it, though they share the guess`, () => {
       const other = Uint8Array.from(
         encode(
@@ -207,26 +221,57 @@ describe.skipIf(!GUESSING.isOn)(
 
       it(`goes over them again if fewer blocks are left, because a guess that repairs one of two is no use and may be all that the one needs`, () => {
         const attempts = new Attempts();
-        const blocks = [covered(), ruined(3)];
+        const other = ruined(3);
+        const blocks = [covered(), other];
         expect(repair(blocks, { attempts })).toStrictEqual([]);
-        const repairs = [undefined, REPAIRED];
+        const repairs = [undefined, { codewords: other, bits: 99 }];
         const found = repair(blocks, { attempts, repairs });
         expect(found[0]?.codewords).toStrictEqual(SOUND);
       });
 
-      it(`stops when all guesses together are as likely to go wrong as one repair is, because each image is only one chance to be right`, () => {
+      it(`wants more left over as the risk adds up, because all guesses together are to be no likelier to go wrong than one repair is`, () => {
         const attempts = new Attempts();
-        let made = 0;
-        for (; made < 100; made++) {
-          const { risk } = attempts;
-          repair([ruined(2 * made + 3)], { attempts });
-          if (attempts.risk === risk) break;
+        for (let i = 0; i < 40; i++) {
+          repair([ruined(2 * i + 3)], { attempts });
+          expect(attempts.risk).toBeLessThan(2 ** -LEAST);
         }
-        expect(made).toBeGreaterThan(2);
-        expect(made).toBeLessThan(100);
-        expect(attempts.risk).toBeLessThanOrEqual(2 ** -LEAST);
         // What would have been read is not any more.
         expect(repair([covered()], { attempts })).toStrictEqual([]);
+      });
+
+      it(`goes on making guesses that leave enough, because a symbol may be the last of many in a picture`, () => {
+        const attempts = new Attempts();
+        for (let i = 0; i < 40; i++) repair([ruined(2 * i + 3)], { attempts });
+        const two = SOUND.map((value, i) =>
+          i % COLUMNS < 2 ? value ^ 0x5a : value
+        );
+        expect(repair([two], { attempts })[0]?.codewords).toStrictEqual(SOUND);
+      });
+
+      it.each([
+        [`all alike`, () => 0.3],
+        [`that shrink as they have to leave more`, (more: number) => 2 ** -more]
+      ])(
+        `never comes to more risk than there may be, with guesses %s`,
+        (_, riskOf) => {
+          const attempts = new Attempts();
+          for (let i = 0; i < 1000 && attempts.more < 64; i++) {
+            attempts.take((more) => (more < 64 ? riskOf(more) : 0), 1, 8);
+          }
+          expect(attempts.risk).toBeLessThan(1);
+        }
+      );
+
+      it(`keeps half of the risk for guesses that leave a codeword more, and half of the rest for ones that leave two`, () => {
+        const attempts = new Attempts();
+        const moreAfter = (count: number): number => {
+          for (let i = 0; i < count; i++) attempts.take(() => 2 ** -6, 1, 8);
+          return attempts.more;
+        };
+        expect(moreAfter(32)).toBe(0);
+        expect(moreAfter(1)).toBe(8);
+        expect(moreAfter(15)).toBe(8);
+        expect(moreAfter(1)).toBe(16);
       });
 
       it(`counts no less than the chance there was, for each guess`, () => {
@@ -235,6 +280,19 @@ describe.skipIf(!GUESSING.isOn)(
         // The guess that helped left out as much as can be spared.
         const least = 2 ** -certainty(COLUMNS * ROWS, CHECKS, 12, 0);
         expect(attempts.risk).toBeGreaterThanOrEqual(least);
+      });
+
+      it(`goes over 13,000 codewords in all, because with fewer it stops before the symbol that can be read in a picture of many, and with more a few large ones take seconds`, () => {
+        const attempts = new Attempts();
+        let count = 0;
+        for (let i = 0; i < 200; i++) {
+          const field = newField();
+          repair([ruined(2 * i + 3), ruined(i + 1)], { attempts, field });
+          if (field.steps > 0) count += 2 * COLUMNS * ROWS;
+        }
+        // The last symbol is gone over to the end.
+        expect(count).toBeGreaterThanOrEqual(13_000);
+        expect(count).toBeLessThan(13_000 + 2 * COLUMNS * ROWS);
       });
 
       it(`stops after so many codewords, because those of a large symbol take seconds`, () => {
@@ -349,7 +407,7 @@ describe.skipIf(!GUESSING.isOn)(
     });
 
     it(`leaves alone the blocks that were repaired already`, () => {
-      const repairs = repair([covered(25), covered()], { repairs: [REPAIRED] });
+      const repairs = repair([covered(), covered()], { repairs: [REPAIRED] });
       expect(repairs[0]).toBe(REPAIRED);
       expect(repairs[1]?.codewords).toStrictEqual(SOUND);
     });
