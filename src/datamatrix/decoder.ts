@@ -19,7 +19,8 @@ import { findShapes } from "./contours.js";
 import type { DataMatrixDecodeResult } from "./decode-matrix.js";
 import { findLegs, type Legs } from "./finder.js";
 import { SYMBOL_SIZES, type DataMatrixSize } from "./sizes.js";
-import { readSymbol } from "./symbol.js";
+import { Leftovers } from "../readings.js";
+import { readSymbol, type Reading } from "./symbol.js";
 
 /** Options for {@link createDataMatrixDecoder}. */
 export interface DataMatrixDecoderOptions {
@@ -142,6 +143,7 @@ const readFrame = (
     return made;
   };
 
+  const leftovers = new Leftovers<DataMatrixSymbol>();
   /** Legs already looked at, in pixels of the original. The same ones turn up at several scales. */
   const tried = new Map(polarities.map((inverted) => [inverted, [] as Legs[]]));
 
@@ -171,24 +173,26 @@ const readFrame = (
 
         let working = 1;
         while (legs.module / (working * 2) >= MIN_MODULE_PIXELS) working *= 2;
-        const reading = readSymbol(
-          imageAt(working, inverted),
-          scaleLegs(legs, 1 / working),
-          sizes,
-          expired
+        const symbol = leftovers.ofOne(
+          (some) =>
+            readSymbol(
+              imageAt(working, inverted),
+              scaleLegs(legs, 1 / working),
+              sizes,
+              some,
+              expired
+            ) ?? some.retry(expired, 1),
+          ({ payload, corners }: Reading): DataMatrixSymbol => ({
+            ...payload,
+            format: `data_matrix`,
+            cornerPoints: corners.map((corner) => scalePoint(corner, working))
+          })
         );
-        if (reading === null) continue;
-        return {
-          ...reading.payload,
-          format: `data_matrix`,
-          cornerPoints: reading.corners.map((corner) =>
-            scalePoint(corner, working)
-          )
-        };
+        if (symbol !== null) return symbol;
       }
     }
   }
-  return null;
+  return leftovers.retry(expired);
 };
 
 const POLARITIES: Readonly<

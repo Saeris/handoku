@@ -24,7 +24,8 @@ import type {
 } from "../types.js";
 import type { AztecDecodeResult } from "./decode-matrix.js";
 import { countOf, findBullseyes, squareOf } from "./finder.js";
-import { readSymbol } from "./symbol.js";
+import { Leftovers } from "../readings.js";
+import { readSymbol, type Reading } from "./symbol.js";
 
 /** Options for {@link createAztecDecoder}. */
 export interface AztecDecoderOptions {
@@ -179,6 +180,7 @@ const readFrame = (
     return made;
   };
 
+  const leftovers = new Leftovers<AztecSymbol>();
   /** The same bullseyes turn up at several scales. */
   const tried = new Map(
     polarities.map((inverted) => [inverted, new Tried()] as const)
@@ -218,22 +220,26 @@ const readFrame = (
           imageAt(working, false);
           if (expired()) return null;
         }
-        const reading = readSymbol(
-          imageAt(working, inverted),
-          scaleCorners(square, 1 / working),
-          kinds,
-          expired
+        const symbol = leftovers.ofOne(
+          (some) =>
+            readSymbol(
+              imageAt(working, inverted),
+              scaleCorners(square, 1 / working),
+              kinds,
+              some,
+              expired
+            ),
+          ({ payload, corners }: Reading): AztecSymbol => ({
+            ...payload,
+            format: `aztec`,
+            cornerPoints: scaleCorners(corners, working)
+          })
         );
-        if (reading === null) continue;
-        return {
-          ...reading.payload,
-          format: `aztec`,
-          cornerPoints: scaleCorners(reading.corners, working)
-        };
+        if (symbol !== null) return symbol;
       }
     }
   }
-  return null;
+  return leftovers.retry(expired);
 };
 
 const POLARITIES: Readonly<

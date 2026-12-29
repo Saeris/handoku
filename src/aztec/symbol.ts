@@ -8,6 +8,8 @@ import { sharpen } from "../datamatrix/sharpen.js";
 import { bendToModules, flatWarp, sampleWarped } from "../datamatrix/warp.js";
 import { brightness, project, type Corners } from "../datamatrix/grid.js";
 import { softModules } from "../qr/soft-modules.js";
+import { readEachWay, shareWrong, type Leftovers } from "../readings.js";
+import type { Attempts } from "../patches.js";
 import type { AztecKind, GrayImage } from "../types.js";
 import {
   bitsOfMode,
@@ -208,8 +210,6 @@ const ON_BULLSEYE = [0.2, 0.08] as const;
 const ON_THE_WAY = [0.25, 0.1] as const;
 const AT_LAST = [0.1, 0.05] as const;
 
-/** How sure a module has to be of its colour, where 1 is as dark or as light as its neighbourhood gets, not to be passed on as doubtful. */
-const DOUBTFUL = 0.3;
 /** Rounds of bending the grid to a ring that would not read flat. */
 const MAX_CORE_BENDS = 2;
 /** Rounds of bending the grid to a symbol that would not read flat. */
@@ -221,6 +221,7 @@ const readLayers = (
   bullseye: Fit,
   { kind, mode, pose, format }: Extract<Found, { format: Format }>,
   contrast: number,
+  leftovers: Leftovers<Reading>,
   expired: () => boolean
 ): Reading | null => {
   const { size } = format.shape;
@@ -253,36 +254,45 @@ const readLayers = (
   if (fit === null || expired()) return null;
 
   const known = coloursOf(size);
-  const square = { rows: size, columns: size };
-  const attempt = (soft: Float32Array): AztecDecodeResult | null =>
-    decodeData(
-      {
-        bits: Uint8Array.from(soft, (value) => (value > 0 ? 1 : 0)),
-        width: size,
-        height: size
-      },
-      Uint8Array.from(soft, (value) => (Math.abs(value) < DOUBTFUL ? 1 : 0)),
+  const corners = nameCorners(cornersOf(fit), pose);
+  const decode = (
+    soft: Float32Array,
+    isLate: () => boolean,
+    attempts?: Attempts
+  ): Reading | null => {
+    const payload = decodeData(
+      Uint8Array.from(soft, (value) => (value > 0 ? 1 : 0)),
       format,
-      expired
+      { attempts },
+      isLate
     );
-
+    return payload && { payload, corners };
+  };
+  const square = { rows: size, columns: size };
   let grays = sample(image, fit);
   let warp = flatWarp(square);
   let flat: Straightened | null = null;
   for (let round = 0; ; round++) {
     if (expired()) return null;
-    const plain = softModules(grays, size);
-    let payload = attempt(plain);
-    let soft = plain;
-    if (payload === null) {
-      if (expired()) return null;
-      soft = sharpen(plain, known, size);
-      payload = attempt(soft);
-    }
-    if (payload !== null) {
-      return { payload, corners: nameCorners(cornersOf(fit), pose) };
-    }
+    const reading = readEachWay(
+      grays,
+      {
+        judge: (seen) => softModules(seen, size),
+        sharpen: (plain) => sharpen(plain, known, size),
+        decode: (soft) => decode(soft, expired),
+        leave: (soft) =>
+          leftovers.leave(shareWrong(soft, known), (attempts, isLate) =>
+            decode(soft, isLate, attempts)
+          )
+      },
+      expired
+    );
+    if (reading !== null) return reading;
+    // Bending the grid takes far longer than this, and what lies over a symbol is likelier than that it does not lie flat.
+    const covered = round === 0 ? leftovers.retry(expired, 1) : null;
+    if (covered !== null) return covered;
     if (round === MAX_BENDS || expired()) return null;
+    const soft = sharpen(softModules(grays, size), known, size);
     flat ??= straighten(image, fit);
     const bent = bendToModules(
       flat.image,
@@ -324,6 +334,7 @@ export const readSymbol = (
   image: GrayImage,
   outline: Corners,
   kinds: readonly AztecKind[],
+  leftovers: Leftovers<Reading>,
   expired: () => boolean
 ): Reading | null => {
   const start = fitThrough(SQUARE, outline);
@@ -360,7 +371,7 @@ export const readSymbol = (
         const reading =
           found.kind === `rune`
             ? readRune(fit, found)
-            : readLayers(image, fit, found, contrast, expired);
+            : readLayers(image, fit, found, contrast, leftovers, expired);
         if (reading !== null) return reading;
       }
     }

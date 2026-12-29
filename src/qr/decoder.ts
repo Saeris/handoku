@@ -52,6 +52,8 @@ import {
   type SizeGuess,
   type Trio
 } from "./pose.js";
+import { Leftovers } from "../readings.js";
+import type { Attempts } from "../patches.js";
 import { decodeSoft, rankFormats, type RepairedBlocks } from "./soft-decode.js";
 import { equalize, softModules, transpose } from "./soft-modules.js";
 import { completePairs, rankTrios } from "./trios.js";
@@ -210,7 +212,8 @@ const readGrid = (
   { size, timing }: SizeGuess,
   repaired: RepairedBlocks,
   options: MeshOptions,
-  { deep }: { deep: boolean },
+  { deep, isFirst }: { deep: boolean; isFirst: boolean },
+  leftovers: Leftovers<QrSymbol>,
   expired: () => boolean
 ): Reading => {
   const grown = growMesh(image, trio, size, options, expired);
@@ -226,41 +229,58 @@ const readGrid = (
     const isMirrored = mirrored > upright + 0.1;
     format = isMirrored ? mirrored : upright;
     best = Math.max(best, format);
-    const reading = decodeSoft(
-      isMirrored ? turned : soft,
-      size,
-      repaired,
-      expired
-    );
-    if (reading === null) return null;
+    const laid = mesh;
+    const read = (
+      isLate: () => boolean,
+      attempts?: Attempts
+    ): QrSymbol | null => {
+      const reading = decodeSoft(
+        isMirrored ? turned : soft,
+        size,
+        repaired,
+        isLate,
+        attempts
+      );
+      if (reading === null) return null;
 
-    const { payload, printed } = reading;
-    const corners = outlineOf(
-      image,
-      mesh,
-      soft,
-      isMirrored ? transpose(printed, size) : printed
-    );
-    return {
-      ...payload,
-      format: `qr_code`,
-      // A pixel's centre is half a pixel from its corner, which is where image coordinates are counted from.
-      cornerPoints: corners.map(({ x, y }): Point => ({
-        x: (x + 0.5) * scale,
-        y: (y + 0.5) * scale
-      }))
+      const { payload, printed } = reading;
+      const corners = outlineOf(
+        image,
+        laid,
+        soft,
+        isMirrored ? transpose(printed, size) : printed
+      );
+      return {
+        ...payload,
+        format: `qr_code`,
+        // A pixel's centre is half a pixel from its corner, which is where image coordinates are counted from.
+        cornerPoints: corners.map(({ x, y }): Point => ({
+          x: (x + 0.5) * scale,
+          y: (y + 0.5) * scale
+        }))
+      };
     };
+    const found = read(expired);
+    if (found === null) {
+      leftovers.leave(1 - format, (attempts, isLate) => read(isLate, attempts));
+    }
+    return found;
   };
 
-  const first = softModules(sampleMesh(image, mesh), size);
+  const grays = sampleMesh(image, mesh);
+  const first = softModules(grays, size);
   let symbol = attempt(first);
   if (
     symbol === null &&
     format > PROMISING.format &&
-    timing > PROMISING.timing
+    timing > PROMISING.timing &&
+    !expired()
   ) {
+    // Something that lies over a symbol leaves the first grid as good as any other, and improving on it takes longer than this.
+    const covered = isFirst ? leftovers.retry(expired, 1) : null;
+    if (covered !== null || expired()) return { symbol: covered, format: best };
     let soft = equalize(first, size, expired);
-    symbol = attempt(soft);
+    if (!expired()) symbol = attempt(soft);
 
     const improve = (window?: number): void => {
       for (let i = 0; i < REALIGNMENTS; i++) {
@@ -290,6 +310,7 @@ const readGrid = (
 const readSighting = (
   sighting: Sighting,
   retries: Retry[],
+  leftovers: Leftovers<QrSymbol>,
   expired: () => boolean
 ): QrSymbol | null => {
   const { image, trio, sizes } = sighting;
@@ -309,7 +330,8 @@ const readSighting = (
         guess,
         repaired,
         { anchors: start },
-        { deep: false },
+        { deep: false, isFirst: start === starts[0] },
+        leftovers,
         expired
       );
       if (reading.symbol !== null) return reading.symbol;
@@ -334,6 +356,7 @@ const MAX_SHIFTED = 45;
 /** Work through the ways to grow a mesh over a symbol that is known to be there. */
 const retryReading = (
   { sighting, guess, anchors, repaired }: Retry,
+  leftovers: Leftovers<QrSymbol>,
   expired: () => boolean
 ): QrSymbol | null => {
   const read = (options: MeshOptions): QrSymbol | null =>
@@ -344,7 +367,8 @@ const retryReading = (
           guess,
           repaired,
           { anchors, ...options },
-          { deep: true },
+          { deep: true, isFirst: false },
+          leftovers,
           expired
         ).symbol;
 
@@ -477,6 +501,7 @@ const readFrame = (
   };
 
   const retries: Retry[] = [];
+  const leftovers = new Leftovers<QrSymbol>();
 
   /** Weigh what the poses alone can show, and read the symbol if it holds up. */
   const consider = (
@@ -489,7 +514,14 @@ const readFrame = (
     const evidence =
       formatEvidence(image, trio) + 0.5 * Math.max(0, sizes[0].timing);
     if (evidence < MIN_EVIDENCE) return null;
-    return readSighting({ trio, image, scale, sizes }, retries, expired);
+    return (
+      readSighting(
+        { trio, image, scale, sizes },
+        retries,
+        leftovers,
+        expired
+      ) ?? leftovers.retry(expired, 2)
+    );
   };
 
   /** Try the likeliest trios of some candidates, apart from those already in `tried`. */
@@ -554,7 +586,7 @@ const readFrame = (
     pending.sort((a, b) => b.evidence - a.evidence);
     for (const retry of pending.slice(0, MAX_RETRIES)) {
       if (expired()) return null;
-      const symbol = retryReading(retry, expired);
+      const symbol = retryReading(retry, leftovers, expired);
       if (symbol !== null) return symbol;
     }
     return null;
@@ -603,7 +635,7 @@ const readFrame = (
       if (symbol !== null) return symbol;
     }
   }
-  return comeBack();
+  return comeBack() ?? leftovers.retry(expired);
 };
 
 const POLARITIES: Readonly<

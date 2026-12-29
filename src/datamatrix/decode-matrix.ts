@@ -4,6 +4,14 @@
  * The counterpart of `qr/decode-matrix.ts`, and pure in the same way: given the modules of a symbol it produces what was encoded, with no pixels involved, which is what lets it be tested against encoders.
  */
 
+import { agree } from "../agreement.js";
+import {
+  keepPlans,
+  repairBeside,
+  repairCovered,
+  type Attempts,
+  type Repair
+} from "../patches.js";
 import { BinaryField, type Field } from "../qr/galois.js";
 import { certainty, repairBlock } from "../qr/reed-solomon.js";
 import type { BitMatrix, DataMatrixPayload } from "../types.js";
@@ -55,16 +63,36 @@ const interleavings = ({
   ];
 };
 
-/** Repair one block, or return `null`. */
+/** Where the codewords of a symbol are, under one of its interleavings. */
+const planOf = keepPlans((size: SymbolSize, deal: number) => {
+  const blockOf = interleavings(size)[deal];
+  const modules = placement(size);
+  const codewordOf = new Int16Array(size.rows * size.columns).fill(-1);
+  for (const [bit, module] of modules.entries()) codewordOf[module] = bit >> 3;
+  const lengths = Array.from({ length: size.blocks }, () => 0);
+  const placeOf = Array.from({ length: modules.length / 8 }, (_, codeword) => {
+    const block = blockOf(codeword);
+    return [block, lengths[block]++] as const;
+  });
+  return { columns: size.columns, codewordOf, placeOf, moduleOf: modules };
+});
+
+/** Repair one block, or return `undefined`. */
 const repair = (
   block: Uint8Array,
   checks: number,
   doubtful: readonly number[]
-): Uint8Array | null => {
+): Repair | undefined => {
   // Without the erasures first. They are guesses, and a block that can do without them has more left to vouch for it.
   for (const erasures of doubtful.length === 0 ? [[]] : [[], doubtful]) {
-    const attempt = block.slice();
-    const errors = repairBlock(attempt, checks, erasures, 0, DATA_MATRIX_FIELD);
+    const codewords = block.slice();
+    const errors = repairBlock(
+      codewords,
+      checks,
+      erasures,
+      0,
+      DATA_MATRIX_FIELD
+    );
     if (errors < 0) continue;
 
     const bits = certainty(
@@ -74,66 +102,70 @@ const repair = (
       errors,
       DATA_MATRIX_FIELD
     );
-    if (bits >= MIN_CERTAINTY) return attempt;
+    if (bits >= MIN_CERTAINTY) return { codewords, bits };
   }
-  return null;
+  return undefined;
 };
 
-/** Undo the interleaving and repair every block, returning the data codewords in reading order, or `null` if any block is past repair. */
-const repairSymbol = (
-  codewords: Uint8Array,
-  isDoubtful: Uint8Array,
-  { dataCodewords, checkCodewords, blocks }: SymbolSize,
-  blockOf: Interleaving
-): Uint8Array | null => {
-  const members = Array.from({ length: blocks }, (): number[] => []);
-  for (let i = 0; i < codewords.length; i++) members[blockOf(i)].push(i);
+/** What to go by for blocks that cannot be repaired as they were read. */
+interface Aid {
+  /** Modules not to trust, as for {@link decodeDataMatrix}. */
+  readonly unreliable?: Uint8Array;
+  /** To try them as if something lay over the symbol. */
+  readonly attempts?: Attempts;
+  readonly expired?: () => boolean;
+}
 
-  const data = new Uint8Array(dataCodewords);
-  for (const positions of members) {
-    const repaired = repair(
-      Uint8Array.from(positions, (position) => codewords[position]),
-      checkCodewords / blocks,
-      Array.from(positions.keys()).filter((i) => isDoubtful[positions[i]] === 1)
-    );
-    if (repaired === null) return null;
+const never = (): boolean => false;
 
-    for (const [i, position] of positions.entries()) {
-      if (position < dataCodewords) data[position] = repaired[i];
-    }
-  }
-  return data;
-};
-
-/**
- * Decode the modules of a symbol into what it says.
- *
- * `matrix` is the whole symbol, finder patterns included and quiet zone not, turned so that the solid edges of the finder are on the left and at the bottom. The finder itself is not looked at: whoever found the symbol has done that.
- *
- * `unreliable` marks modules the imaging layer could not read confidently, as a mask the same shape as `matrix` where 1 marks "do not trust this". Knowing where the damage is lets a block repair up to twice as much of it, short of the two or three check codewords that are kept to vouch for the result.
- *
- * Returns `null` for anything unreadable. A mirrored symbol is that too, and is left to the caller to flip over the diagonal from bottom left to top right and try again. The flip maps the finder onto itself, so nothing here could tell, and each further attempt is another chance of reading something that is not there, which the caller is the one to ration.
- */
-export const decodeDataMatrix = (
-  matrix: BitMatrix,
-  unreliable?: Uint8Array
+/** Decode the modules of a symbol of a known size, as {@link decodeDataMatrix} does. */
+export const decodeModules = (
+  bits: Uint8Array,
+  size: SymbolSize,
+  { unreliable, attempts, expired = never }: Aid
 ): DataMatrixDecodeResult | null => {
-  const size = symbolSize(matrix.height, matrix.width);
-  if (size === null) return null;
-
   const modules = placement(size);
   const codewords = new Uint8Array(modules.length / 8);
   const isDoubtful = new Uint8Array(codewords.length);
   for (const [bit, module] of modules.entries()) {
     const codeword = bit >> 3;
-    codewords[codeword] = (codewords[codeword] << 1) | matrix.bits[module];
+    codewords[codeword] = (codewords[codeword] << 1) | bits[module];
     if (unreliable?.[module] === 1) isDoubtful[codeword] = 1;
   }
 
-  for (const blockOf of interleavings(size)) {
-    const data = repairSymbol(codewords, isDoubtful, size, blockOf);
-    if (data === null) continue;
+  const { dataCodewords, blocks: count } = size;
+  const checks = size.checkCodewords / count;
+  for (const [deal, blockOf] of interleavings(size).entries()) {
+    const members = Array.from({ length: count }, (): number[] => []);
+    for (let i = 0; i < codewords.length; i++) members[blockOf(i)].push(i);
+    const blocks = members.map((positions) =>
+      Uint8Array.from(positions, (position) => codewords[position])
+    );
+    const repairs: Array<Repair | undefined> = [];
+    for (const [i, positions] of members.entries()) {
+      const doubtful = Array.from(positions.keys()).filter(
+        (at) => isDoubtful[positions[at]] === 1
+      );
+      repairs[i] = repair(blocks[i], checks, doubtful);
+    }
+    const plan = planOf(size, deal);
+    const means = { checks, field: DATA_MATRIX_FIELD, least: MIN_CERTAINTY };
+    const isRepaired =
+      repairBeside(blocks, repairs, plan, means, expired) ||
+      (attempts !== undefined &&
+        repairCovered(blocks, repairs, plan, means, attempts, expired));
+    if (!isRepaired) continue;
+    const whole = repairs.filter((block) => block !== undefined);
+    const repaired = whole.map((block) => block.codewords);
+    const isGuessed = whole.some((block) => block.isGuessed);
+    if (!agree(blocks, repaired, plan, isGuessed)) continue;
 
+    const data = new Uint8Array(dataCodewords);
+    for (const [i, { codewords: block }] of whole.entries()) {
+      for (const [at, position] of members[i].entries()) {
+        if (position < dataCodewords) data[position] = block[at];
+      }
+    }
     const payload = readCodewords(data);
     if (payload === null) return null;
     const { rows, columns, isExtended } = size;
@@ -146,4 +178,21 @@ export const decodeDataMatrix = (
     };
   }
   return null;
+};
+
+/**
+ * Decode the modules of a symbol into what it says.
+ *
+ * `matrix` is the whole symbol, finder patterns included and quiet zone not, turned so that the solid edges of the finder are on the left and at the bottom. The finder itself is not looked at: whoever found the symbol has done that.
+ *
+ * `unreliable` marks modules that whoever sampled them could not read confidently, as a mask the same shape as `matrix` where 1 marks "do not trust this". Knowing where the damage is lets a block repair up to twice as much of it, short of the two or three check codewords that are kept to vouch for the result.
+ *
+ * Returns `null` for anything unreadable. A mirrored symbol is that too, and is left to the caller to flip over the diagonal from bottom left to top right and try again. The flip maps the finder onto itself, so nothing here could tell, and each further attempt is another chance of reading something that is not there, which the caller is the one to ration.
+ */
+export const decodeDataMatrix = (
+  matrix: BitMatrix,
+  unreliable?: Uint8Array
+): DataMatrixDecodeResult | null => {
+  const size = symbolSize(matrix.height, matrix.width);
+  return size && decodeModules(matrix.bits, size, { unreliable });
 };

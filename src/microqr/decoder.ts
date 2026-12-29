@@ -23,7 +23,8 @@ import type {
   Point
 } from "../types.js";
 import { DEFAULT_VERSIONS, type MicroQrDecodeResult } from "./decode-matrix.js";
-import { readSymbol } from "./symbol.js";
+import { Leftovers } from "../readings.js";
+import { readSymbol, type Reading } from "./symbol.js";
 
 /** Options for {@link createMicroQrDecoder}. */
 export interface MicroQrDecoderOptions {
@@ -171,6 +172,7 @@ const readFrame = (
 ): MicroQrSymbol | null => {
   const grays = new Map<number, GrayImage>([[1, original]]);
   const inverses = new Map<number, GrayImage>();
+  const leftovers = new Leftovers<MicroQrSymbol>();
   const settled = new Map(polarities.map((key) => [key, new Settled()]));
 
   const imageAt = (scale: number, inverted: boolean): GrayImage => {
@@ -200,23 +202,26 @@ const readFrame = (
       imageAt(working, false);
       if (expired()) return null;
     }
-    const reading = readSymbol(
-      imageAt(working, inverted),
-      scaleCorners(outline, scale / working),
-      versions,
-      (finder) =>
-        settled.get(inverted)?.isKnown(scaleCorners(finder, working)) ?? false,
-      expired
-    );
-    return (
-      reading && {
-        ...reading.payload,
+    return leftovers.ofOne(
+      (some) =>
+        readSymbol(
+          imageAt(working, inverted),
+          scaleCorners(outline, scale / working),
+          versions,
+          (finder) =>
+            settled.get(inverted)?.isKnown(scaleCorners(finder, working)) ??
+            false,
+          some,
+          expired
+        ) ?? some.retry(expired, 1),
+      ({ payload, corners }: Reading): MicroQrSymbol => ({
+        ...payload,
         format: `micro_qr_code`,
-        cornerPoints: scaleCorners(reading.corners, working).map((corner) => ({
+        cornerPoints: scaleCorners(corners, working).map((corner) => ({
           x: corner.x - margin,
           y: corner.y - margin
         }))
-      }
+      })
     );
   };
 
@@ -262,7 +267,7 @@ const readFrame = (
       }
     }
   }
-  return null;
+  return leftovers.retry(expired);
 };
 
 const POLARITIES: Readonly<

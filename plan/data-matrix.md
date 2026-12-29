@@ -35,12 +35,14 @@ Random modules, with nothing marked unreliable:
 
 Real symbols damaged past what they can repair, which is what a bad sample looks like, had up to 3 × checks − 1 modules flipped, with and without the damage marked and with sound modules marked too. A 10x10 gave the wrong text 9 times in 8,000,000. The other five small sizes never did in 14,000,000 between them.
 
+All of that is error correction alone, which is what `decodeDataMatrix` does. The reader of pictures also guesses at [what lies over a symbol](qr-decoder.md#what-lies-over-a-symbol), and that can go wrong where error correction alone would have refused. Modules at random gave a wrong text once in 1,312,000 grids of 8x18 and never in 868,000 of 14x14, and the reader as it was before guesses gave none in either. A square of another symbol's modules over a 14x14 gave none in 1,714,000. Texts of the other symbol came out 19 times there, for 17 before.
+
 ## What the detector had to know
 
 - **Orientation.** `decodeDataMatrix` wants the solid edges of the finder on the left and at the bottom, `width` columns by `height` rows, no quiet zone. It does not look at the finder or the timing edges, so checking those is the detector's to do, and is evidence the decoder does not have.
 - **Mirrored symbols are the detector's to retry**, by flipping over the diagonal from bottom left to top right. The flip leaves the finder where it is, so a square one shows no sign of being mirrored until it fails to decode. A rectangle comes out standing on end, and is not a known size.
 - **Each grid tried is another chance of a false read**, about one in 860,000 for a 10x10. Any count of grids tried on a photograph multiplies that.
-- **Doubtful modules go in the second argument.** Each block is tried without them first. With them, a repair has to leave 18 bits of certainty, as for QR, so erasures alone can use all but three of a block's check codewords. All of them would make every grid a valid symbol.
+- **Modules that could not be read go in the second argument.** Each block is tried without them first. The image reader does not use it. With them, a repair has to leave 18 bits of certainty, as for QR, so erasures alone can use all but three of a block's check codewords. All of them would make every grid a valid symbol.
 - **144x144 is tried with two interleavings**, because encoders disagree on which block the check codewords start from. bwip-js's comes first. The second was tested only on symbols rearranged from bwip-js's.
 - **The size has to be exact.** Nothing in a symbol says what size it is, so a count that is out by one region is a different size or none.
 
@@ -50,8 +52,8 @@ Real symbols damaged past what they can repair, which is what a bad sample looks
 2. **Trace each dark connected shape and take its convex hull.** The two solid edges are long straight edges of the hull that meet and are dark along the inside. The outline itself is searched as well, for a symbol joined to something else.
 3. **Follow the two alternating edges**, by sweeping a ray from the end of each solid one and keeping the direction in which the alternation goes on longest. The number of changes is the size, and the two edges place the far corner. One of them has to be followed to its end.
 4. **Fit a grid** for up to four likely sizes, moving corners and whole sides for as long as neighbours that must be one dark and one light differ more. Roughly first, and finely only for sizes that could still win.
-5. **Sample, judge each module against its neighbourhood, and check the finder.** No more than 12% of its modules may have the wrong colour: 4 of 36 in a 10x10, 7 of 60 in a 16x16. Only then is it decoded, with modules of unclear colour passed on as doubtful.
-6. **If it does not read, take out blur, and then bend the grid** to the counted boundaries and the finder, and from there inwards, up to four times.
+5. **Sample, judge each module against its neighbourhood, and check the finder.** No more than 12% of its modules may have the wrong colour: 4 of 36 in a 10x10, 7 of 60 in a 16x16. Only then is it decoded, as the modules look and with blur taken out, and in the end [as if something lay over it](qr-decoder.md#what-lies-over-a-symbol).
+6. **If it does not read, bend the grid** to the counted boundaries and the finder, and from there inwards, up to four times.
 7. **A square gets one more try, mirrored.** A mirrored rectangle shows itself by lying the wrong way.
 
 Shapes and hulls were chosen because a published comparison found that connected shapes did best on laser-marked metal, and because they did well from the start: 242 of the 266 development symbols on the first complete run, and 102 of Karrach's 111 on the second. No other way of finding the solid edges was built, so there is no figure of ours to compare it with.

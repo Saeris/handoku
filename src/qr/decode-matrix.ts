@@ -7,6 +7,7 @@
  * matrices this reads.
  */
 
+import { agree } from "../agreement.js";
 import type { BitMatrix, QrPayload } from "../types.js";
 import {
   bitsToCodewords,
@@ -22,7 +23,13 @@ import {
   type ErrorCorrectionLevel
 } from "./format.js";
 import { dataBitOrigins, readDataBits } from "./mask.js";
-import { decode as correctBlock, ReedSolomonError } from "./reed-solomon.js";
+import {
+  certainty,
+  decode as correctBlock,
+  encode,
+  ReedSolomonError
+} from "./reed-solomon.js";
+import { MIN_CERTAINTY, planOf } from "./soft-decode.js";
 
 /** What a successful matrix decode yields. */
 export interface MatrixDecodeResult extends QrPayload {
@@ -101,13 +108,17 @@ export const decodeMatrix = (
 
   // Each block is repaired independently — that is the entire point of the
   // interleaving this just undid.
-  const repaired: number[] = [];
-  for (const [index, block] of blocks.entries()) {
+  const checks = structure.errorCodewordsPerBlock;
+  const read = blocks.map(({ data, error }) =>
+    Uint8Array.from([...data, ...error])
+  );
+  const repairs: number[][] = [];
+  for (const [index, block] of read.entries()) {
     try {
-      repaired.push(
-        ...correctBlock(
-          [...block.data, ...block.error],
-          structure.errorCodewordsPerBlock,
+      repairs.push(
+        correctBlock(
+          [...block],
+          checks,
           erasures[index],
           reservedChecks(version, format.errorCorrectionLevel)
         )
@@ -119,6 +130,22 @@ export const decodeMatrix = (
       throw error;
     }
   }
+
+  // Marks can use up all check codewords, and then any block at all can be repaired. And each block may be sound and the text still be on no label, if one lies half over another.
+  const whole = repairs.map((data) => Uint8Array.from(encode(data, checks)));
+  const isCertain = whole.every((block, index) => {
+    const erased = new Set(erasures[index]);
+    const errors = block.filter(
+      (value, at) => value !== read[index][at] && !erased.has(at)
+    ).length;
+    return (
+      certainty(block.length, checks, erased.size, errors) >= MIN_CERTAINTY
+    );
+  });
+  if (!isCertain) return null;
+  const plan = planOf(matrix.width, format.errorCorrectionLevel);
+  if (!agree(read, whole, plan)) return null;
+  const repaired = repairs.flat();
 
   // Back to a bit array for the segment reader. The codewords are bytes, so
   // this is a plain unpack.

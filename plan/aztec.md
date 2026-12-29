@@ -64,6 +64,10 @@ After a message that was repaired, one further root is now enough to refuse. Of 
 - **A claim of one word too few is still possible.** The same chance makes the last word of the data pass for a check word, and then the text comes out short. Nothing in the symbol shows that. It takes a wrong repair to just that claim and then 1 in 64, or less with longer codewords, and a cut that falls where the text can end.
 - **A message that needed no repair can be wrong as well**, if six of its seven words or seven of its ten were damaged into another valid message. Then only claims of three words too many or more are caught, or two with codewords of 10 or 12 bits. Refusing on one root there would lose 1 in 64 of all small symbols to guard against that.
 
+**Two labels in one grid lead to the same thing.** With one symbol stuck over part of another of the same size, the ring can be of the one, clear and valid, and the data can be repaired to what the other says. If the other has a word less of data, its first check word comes out as a letter after its text. Of 118,400 mixtures of symbols of 5 layers, 1,165 read so before there were guesses at what lies over a symbol, and 1,666 with them, because guesses repair more of the mixtures. A symbol that is repaired by a guess is now refused on one further root, like one whose message was repaired, and it is 1,149, the same as without guesses. That costs 1 in 64 of what is read by a guess with codewords of 6 bits, and 1 in 256 or less with longer ones. The rest are repaired without a guess and have a sound message, and to refuse those as well would cost as much of all symbols.
+
+Guesses at what lies over a symbol gave no wrong text in 121,000 compact symbols of 2 layers with data at random, nor in 303,000 with a square of another symbol's modules over them. That is too few to show a rate below about ten in a million.
+
 Turning over each module of the mode message of sound 15x15 and 19x19 compact symbols at random, at rates of 5 to 30 in 100, gave 27 wrong texts in 1.88 million before and 1 in 1.85 million after, which is the short one.
 
 ## Pixels to modules: how it works
@@ -74,7 +78,7 @@ Turning over each module of the mode message of sound 15x15 and 19x19 compact sy
 4. **Settle a grid on the bullseye**, by moving sides and corners for as long as the rings stand out more. What does not look like a bullseye by then is dropped.
 5. **Read the ring** round it, for either kind and all eight ways of lying. If it does not read, take out blur, and then bend the grid.
 6. **Let the grid out from the middle**, half as far again each time, and settle it at each step on the reference grid, the ring, and on modules being of one colour throughout. A symbol on a cylinder is followed by two more values, how much it turns and which way its depth shows.
-7. **Sample and decode**, with modules of unclear colour passed on as doubtful. If it does not read, take out blur, and then bend the grid by its boundaries, up to four times.
+7. **Sample and decode**, as the modules look and with blur taken out, and in the end [as if something lay over the symbol](qr-decoder.md#what-lies-over-a-symbol). If it does not read, bend the grid by its boundaries, up to four times.
 
 ## What each change did
 
@@ -131,7 +135,7 @@ A symbol that could not have a quarter of itself in the image is turned down as 
 
 Patterns made up to be slow, seven runs of each on one thread. They were drawn again for these figures and are not the same to the pixel as those that were measured first. "Over" means that the run was stopped there:
 
-| Pattern                                        | Budget 120 ms, median and worst | No budget |
+| Pattern, before there were guesses             | Budget 120 ms, median and worst | No budget |
 | ---------------------------------------------- | ------------------------------- | --------- |
 | Lines of 1 px, 2000x2000                       | 120, 123 ms                     | 0.1 s     |
 | Lines of 3 px, 2000x2000                       | 120, 123 ms                     | 0.4 s     |
@@ -150,6 +154,6 @@ Patterns made up to be slow, seven runs of each on one thread. They were drawn a
 | Bullseyes of 4 px modules, 4000x3000           | 122, 122 ms                     | 27.6 s    |
 | Bullseyes of 16 px modules, 4000x3000          | 120, 120 ms                     | 2.0 s     |
 
-**With no budget there is no useful limit.** The worst that was found is a sheet of the middles of large symbols with noise between them, each claiming as much as the image has room for. One of them took 0.3 s, four 2.7 s, nine 16.7 s and sixteen, in 136 by 136 pixels, 69 s. One that claims the largest size takes 12 s, and 2000 by 2000 pixels have room for more than a thousand, so by that rate it would be hours. That was worked out and not run.
+**With no budget there is no useful limit.** The worst that was found is a sheet of the middles of large symbols with noise between them, each claiming as much as the image has room for. One of them took 0.3 s, four 2.7 s, nine 16.7 s and sixteen, in 136 by 136 pixels, 69 s. One that claims the largest size took 12 s then. With guesses at what lies over a symbol it takes 13 s, where the version before them took 11 in the same run, and one with half of its data readable 11 s for 8. And 2000 by 2000 pixels have room for more than a thousand, so by that rate it would be hours. That was worked out and not run.
 
 Where the deadline falls matters more than the pattern. On sixteen photographs of twelve megapixels and more it came in the middle of a threshold for most, and the worst of seven runs of each took from 120 to 200 ms. The longest single step in them was that threshold, at up to 103 ms.

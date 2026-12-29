@@ -37,9 +37,9 @@ ESM only, Node 22 or later, and no dependencies.
 
 It exists because every JavaScript alternative is unmaintained: jsQR's last code commit was August 2021, qr-scanner's November 2022, and `BarcodeDetector` is still a WICG incubation that Safari has never shipped.
 
-On the 718 photographs of the [BoofCV benchmark][boofcv] it reads 695, or 96.8%, where version 0.1 read 558. The reader was developed against those photographs, so read that figure as an upper bound. It is not set beside other decoders' published figures here, because those were measured in other ways and are not comparable.
+On the 718 photographs of the [BoofCV benchmark][boofcv] it reads 688, or 95.8%, where version 0.1 read 558. The reader was developed against those photographs, so read that figure as an upper bound. It is not set beside other decoders' published figures here, because those were measured in other ways and are not comparable.
 
-The photographs in the next table were never used to develop the reader, and neither version returned wrong text on them: the two readings that differ from the jsQR labels are faults in the labels. The figures are correct reads with no time budget.
+The photographs in the next table were never used to develop the reader, and neither version returned wrong text on them: the two readings that differ from the jsQR labels are faults in the labels. The figures are correct reads with no time budget. They are from before the way it repairs [a symbol that something lies over](plan/qr-decoder.md#what-lies-over-a-symbol) changed, and have not been taken again.
 
 | set                                 | images | 0.1 | now |
 | ----------------------------------- | ------ | --- | --- |
@@ -85,8 +85,8 @@ Use a worker. A decode takes tens of milliseconds, and up to its time budget on 
 import { serveDecoder } from "@saeris/handoku/worker";
 
 // A worker has no preview to block, so it can afford more than the 120ms default.
-// On the benchmark 120ms reads 75%, one second 95% and no limit 97%, but with no
-// limit a frame that cannot be read may take ten seconds, and by then the camera
+// On the benchmark 120ms reads 75%, one second 94% and no limit 96%, but with no
+// limit a frame that cannot be read may take over ten seconds, and by then the camera
 // has a better one.
 serveDecoder(self, { timeBudgetMs: 1000 });
 ```
@@ -221,6 +221,7 @@ serveDecoder(self, {
 - A mistake in the calling code throws: dimensions that are not positive integers, or data that is not exactly one byte per pixel (four for `toGray`). A well-formed image with no symbol returns `null`.
 - **A QR time budget is kept to within one step.** The clock is checked throughout, but a single pass over the whole image is not interrupted. On a busy desktop, with images up to 1600px wide, a 120ms budget was overrun by up to 48ms and a 40ms one by up to 26ms. Larger images and slower devices run over by proportionally more. `createProgressiveScanner` can add half the budget again after a frame that does not read, to see whether a symbol is in view. The barcode reader in `@saeris/handoku/linear` keeps to its budget within 10ms.
 - **The first decode is slow.** While the JavaScript engine compiles the decoder, a frame takes 70 to 120ms that later takes 20 to 25ms. At the 40ms the progressive scanner starts on, expect the first frame to be missed. If it matters, decode any small image that holds a symbol a few times before opening the camera.
+- **Two labels in one grid can come out as a text that is on neither.** That takes one stuck over part of another of the same version, level and mask, lined up with it to the module, or a screen that changes its code while the picture is taken. Larger versions are repaired in parts, and one part can then be of the one label and the next of the other. The reader looks at which modules were wrong, and refuses the symbol if that goes by codewords, which damage knows nothing of. That catches nearly all of them and not all. Of 7.6 million bare grids of modules, made up of two labels that differ in a few characters with cuts, squares, strips and tiles, 574 still read wrongly, where 36,017 did without the check or guesses. The worst were tiles of eight modules in version 6 at level M, 1 in 143, and strips across version 8 at level M, 1 in 800. Of 31,997 pictures of such mixtures none did, for 567. The check costs reads as well. Of symbols with one thing over them that are repaired rightly it refuses 1 in 258, and more with dirt all down one side: 1 in 50 of version 6 at level M, and 18 of 240 of version 40 at level L. Of mixtures it refuses many that would have read as the one label or the other.
 - **Cost grows with the image, so downscale untrusted or very large ones first.** On a desktop a 12 megapixel image stops within about 40ms of the default 120ms budget, but most of that budget goes on preparing it. With no budget, one without a symbol took 3s and about 370MB. There is no built-in size limit; if the pixels come from someone else, set one.
 
 Coverage per condition, and the negative results behind it, live in [plan/qr-coverage.md](plan/qr-coverage.md). Both move often.
@@ -431,7 +432,7 @@ The measurements per format, and what was tried and rejected, are in [plan/linea
 
 ## 🔳 Data Matrix
 
-`@saeris/handoku/datamatrix` reads the square codes marked on parts, circuit boards, medicine packs and postage. It has the same shape as the other decoders and is a separate entry point: 37 kB minified, 16 kB gzipped.
+`@saeris/handoku/datamatrix` reads the square codes marked on parts, circuit boards, medicine packs and postage. It has the same shape as the other decoders and is a separate entry point: 44 kB minified, 19 kB gzipped.
 
 ```ts
 import { createDataMatrixDecoder } from "@saeris/handoku/datamatrix";
@@ -465,7 +466,7 @@ If you know which sizes are printed, name them. Fewer sizes are fewer ways for s
 
 ### How well it reads
 
-With no time budget. The first group was looked at while the decoder was written, so those figures flatter it. The second was scored once, when it was finished, and nothing was changed afterwards.
+With no time budget. The first group was looked at while the decoder was written, so those figures flatter it. The second was scored once, when it was finished, and nothing was changed afterwards until the way it repairs [a symbol that something lies over](plan/qr-decoder.md#what-lies-over-a-symbol). It has not been scored again with that.
 
 | Set                                                                     | Images | Symbols  | Read    | Misread |
 | ----------------------------------------------------------------------- | ------ | -------- | ------- | ------- |
@@ -487,7 +488,8 @@ On the Karrach set the authors report 96 of 111 for libdmtx, and 110 for the bes
 - **Modules need about two pixels.** At one and a half, nine in ten still read on a clean image. Blur does more harm: at a spread of half a module most still read, and at six tenths hardly any do.
 - **The clear space around it matters on the two solid sides.** A line printed against either of them usually hides the symbol. Against the two open sides it does no harm.
 - Glare across a mark on metal, a symbol right at the edge of the image, and modules printed out of line are the misses that remain in the sets above. The very long rectangles are the weakest when seen at a slant.
-- **With the default 120ms, large symbols and small or damaged ones can run out of time.** Of 214 still images 205 read without a limit and 191 within it, on a desktop. The median read took 20ms.
+- **Two labels in one grid** can come out as a text that is on neither, in the sizes from 52x52 on, as for [QR codes](#limits), and are checked for in the same way. Of 257,712 made-up mixtures of texts that differ in 1 to 3 characters, with cuts, squares, strips and tiles, none read wrongly, and 18 did before. With each codeword from either label at random, which is not how labels cover each other, it was 9 in 26,688 at 52x52, for 3 in 10 before.
+- **With the default 120ms, large symbols and small or damaged ones can run out of time.** Of 214 still images 205 read without a limit and 187 within it, on a desktop. The median read took 20ms.
 - **Without a budget, an image that holds no symbol is slow:** 0.8s at the median, 6s for photographs over four megapixels, and 42s for the worst of the 2,000. Everything square in it is looked at. Keep the budget on. Of 400 such images 359 used up the default 120ms on a desktop, and nine in ten of those stopped within 2ms of it. The worst ran over by 9ms up to four megapixels and by 95ms at twelve, because preparing an image that large is a single step. Patterns made up to be slow, of up to six megapixels, ran over by up to 35ms. For still images set a second or two, not `0`, unless you know there is a symbol.
 
 ```bash
@@ -501,7 +503,7 @@ How it finds a symbol, and what was tried, is in [plan/data-matrix.md](plan/data
 
 ## 🎯 Aztec
 
-`@saeris/handoku/aztec` reads the square codes with a bullseye in the middle, as on train tickets and boarding passes. It has the same shape as the other decoders and is a separate entry point: 33 kB minified, 14 kB gzipped.
+`@saeris/handoku/aztec` reads the square codes with a bullseye in the middle, as on train tickets and boarding passes. It has the same shape as the other decoders and is a separate entry point: 39 kB minified, 17 kB gzipped.
 
 ```ts
 import { createAztecDecoder } from "@saeris/handoku/aztec";
@@ -535,7 +537,7 @@ Runes, the smallest Aztec symbols, hold a number up to 255. They have to be aske
 
 ### How well it reads
 
-With no time budget and runes asked for. The first group was looked at while the decoder was written, so those figures flatter it. The second was scored when it was finished, and once more after a review led to fixes, which is what is shown. [The notes](plan/aztec.md#held-out-sets) have both.
+With no time budget and runes asked for. The first group was looked at while the decoder was written, so those figures flatter it. The second was scored when it was finished, and once more after a review led to fixes, which is what is shown. [The notes](plan/aztec.md#held-out-sets) have both. The way it repairs [a symbol that something lies over](plan/qr-decoder.md#what-lies-over-a-symbol) has changed since, and it has not been scored again with that.
 
 | Set                                                                           | Images | Symbols | Read      | Misread |
 | ----------------------------------------------------------------------------- | ------ | ------- | --------- | ------- |
@@ -553,10 +555,11 @@ The sheets that were photographed have more than one symbol on them, and many ph
 
 - **Symbols that do not lie flat are the weak spot**, as the last two rows show. More than half of them are missed. A gentle bend along the rows or columns of the symbol is followed. A fold, a crease, or a tight curve seen at a slant mostly is not.
 - **The whole bullseye has to be in view.** Error correction covers the data and not the finder.
+- **Two labels in one grid can read as the text of one with a letter too many.** That takes one stuck over part of another of the same size and lined up with it, so that what says how long the text is comes from the one and the text from the other. Of 118,000 such mixtures made up with 5 layers, 1 in 100 read so. Nothing else in an Aztec symbol shows it.
 - **It returns one symbol per image**, the first that reads.
 - **The default 120ms is enough for most images, but not all.** On one thread of a desktop, it read all the test images worked on and all of the 459 above, and 90 of the 93 photographs.
 - **The budget can be overrun by the length of one step.** Patterns made up to be slow, of up to twelve megapixels, ran over by up to 42ms, and photographs of twelve megapixels by up to 80ms, because thresholding an image that large is a single step.
-- **Without a budget, an image made to waste time can take hours.** What costs the most is the middle of a large symbol with nothing readable round it, at up to 12s each, and a page has room for hundreds. Sixteen of them in an image of 136 by 136 pixels took over a minute. Honest images are quicker: of the 1,000 without a symbol, half took under 0.12s and the worst took 11s. For still images set a second or two, not `0`, unless you know what they hold.
+- **Without a budget, an image made to waste time can take hours.** What costs the most is the middle of a large symbol with nothing readable round it, at up to 14s each, and a page has room for hundreds. Sixteen of them in an image of 136 by 136 pixels took over a minute. Honest images are quicker: of the 1,000 without a symbol, half took under 0.12s and the worst took 11s. For still images set a second or two, not `0`, unless you know what they hold.
 
 ```bash
 yarn corpus:blackbox                        # fetch the sets worked on
@@ -570,7 +573,7 @@ How it finds a symbol, and what was tried, is in [plan/aztec.md](plan/aztec.md).
 
 ## 🔬 Micro QR
 
-`@saeris/handoku/microqr` reads the small relative of QR that has one square in its corner and not three, as on circuit boards and components. It has the same shape as the other decoders and is a separate entry point: 34 kB minified, 15 kB gzipped, of which 7 kB is new to an app that has the QR decoder already.
+`@saeris/handoku/microqr` reads the small relative of QR that has one square in its corner and not three, as on circuit boards and components. It has the same shape as the other decoders and is a separate entry point: 40 kB minified, 17 kB gzipped, of which 8 kB is new to an app that has the QR decoder already.
 
 ```ts
 import { createMicroQrDecoder } from "@saeris/handoku/microqr";
@@ -604,7 +607,7 @@ M1 holds up to five digits. It has to be asked for because so little in it can b
 
 ### How well it reads
 
-With no time budget and M1 asked for. The first row was looked at while the decoder was written, so that figure flatters it. The others were scored when it was finished, and again after a review had led to changes. Both times gave the same figures, and nothing in the reader was changed after the second.
+With no time budget and M1 asked for. The first row was looked at while the decoder was written, so that figure flatters it. The others were scored when it was finished, and again after a review had led to changes. Both times gave the same figures. The way it repairs [a symbol that something lies over](plan/qr-decoder.md#what-lies-over-a-symbol) has changed since, and they have not been scored again with that.
 
 | Set                                                                      | Images | Symbols | Read      | Misread |
 | ------------------------------------------------------------------------ | ------ | ------- | --------- | ------- |
@@ -623,7 +626,7 @@ The labels of the last set say where the symbols are and not what they say. All 
 - **Tight curves are mostly missed,** and so are many symbols with the hard edge of a shadow across them.
 - **It returns one symbol per image**, the first that reads.
 - **In a picture full of QR codes it may not be found.** The search gives up on a view after 48 finder patterns.
-- **The default 120ms is enough for most images.** On one thread of a desktop it read all 17 images worked on, and 470 of the 471 that were read in the first held-out set.
+- **The default 120ms is enough for most images.** On one thread of a desktop it reads all 17 images worked on, and an earlier version read 470 of the 471 that it could in the first held-out set.
 - **The budget can be overrun by the length of one step.** With the default of 120ms, patterns made up to be slow ran over by up to 19ms at three megapixels and by up to 62ms at twelve. With a longer budget it can be more, because it may run out in a longer step: up to 110ms at twelve megapixels, and up to 222ms at 48.
 - **Without a budget, an image made to waste time can take very long:** 19 to 23s for the worst that we made, of three megapixels, and there may be worse. Honest images are quicker: of the 1,500 without a symbol, half took under 0.12s and the worst took 2.5s. For still images set a second or two, not `0`, unless you know what they hold.
 
@@ -755,13 +758,13 @@ With no time budget. The first group was looked at while the decoder was written
 | **Held out:** [Dynamsoft's test sheet][dynamsoft-sheet]          | 5      | 8       | **6**   | 0       |
 | **Held out:** [SE-barcode][se-barcode], photographs              | 3      | 3       | **3**   | 0       |
 
-**The decoder has changed since, because of what it missed there.** A search for blurred sides was added, and what is released reads 467 of the 497 with no budget. That is no longer an independent figure, and neither is any given below for the default budget. [The notes](plan/pdf417.md#held-out-sets) have every time it was scored.
+**The decoder has changed since, because of what it missed there.** A search for blurred sides was added, and what is released reads 467 of the 497 with no budget. That is no longer an independent figure, and neither is any given below for the default budget. [The notes](plan/pdf417.md#held-out-sets) have every time it was scored. Codewords that were read but looked unsure are no longer left out, and it has not been scored again without that.
 
 Nearly all of the held-out symbols are made up, because few photographs of PDF417 are published with their text. The labels of the small print are what another reader made of it, so they are only as right as that was. The page that the test sheet is on states no licence, so the script fetches it for measuring and it is not to be passed on.
 
 **Nothing was read that was not there** in 1,500 images picked from our other sets, which hold QR codes, Data Matrix, Aztec, linear barcodes and product photographs, with a budget of one second. That is a sample, so it says that false reads are rare and not that there are none.
 
-**A symbol damaged past repair can come out as other text, about once in a million tries.** That was measured at error correction levels 0 to 2: 31 times in 37.7 million. Nothing is accepted with less than 18 bits of certainty, which is what random codewords pass once in 260,000 times, and this is what is left. Higher levels have more to spare.
+**A symbol damaged past repair can come out as other text, less than once in a million tries.** An earlier version, which tried each reading several times over, did so 31 times in 37.7 million at error correction levels 0 to 2. This one did once in 23 million at levels 1 to 3, and was not measured at 0. Nothing is accepted with less than 18 bits of certainty, which is what random codewords pass once in 260,000 times, and this is what is left. Higher levels have more to spare.
 
 ### Limits
 

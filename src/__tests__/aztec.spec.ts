@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { decodeAztec, formatOf } from "../aztec/decode-matrix.js";
+import { decodeAztec, decodeData, formatOf } from "../aztec/decode-matrix.js";
 import {
   POSES,
   dataModules,
@@ -10,6 +10,7 @@ import {
   shapeOf,
   type AztecShape
 } from "../aztec/layout.js";
+import { Attempts, GUESSING } from "../patches.js";
 import { encode as encodeBlock } from "../qr/reed-solomon.js";
 import type { AztecMode, BitMatrix } from "../types.js";
 import {
@@ -469,6 +470,31 @@ describe(`decodeAztec`, () => {
     }
   );
 
+  it.skipIf(!GUESSING.isOn)(
+    `refuses a symbol that claims a word too many if it took a guess to repair it, however clear its mode message is`,
+    () => {
+      // WHY: with one label over part of another, the ring can be of the one and the data of the other. That read as the text of the second and a letter after it.
+      const shape = shapeOf(`full`, 6)!;
+      // Of this length the text ends so that what comes after it can be read. After most others it is refused for making no sense.
+      const text = textFrom(ALPHABETS[0][1], 86, randoms(6));
+      const symbol = encodeWithBwip(text, { format: `full`, layers: 6 });
+      const covered = symbol.bits.map((bit, i) =>
+        i > 23 * shape.size ? 1 : bit
+      );
+      const dataWords = dataWordsOf(symbol, shape);
+      const readClaiming = (more: number, attempts?: Attempts) =>
+        decodeData(
+          covered,
+          { shape, dataWords: dataWords + more, isRepaired: false },
+          { attempts },
+          () => false
+        )?.value;
+      expect(readClaiming(0)).toBeUndefined();
+      expect(readClaiming(0, new Attempts())).toBe(text);
+      expect(readClaiming(1, new Attempts())).toBeUndefined();
+    }
+  );
+
   it.each([
     [`light`, `AO A`],
     [`dark`, `ANZA`]
@@ -521,7 +547,7 @@ describe(`decodeAztec`, () => {
   );
 
   it(`does not let a mark on a good module cost anything`, () => {
-    // WHY: the imaging layer marks whatever looks doubtful, and most of it was read correctly.
+    // WHY: whoever sampled the modules marks whatever looks doubtful, and most of it was read correctly.
     const symbol = encodeWithBwip(`HI`);
     const everything = new Uint8Array(symbol.bits.length).fill(1);
     expect(decodeAztec(symbol, everything)?.value).toBe(`HI`);

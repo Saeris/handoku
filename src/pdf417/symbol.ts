@@ -6,7 +6,7 @@
 
 import type { GrayImage, Point } from "../types.js";
 import type { Place } from "./codeword.js";
-import type { Pdf417DecodeResult } from "./decode-codewords.js";
+import { checksOf, type Pdf417DecodeResult } from "./decode-codewords.js";
 import { createEdges, lengthOf } from "./edges.js";
 import { FarSide } from "./far-side.js";
 import { CODEWORDS } from "./field.js";
@@ -374,12 +374,19 @@ export const openSymbol = (
       const found = survey && { sides: { start, stop }, survey, lean };
       for (const one of [sharp, found]) {
         if (one === null) continue;
-        const { columns } = one.survey.shape;
+        const { rows, columns, level } = one.survey.shape;
         const learned =
           sharp?.survey.shape.columns === columns ? findings?.layout : null;
-        const soft = readRows(one, looks, learned ?? null);
-        const reading = soft && settle(one, soft);
-        if (reading !== null) return reading;
+        let layout = learned ?? null;
+        for (const isLast of [false, true]) {
+          const soft = readRows(one, looks, layout);
+          const reading = soft && settle(one, soft);
+          if (reading !== null) return reading;
+          // Once most codewords were read, they tell better where they all are than what this went by.
+          const unread = soft?.votes.unread(rows * columns) ?? Infinity;
+          if (isLast || unread > checksOf(level) / 4) break;
+          layout = soft?.layout ?? null;
+        }
       }
       if (found !== null) return null;
     }

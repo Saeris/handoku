@@ -4,6 +4,13 @@
  * The counterpart of `qr/decode-matrix.ts`, and pure in the same way: given the modules of a symbol it produces what was encoded, with no pixels involved, which is what lets it be tested against encoders.
  */
 
+import {
+  keepPlans,
+  repairCovered,
+  type Attempts,
+  type Block,
+  type Repair
+} from "../patches.js";
 import { QR_FIELD } from "../qr/galois.js";
 import { shouldFlip } from "../qr/mask.js";
 import { certainty, repairBlock } from "../qr/reed-solomon.js";
@@ -33,9 +40,6 @@ export const DEFAULT_VERSIONS: readonly MicroQrVersion[] = [`M2`, `M3`, `M4`];
  * M1 has 16 at best, which is why it has to be asked for.
  */
 const MIN_CERTAINTY = 18;
-
-/** How sure a module has to be of its colour, where 1 is as dark or as light as its neighbourhood gets, not to be passed on as doubtful. */
-const DOUBTFUL = 0.3;
 
 /** What some encoders in use take an unused half codeword to be when they work out the check codewords, though they print it as zeros. It then comes out of a repair as this. */
 const ODD_PADDING = 0xff;
@@ -92,11 +96,7 @@ export const readFormats = (
 };
 
 /** Whether a block is also zero at the roots after its own, up to those of a longer run. */
-const hasMoreChecks = (
-  block: Uint8Array,
-  checks: number,
-  most: number
-): boolean => {
+const hasMoreChecks = (block: Block, checks: number, most: number): boolean => {
   for (let root = checks; root < most; root++) {
     let value = 0;
     for (const word of block) {
@@ -109,7 +109,7 @@ const hasMoreChecks = (
 
 /** What the data codewords of a repaired block say. */
 const readData = (
-  block: Uint8Array,
+  block: Block,
   { number, data }: Shape
 ): MicroQrPayload | null => {
   const half = number % 2 === 1 ? 4 : 0;
@@ -120,73 +120,133 @@ const readData = (
   return readMicroBitstream(bits, number);
 };
 
-/**
- * Read the data of an upright symbol whose format is known.
- *
- * `soft` is how dark each module is: positive for dark, and near zero for one that could be either.
- */
-export const decodeData = (
-  soft: Float32Array,
-  { shape, mask }: Format
-): MicroQrDecodeResult | null => {
-  const { version, number, size, level, data, checks, reserved } = shape;
-  const length = data + checks;
-  const words = new Uint8Array(length);
-  const trust = new Float32Array(length).fill(Infinity);
+/** Where each module of data belongs, in reading order: the codeword, and the bit of it. */
+const bitsOf = ({
+  number,
+  size,
+  data
+}: Shape): Array<readonly [module: number, word: number, bit: number]> => {
+  // The half codeword is the first four bits of a whole one.
   const half = number % 2 === 1 ? data - 1 : -1;
   let word = 0;
   let bit = 7;
-  for (const module of dataModules(size)) {
-    const value = soft[module];
-    const isDark = value > 0;
-    const isSet =
-      isDark !==
-      shouldFlip(QR_MASKS[mask], module % size, Math.trunc(module / size));
-    if (isSet) words[word] |= 1 << bit;
-    trust[word] = Math.min(trust[word], Math.abs(value));
-    // The half codeword is the first four bits of a whole one.
+  return Array.from(dataModules(size), (module) => {
+    const place = [module, word, bit] as const;
     if (bit === (word === half ? 4 : 0)) {
       word++;
       bit = 7;
     } else {
       bit--;
     }
+    return place;
+  });
+};
+
+/** Where the codewords of a symbol are. */
+const planOf = keepPlans((shape: Shape) => {
+  const { size, data, checks } = shape;
+  const codewordOf = new Int16Array(size * size).fill(-1);
+  for (const [module, word] of bitsOf(shape)) codewordOf[module] = word;
+  return {
+    columns: size,
+    codewordOf,
+    placeOf: Array.from(
+      { length: data + checks },
+      (_, word) => [0, word] as const
+    )
+  };
+});
+
+/** What to go by if the codewords cannot be repaired as they were read. */
+interface Aid {
+  /** 1 for each module not to trust. */
+  readonly unreliable?: Float32Array;
+  /** To try them as if something lay over the symbol. */
+  readonly attempts?: Attempts;
+}
+
+const never = (): boolean => false;
+
+/** Read what a repaired block says, or return `null` if it cannot be what was printed. */
+const readBlock = (
+  block: Block,
+  { shape, mask }: Format
+): MicroQrDecodeResult | null => {
+  const { version, number, size, level, data, checks } = shape;
+  const half = number % 2 === 1 ? data - 1 : -1;
+  const isOdd = half >= 0 && block[half] === ODD_PADDING;
+  if (half >= 0 && !isOdd && (block[half] & 0xf) !== 0) return null;
+
+  // The block itself stays as it was repaired, or it would no longer satisfy the check codewords of a higher level.
+  const payload = readData(isOdd ? block.with(half, 0) : block, shape);
+  if (payload === null) return null;
+  let stricter = stricterThan(shape);
+  while (stricter && hasMoreChecks(block, checks, stricter.checks)) {
+    const other = readData(block, stricter)?.value;
+    // What really is of the higher level always says something there. If that reading breaks off, the check codewords only fit by chance, as those of M2-M do in one of 256 sound M2-L symbols, which have one fewer.
+    if (other !== undefined && other !== payload.value) return null;
+    stricter = stricterThan(stricter);
+  }
+  return {
+    ...payload,
+    version,
+    size,
+    ...(level === undefined ? {} : { errorCorrectionLevel: level }),
+    mask,
+    symbologyIdentifier: `]Q1`
+  };
+};
+
+/**
+ * Read the data of an upright symbol whose format is known.
+ *
+ * `soft` is how dark each module is: positive for dark, and negative for light.
+ */
+export const decodeData = (
+  soft: Float32Array,
+  format: Format,
+  { unreliable, attempts }: Aid = {},
+  expired: () => boolean = never
+): MicroQrDecodeResult | null => {
+  const { shape, mask } = format;
+  const { version, size, data, checks, reserved } = shape;
+  const words = new Uint8Array(data + checks);
+  const isDoubtful = new Uint8Array(words.length);
+  for (const [module, word, bit] of bitsOf(shape)) {
+    const isSet =
+      soft[module] > 0 !==
+      shouldFlip(QR_MASKS[mask], module % size, Math.trunc(module / size));
+    if (isSet) words[word] |= 1 << bit;
+    if (unreliable?.[module] === 1) isDoubtful[word] = 1;
   }
 
-  const doubtful = Array.from(words.keys())
-    .filter((i) => trust[i] < DOUBTFUL)
-    .toSorted((a, b) => trust[a] - trust[b])
+  const doubtful = Array.from(isDoubtful.keys())
+    .filter((i) => isDoubtful[i] === 1)
     .slice(0, checks - reserved);
   // Without the erasures first. They are guesses, and a block that can do without them has more left to vouch for it.
   for (const erasures of doubtful.length === 0 ? [[]] : [[], doubtful]) {
     const block = words.slice();
     const errors = repairBlock(block, checks, erasures, reserved);
     if (errors < 0) continue;
-    const bits = certainty(length, checks, erasures.length, errors);
+    const bits = certainty(words.length, checks, erasures.length, errors);
     if (bits < MIN_CERTAINTY && version !== `M1`) continue;
-    const isOdd = half >= 0 && block[half] === ODD_PADDING;
-    if (half >= 0 && !isOdd && (block[half] & 0xf) !== 0) continue;
-
-    // The block itself stays as it was repaired, or it would no longer satisfy the check codewords of a higher level.
-    const payload = readData(isOdd ? block.with(half, 0) : block, shape);
-    if (payload === null) continue;
-    let stricter = stricterThan(shape);
-    while (stricter && hasMoreChecks(block, checks, stricter.checks)) {
-      const other = readData(block, stricter)?.value;
-      // What really is of the higher level always says something there. If that reading breaks off, the check codewords only fit by chance, as those of M2-M do in one of 256 sound M2-L symbols, which have one fewer.
-      if (other !== undefined && other !== payload.value) return null;
-      stricter = stricterThan(stricter);
-    }
-    return {
-      ...payload,
-      version,
-      size,
-      ...(level === undefined ? {} : { errorCorrectionLevel: level }),
-      mask,
-      symbologyIdentifier: `]Q1`
-    };
+    const result = readBlock(block, format);
+    if (result !== null) return result;
   }
-  return null;
+  if (attempts === undefined) return null;
+
+  const repairs: Array<Repair | undefined> = [];
+  const isRepaired = repairCovered(
+    [words],
+    repairs,
+    planOf(shape),
+    { checks, reserved, field: QR_FIELD, least: MIN_CERTAINTY },
+    attempts,
+    expired
+  );
+  return isRepaired && repairs[0] !== undefined
+    ? readBlock(repairs[0].codewords, format)
+    : null;
 };
 
 /** The most of the finder, its separator and the timing patterns that may have the wrong colour. In random modules half of them do. */
@@ -227,7 +287,7 @@ export const fieldOf = (soft: Float32Array, side: number): number[] =>
  *
  * `matrix` is the whole symbol without a quiet zone, either way round and any way up: the corner that has the finder says which.
  *
- * `unreliable` marks modules the imaging layer could not read confidently, as a mask the same shape as `matrix` where 1 marks "do not trust this". Knowing where the damage is lets a symbol repair up to twice as much of it, short of the check codewords that are kept to vouch for the result.
+ * `unreliable` marks modules that whoever sampled them could not read confidently, as a mask the same shape as `matrix` where 1 marks "do not trust this". Knowing where the damage is lets a symbol repair up to twice as much of it, short of the check codewords that are kept to vouch for the result.
  *
  * `versions` are the ones to accept, as for `createMicroQrDecoder`. M1 has to be asked for here too.
  *
@@ -240,10 +300,8 @@ export const decodeMicroQr = (
 ): MicroQrDecodeResult | null => {
   if (size !== height || size < 11 || size > 17 || size % 2 === 0) return null;
 
-  const seen = Float32Array.from(
-    bits,
-    (bit, i) => (bit === 1 ? 1 : -1) * (unreliable?.[i] === 1 ? 0.1 : 1)
-  );
+  const seen = Float32Array.from(bits, (bit) => (bit === 1 ? 1 : -1));
+  const marks = unreliable && Float32Array.from(unreliable);
   const known = knownModules(size);
   const wrongIn = (modules: Float32Array): number => {
     let wrong = 0;
@@ -258,17 +316,21 @@ export const decodeMicroQr = (
   const [best] = [0, 1, 2, 3]
     .map((quarters) => {
       const soft = turn(seen, size, quarters);
-      return { soft, wrong: wrongIn(soft) };
+      return { quarters, soft, wrong: wrongIn(soft) };
     })
     .toSorted((a, b) => a.wrong - b.wrong);
   if (best.wrong > MAX_WRONG_KNOWN) return null;
 
-  const { soft } = best;
+  const { soft, quarters } = best;
+  const doubts = marks && turn(marks, size, quarters);
   for (const guess of readFormats(fieldOf(soft, size), versions)) {
     if (guess.shape.size !== size) continue;
     const result = decodeData(
       guess.isMirrored ? flip(soft, size) : soft,
-      guess
+      guess,
+      {
+        unreliable: guess.isMirrored ? doubts && flip(doubts, size) : doubts
+      }
     );
     if (result !== null) return result;
   }

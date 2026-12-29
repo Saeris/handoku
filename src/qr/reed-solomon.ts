@@ -33,7 +33,7 @@ export class ReedSolomonError extends Error {
 type Block = Uint8Array | Uint16Array;
 
 /** Evaluate a block at each of the points where an intact one is zero. All zero means nothing changed. */
-const syndromesOf = (
+export const syndromesOf = (
   block: Block,
   checks: number,
   field: Field
@@ -79,6 +79,8 @@ const never = (): boolean => false;
  *
  * The time it takes grows with the square of `checks`: next to nothing for QR, and tens of milliseconds for the largest Aztec symbols. If `expired` turns true meanwhile, the block is given up as one that cannot be repaired.
  *
+ * `syndromes` are those of the block, for a caller that tries it with one set of erasures after another.
+ *
  * Returns how many errors it found beyond the erasures, or -1 when the block cannot be repaired, in which case the block is left as it was. A return of 0 or more means the block is now a valid codeword. It does not mean it is the one that was printed, and {@link certainty} says how far to trust that.
  */
 export const repairBlock = (
@@ -87,9 +89,9 @@ export const repairBlock = (
   erasures: readonly number[] = [],
   reserved = 0,
   field: Field = QR_FIELD,
-  expired: () => boolean = never
+  expired: () => boolean = never,
+  syndromes = syndromesOf(block, checks, field)
 ): number => {
-  const syndromes = syndromesOf(block, checks, field);
   if (syndromes === null) return 0;
   const erased = erasures.length;
   if (erased > checks - reserved) return -1;
