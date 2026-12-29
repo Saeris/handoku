@@ -4,18 +4,9 @@
  * The finder looks the same from every side. What says which way the strip runs from it is what stands beside it: paper on two sides, and next to a third the format field under the start of an alternating edge. The field also says how many rows and columns there are. From there the grid is let out along the strip a step at a time, settling at each on the alternating edges and columns, on the paper beyond them, and on every module being of one colour. At the far end the smaller finder and the second format field say whether it got there.
  */
 
-import {
-  fitThrough,
-  resize,
-  sample,
-  settle,
-  straighten,
-  type Fit,
-  type Straightened
-} from "../aztec/grid.js";
+import { fitThrough, resize, sample, settle, type Fit } from "../aztec/grid.js";
 import { brightness, project, type Corners } from "../datamatrix/grid.js";
 import { sharpen } from "../datamatrix/sharpen.js";
-import { bendToModules, flatWarp, sampleWarped } from "../datamatrix/warp.js";
 import { softModules } from "../qr/soft-modules.js";
 import type { GrayImage, Point } from "../types.js";
 import {
@@ -98,9 +89,8 @@ interface Found extends FormatGuess, Way {}
 
 /** The most of the paper beside a symbol that may look dark. In the middle of something else half of it does. */
 const MAX_DARK = 1 / 3;
-/** Modules of the alternating edge that are looked at, and how many of them may have the wrong colour. */
-const EDGE = 4;
-const MAX_EDGE_ERRORS = 1;
+/** Modules along the top of a symbol that have to have paper over them. */
+const ALONG = 12;
 
 /** The symbols whose finder this could be, the likeliest first, and every way that one could lie by where the paper is. */
 const readAround = (soft: Float32Array): { found: Found[]; ways: Way[] } => {
@@ -124,7 +114,7 @@ const readAround = (soft: Float32Array): { found: Found[]; ways: Way[] } => {
     let dark = 0;
     let count = 0;
     for (const out of [-1, -2]) {
-      for (let i = -2; i < 8 + EDGE; i++) {
+      for (let i = -2; i < ALONG; i++) {
         if (at(i, out) > 0) dark++;
         count++;
         // The least that a symbol is high.
@@ -135,15 +125,8 @@ const readAround = (soft: Float32Array): { found: Found[]; ways: Way[] } => {
     }
     if (dark > MAX_DARK * count) continue;
     ways.push({ quarters, isMirrored });
-    let edgeErrors = 0;
-    for (let i = 8; i < 8 + EDGE; i++) {
-      if (at(i, 0) > 0 !== (i % 2 === 0)) edgeErrors++;
-    }
-    if (edgeErrors > MAX_EDGE_ERRORS) continue;
     const guess = readNearField(FIELD_MODULES.map(([x, y]) => at(x, y)));
-    if (guess === null) continue;
-    const errors = guess.errors + edgeErrors;
-    found.push({ format: guess.format, errors, quarters, isMirrored });
+    if (guess !== null) found.push({ ...guess, quarters, isMirrored });
   }
   return { found: found.toSorted((a, b) => a.errors - b.errors), ways };
 };
@@ -201,8 +184,6 @@ const AT_LAST = [0.05] as const;
 const FEW_POINTS = 300;
 /** The most of the modules with a fixed colour that may have the other one while the grid is let out. Where there is no symbol half of them do. */
 const MAX_WRONG = 0.3;
-/** Rounds of bending the grid to a symbol that would not read flat. */
-const MAX_BENDS = 3;
 
 /** The symbol without the modules round it. */
 const inner = (soft: Float32Array, size: Size): Float32Array =>
@@ -293,12 +274,12 @@ const STRIDE = 5;
 /** Points to judge the grid of a piece by. There are many pieces, and little in each. */
 const PIECE_POINTS = 150;
 /** Pieces on end that may have nothing of the symbol under them, being covered. */
-const MAX_ASTRAY = 2;
+const MAX_ASTRAY = 3;
 
 /**
  * Follow a strip that is not flat from its first piece to its far end, a short piece at a time, each flat enough for a grid of its own.
  *
- * A piece starts from where the one before it would put it and settles on the alternating edges to either side. Between the middles of two pieces a module is where the two put it on average, the nearer one counting for more.
+ * A piece starts from where the one before it would put it and settles on the alternating edges to either side. A module is where the piece puts it whose middle is nearest.
  */
 const followStrip = (
   image: GrayImage,
@@ -335,53 +316,35 @@ const followStrip = (
     const isLost = wrongUnder(image, fit, colours, left) > MAX_WRONG;
     astray = isLost ? astray + 1 : 0;
     if (astray > MAX_ASTRAY) return null;
-    last = isLost ? onwards : fit;
+    last = fit;
     pieces.push({ left, fit: last });
   }
   return (x, y) => {
-    const after = pieces.findIndex(({ left }) => left + PIECE / 2 > x);
-    const b = pieces[after === -1 ? pieces.length - 1 : after];
-    const a = after > 0 ? pieces[after - 1] : b;
-    const p = project(a.fit.grid, x - a.left, y);
-    if (a === b) return p;
-    const q = project(b.fit.grid, x - b.left, y);
-    const share = (x - a.left - PIECE / 2) / (b.left - a.left);
-    return { x: p.x + (q.x - p.x) * share, y: p.y + (q.y - p.y) * share };
+    const passed = Math.round((x - PIECE / 2) / STRIDE);
+    const at = Math.max(0, Math.min(pieces.length - 1, passed));
+    const { left, fit } = pieces[at];
+    return project(fit.grid, x - left, y);
   };
 };
 
-/** Pixels to a module in an image of a strip that has been laid flat. */
-const SCALE = 4;
-
-/** An image of nothing but the strip, laid flat. */
-const layFlat = (
+/** Average brightness of every module of a strip, over the middle of it. */
+const sampleStrip = (
   image: GrayImage,
   place: Place,
   { size }: Format
-): Straightened => {
-  const width = (size.columns + 2) * SCALE;
-  const height = (size.rows + 2) * SCALE;
-  const data = Uint8ClampedArray.from({ length: width * height }, (_, i) => {
-    const at = place(
-      ((i % width) + 0.5) / SCALE,
-      (Math.trunc(i / width) + 0.5) / SCALE
-    );
-    return brightness(image, at.x, at.y);
-  });
-  return {
-    image: { data, width, height },
-    grid: {
-      a11: SCALE,
-      a12: 0,
-      a13: 0,
-      a21: 0,
-      a22: SCALE,
-      a23: 0,
-      a31: 0,
-      a32: 0,
-      a33: 1
+): Float32Array => {
+  const across = size.columns + 2;
+  return Float32Array.from({ length: across * (size.rows + 2) }, (_, i) => {
+    let sum = 0;
+    for (let point = 0; point < 9; point++) {
+      const { x, y } = place(
+        (i % across) + 0.25 * (1 + (point % 3)),
+        Math.trunc(i / across) + 0.25 * (1 + Math.trunc(point / 3))
+      );
+      sum += brightness(image, x, y);
     }
-  };
+    return sum / 9;
+  });
 };
 
 /** The most of the modules with a fixed colour at the far end of a symbol that may have the other one under a grid that got there. */
@@ -400,42 +363,22 @@ const reachesEnd = (image: GrayImage, fit: Fit, format: Format): boolean => {
   );
 };
 
-/** Decode the modules once they have been sampled, bending the grid to them for as long as they do not decode. `flatten` is only asked for the strip laid flat if it comes to that. */
+/** Decode the modules once they have been sampled, as they are and then with blur taken out. */
 const readModules = (
-  sampled: Float32Array,
-  format: Format,
-  flatten: () => Straightened,
-  expired: () => boolean
+  grays: Float32Array,
+  format: Format
 ): RmqrDecodeResult | null => {
-  const box = { rows: format.size.rows + 2, columns: format.size.columns + 2 };
-  const known = coloursOf(format, box.columns, box.rows);
-  let grays = sampled;
-  let warp = flatWarp(box);
-  let flat: Straightened | null = null;
-  for (let round = 0; ; round++) {
-    const plain = softModules(grays, box.columns, box.rows);
-    const sharp = sharpen(plain, known, box.columns);
-    for (const soft of [plain, sharp]) {
-      const symbol = inner(soft, format.size);
-      const sure = readFormat(symbol, format.size);
-      const payload = sure && decodeData(symbol, sure);
-      if (payload !== null) return payload;
-    }
-    if (round === MAX_BENDS || expired()) return null;
-    flat ??= flatten();
-    const bent = bendToModules(
-      flat.image,
-      box,
-      flat.grid,
-      warp,
-      sharp,
-      known,
-      expired
-    );
-    if (bent === null) return null;
-    warp = bent;
-    grays = sampleWarped(flat.image, box, flat.grid, warp);
+  const across = format.size.columns + 2;
+  const down = format.size.rows + 2;
+  const plain = softModules(grays, across, down);
+  const sharp = sharpen(plain, coloursOf(format, across, down), across);
+  for (const soft of [plain, sharp]) {
+    const symbol = inner(soft, format.size);
+    const sure = readFormat(symbol, format.size);
+    const payload = sure && decodeData(symbol, sure);
+    if (payload !== null) return payload;
   }
+  return null;
 };
 
 /** Read the symbol that has this finder and this format, or return `null`. */
@@ -463,26 +406,14 @@ const readStrip = (
   const flat = layGrid(image, first, format, columns + 2, contrast, expired);
   const readFlat = (): Reading | null => {
     if (flat === null || expired()) return null;
-    const payload = readModules(
-      sample(image, flat),
-      format,
-      () => straighten(image, flat),
-      expired
-    );
+    const payload = readModules(sample(image, flat), format);
     return payload && reading(payload, (x, y) => project(flat.grid, x, y));
   };
   const readBent = (): Reading | null => {
     if (expired()) return null;
     const place = followStrip(image, first, format, contrast, expired);
     if (place === null || expired()) return null;
-    const laid = layFlat(image, place, format);
-    const box = { rows: rows + 2, columns: columns + 2 };
-    const payload = readModules(
-      sampleWarped(laid.image, box, laid.grid, flatWarp(box)),
-      format,
-      () => laid,
-      expired
-    );
+    const payload = readModules(sampleStrip(image, place, format), format);
     return payload && reading(payload, place);
   };
   // Error correction can make up for a flat grid that misses the far end of a bent strip, but the corners would be wrong.

@@ -4,7 +4,8 @@ import {
   FIELD_MODULES,
   FORMATS,
   blocksOf,
-  farFieldModules
+  farFieldModules,
+  planOf
 } from "../rmqr/layout.js";
 import type { BitMatrix } from "../types.js";
 import { randoms } from "./helpers/linear.js";
@@ -160,19 +161,6 @@ describe.each(EVERY.map((format) => [nameOf(format), format] as const))(
         expect(decodeRmqr(scrambleData(matrix, format, random))).toBeNull();
       }
     });
-
-    it(`do not say something else when both format fields give the other level`, () => {
-      // WHY: in some sizes the check codewords of level M are among those of level H, and a sound symbol of one is sound as the other as well, with checks for data.
-      const other = (format.index + FORMATS / 2) % FORMATS;
-      const random = randoms(format.index + 300);
-      for (const length of [1, 3, 5]) {
-        const text = textFrom(DIGITS, length, random);
-        const matrix = encodeWithBwip(text, format);
-        expect([undefined, text]).toContain(
-          decodeRmqr(withFormat(matrix, other))?.value
-        );
-      }
-    });
   }
 );
 
@@ -215,16 +203,26 @@ describe(`an rMQR symbol`, () => {
     }
   );
 
-  it(`is nothing in a rectangle of any other size, or with its finder gone`, () => {
-    const matrix = encodeWithBwip(SHORT, formatNamed(`R7x43`, `M`));
+  it(`is nothing in a rectangle of any other size`, () => {
+    const { bits } = encodeWithBwip(SHORT, formatNamed(`R7x43`, `M`));
     expect(
-      decodeRmqr({ width: 43, height: 6, bits: matrix.bits.slice(43) })
+      decodeRmqr({ width: 43, height: 6, bits: bits.slice(43) })
     ).toBeNull();
-    const finder = Array.from(
-      { length: 49 },
-      (_, i) => Math.trunc(i / 7) * 43 + (i % 7)
-    );
-    expect(decodeRmqr(flipAt(matrix, finder))).toBeNull();
+  });
+
+  it(`is nothing when a third of the modules that are the same in all of its size are wrong, though its data is sound`, () => {
+    // WHY: in what is no symbol at all half of them are, and there is nothing else to say so before the check codewords.
+    const random = randoms(23);
+    const matrix = encodeWithBwip(SHORT, formatNamed(`R13x77`, `M`));
+    const known = Array.from(
+      planOf(formatNamed(`R13x77`, `M`).size).known.entries()
+    )
+      .filter(([, colour]) => colour !== 2)
+      .map(([place]) => place);
+    const some = (share: number): number[] =>
+      shuffled(known, random).slice(0, share * known.length);
+    expect(decodeRmqr(flipAt(matrix, some(0.33)))).toBeNull();
+    expect(decodeRmqr(flipAt(matrix, some(0.15)))?.value).toBe(SHORT);
   });
 
   it(`holds Kanji, two bytes of Shift JIS to a character`, () => {
@@ -314,6 +312,26 @@ describe(`the format of an rMQR symbol`, () => {
       for (const which of [0, 1] as const) {
         expect(decodeRmqr(withFormat(matrix, other, [which]))).toBeNull();
       }
+    }
+  );
+
+  it.each([
+    [`R7x43`, `FOZ`, `FOZ63`],
+    [`R7x43`, `Bq`, `Bq29750`],
+    [
+      `R17x59`,
+      `98735447076908915000737329466460985014114`,
+      `98735447076908915000737329466487741218077`
+    ]
+  ] as const)(
+    `does not make a full %s-H symbol of %s read as %s when both of its fields say M, though nothing in it looks damaged`,
+    (version, text, _wrong) => {
+      // WHY: in five sizes the check codewords of level M are among those of level H. Read as M, such a symbol is sound, and its last data are really checks. Without a rule for it 728 of 300,000 full and half full symbols read as something else.
+      const format = formatNamed(version, `H`);
+      const matrix = encodeWithBwip(text, format);
+      expect(decodeRmqr(matrix)?.value).toBe(text);
+      const swapped = withFormat(matrix, format.index - FORMATS / 2);
+      expect(decodeRmqr(swapped)).toBeNull();
     }
   );
 

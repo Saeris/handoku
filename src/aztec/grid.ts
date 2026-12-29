@@ -366,16 +366,15 @@ export interface Straightened {
 /** Pixels to a module in an image that has been straightened. */
 const SCALE = 4;
 
-/** The square or rectangle laid flat, in an image of its own. */
+/** The square laid flat, in an image of its own. */
 export const straighten = (image: GrayImage, fit: Fit): Straightened => {
   const at = readerOf(image, fit);
-  const width = fit.size * SCALE;
-  const height = fit.rows * SCALE;
-  const data = Uint8ClampedArray.from({ length: width * height }, (_, i) =>
-    at(((i % width) + 0.5) / SCALE, (Math.trunc(i / width) + 0.5) / SCALE)
+  const side = fit.size * SCALE;
+  const data = Uint8ClampedArray.from({ length: side * side }, (_, i) =>
+    at(((i % side) + 0.5) / SCALE, (Math.trunc(i / side) + 0.5) / SCALE)
   );
   return {
-    image: { data, width, height },
+    image: { data, width: side, height: side },
     grid: {
       a11: SCALE,
       a12: 0,

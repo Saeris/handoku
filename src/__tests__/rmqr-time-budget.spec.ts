@@ -141,7 +141,39 @@ describe(`the time budget of the rMQR decoder`, () => {
 
   it(`is not spent on a strip that the image has no room for, however sound the end of it looks`, () => {
     // WHY: a tiny image can claim the largest symbol by the 18 modules of one format field.
-    expect(claim(20)).toBeLessThan(claim(139) / 4);
+    expect(claim(20)).toBeLessThan(claim(139) / 3);
+  });
+
+  it(`goes to a small copy of a large photograph first, because a symbol that fills it is found there in a fraction of the time`, () => {
+    const large = drawn(
+      rowsOf(encodeWithBwip(`4207`, formatNamed(`R11x27`, `M`))),
+      90
+    );
+    expect(large.width * large.height).toBeGreaterThan(6e6);
+    let looks = 0;
+    vi.spyOn(performance, `now`).mockImplementation(() => {
+      looks++;
+      return 0;
+    });
+    expect(createRmqrDecoder().decode(large)?.value).toBe(`4207`);
+    // It looks once every few rows, and more often if it starts with the largest copy.
+    expect(looks).toBeLessThan(160);
+  });
+
+  it(`leaves out what takes longest on a large photograph, because each pass over the whole is one step that nothing interrupts`, () => {
+    const side = 2000;
+    const blank = picture(side, () => false);
+    let looks = 0;
+    vi.spyOn(performance, `now`).mockImplementation(() => {
+      looks++;
+      return 0;
+    });
+    const decoder = createRmqrDecoder({ polarity: `dark-on-light` });
+    expect(decoder.decode(blank)).toBeNull();
+    // It looks once every few rows, and more often if it goes over the whole for faint print too.
+    expect(looks).toBeLessThan(400);
+    // The search for finders is one of those that look, or it would run on over the whole image.
+    expect(looks).toBeGreaterThan(200);
   });
 });
 

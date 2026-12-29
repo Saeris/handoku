@@ -188,17 +188,24 @@ describe(`reading an rMQR symbol from an image`, () => {
     const { image, corners } = placed;
     const [{ x, y }, , far] = corners;
     const [left, top, bottom] = [x, y, far.y].map(Math.round);
-    const held = cover(image, [left + 300, top, left + 390, bottom], 90);
-    expect(decoder.decode(wrap({ ...placed, image: held }, 0.4))?.value).toBe(
+    const held = cover(
+      image,
+      [left + 300, top - 24, left + 396, bottom + 24],
+      90
+    );
+    expect(decoder.decode(wrap({ ...placed, image: held }, 0.6))?.value).toBe(
       TEXT
     );
   });
 
   it(`reads through blur that takes single modules to the colour of their neighbours`, () => {
     for (const version of [`R7x43`, `R13x77`] as const) {
-      const { image } = place(encode(version), 8, 20);
-      const blurred = grainy(blur(blur(blur(image, 3), 3), 3), 4);
-      expect(decoder.decode(blurred)?.value).toBe(TEXT);
+      const { image, corners } = place(encode(version), 8, 20);
+      const blurred = grainy(blur(blur(blur(image, 4), 4), 3), 4);
+      const symbol = decoder.decode(blurred);
+      expect(symbol?.value).toBe(TEXT);
+      // The last settling is what puts the corners right.
+      expect(cornerError(symbol?.cornerPoints, corners)).toBeLessThan(1.8);
     }
   });
 
