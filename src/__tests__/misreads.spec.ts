@@ -6,7 +6,11 @@ import { GUESSING, Attempts } from "../patches.js";
 import { decodeMatrix } from "../qr/decode-matrix.js";
 import { createQrDecoder } from "../qr/decoder.js";
 import { certainty, encode, repairBlock } from "../qr/reed-solomon.js";
-import { decodeSoft, type SoftReading } from "../qr/soft-decode.js";
+import {
+  decodeSoft,
+  type RepairedBlocks,
+  type SoftReading
+} from "../qr/soft-decode.js";
 import type { ErrorCorrectionLevel } from "../qr/format.js";
 import type { BitMatrix } from "../types.js";
 import { encodeWithBwip as encodeDataMatrix } from "./helpers/data-matrix.js";
@@ -266,6 +270,31 @@ describe(`never returning the wrong text`, () => {
         for (const count of reads.values()) expect(count).toBeGreaterThan(8);
       }
     );
+
+    it(`goes on refusing when the next grid is laid badly, because blocks stay repaired and under such a grid everything is wrong everywhere`, () => {
+      const labels = qrPair(LOTS, 6, `M`);
+      const random = mulberry(5);
+      const askew = softly(labels[0]).map((module) =>
+        random() < 1 / 6 ? -module : module
+      );
+      let refused = 0;
+      const reads = readsOf(labels, (modules) => {
+        const repaired: RepairedBlocks = new Map();
+        const attempts = new Attempts();
+        const read = (soft: Float32Array): string | undefined =>
+          decodeSoft(soft, 41, repaired, never, attempts)?.payload.value;
+        const first = read(softly(modules));
+        if (first !== undefined) return undefined;
+        const [solved] = repaired.values();
+        if (solved.repairs.filter(Boolean).length === 4) refused++;
+        return read(askew);
+      });
+      expect(refused).toBeGreaterThan(0);
+      reads.delete(undefined);
+      expect(new Set(reads.keys()).difference(new Set(LOTS))).toStrictEqual(
+        new Set()
+      );
+    });
 
     it(`takes one place for what lies over a symbol, because blocks that are repaired by guesses at different ones can be of two labels that have nothing in common`, () => {
       const texts = [

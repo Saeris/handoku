@@ -65,8 +65,15 @@ export const rankFormats = (
   }).toSorted((a, b) => b.score - a.score);
 };
 
+/** The blocks of a symbol that have been repaired so far. */
+interface Solved {
+  readonly repairs: Array<Repair | undefined>;
+  /** How each of those was read when it had the fewest mistakes. */
+  readonly closest: Array<Block | undefined>;
+}
+
 /** Repairs already made on one symbol, by format. Attempts that place the grid differently fail on different blocks, and a block that has been repaired stays repaired. */
-export type RepairedBlocks = Map<number, Array<Repair | undefined>>;
+export type RepairedBlocks = Map<number, Solved>;
 
 /** Certainty, in bits, that no repair is accepted without. Repairs of errors alone never come this low, but doing without nearly every check codeword does. */
 const MIN_CERTAINTY = 18;
@@ -87,6 +94,31 @@ const repair = (
   if (errors < 0) return undefined;
   const bits = certainty(codewords.length, checks, 0, errors);
   return bits < MIN_CERTAINTY ? undefined : { codewords, bits };
+};
+
+const mistakesIn = (read: Block, { codewords }: Repair): number => {
+  let mistakes = 0;
+  for (const [i, value] of read.entries()) {
+    if (value !== codewords[i]) mistakes++;
+  }
+  return mistakes;
+};
+
+/** Keep how the blocks that are repaired were read, where that is closer than it has been. */
+const keepClosest = (
+  read: readonly Block[],
+  { repairs, closest }: Solved
+): void => {
+  for (const [i, repaired] of repairs.entries()) {
+    if (repaired === undefined) continue;
+    const last = closest[i];
+    if (
+      last === undefined ||
+      mistakesIn(read[i], repaired) < mistakesIn(last, repaired)
+    ) {
+      closest[i] = read[i];
+    }
+  }
 };
 
 const ORIGINS = new Map<number, ReturnType<typeof dataBitOrigins>>();
@@ -202,31 +234,35 @@ export const decodeSoft = (
 
     const checks = structure.errorCodewordsPerBlock;
     const reserved = reservedChecks(version, level);
-    const solved = repaired.get(index) ?? [];
+    const solved = repaired.get(index) ?? { repairs: [], closest: [] };
     repaired.set(index, solved);
+    const { repairs, closest } = solved;
     const read = readBlocks(soft, size, index & 7, structure);
     let missing = 0;
     for (const [i, codewords] of read.entries()) {
-      solved[i] ??= repair(codewords, checks, reserved);
-      if (solved[i] !== undefined) continue;
+      repairs[i] ??= repair(codewords, checks, reserved);
+      if (repairs[i] !== undefined) continue;
       // Failing is the slow part, and one failed block is enough to know the symbol will not read this time.
       if (expired()) return null;
       missing++;
     }
     const plan = planOf(size, level);
-    if (missing > 0) {
+    let isWhole = missing === 0;
+    if (!isWhole && score >= MIN_FORMAT) {
       const means = { checks, reserved, field: QR_FIELD, least: MIN_CERTAINTY };
-      const isRepaired =
-        score >= MIN_FORMAT &&
-        (repairBeside(read, solved, plan, means, expired) ||
-          (attempts !== undefined &&
-            repairCovered(read, solved, plan, means, attempts, expired)));
-      if (!isRepaired) continue;
+      isWhole =
+        repairBeside(read, repairs, plan, means, expired) ||
+        (attempts !== undefined &&
+          repairCovered(read, repairs, plan, means, attempts, expired));
     }
+    keepClosest(read, solved);
+    if (!isWhole) continue;
 
-    const whole = solved.filter((block) => block !== undefined);
+    const whole = repairs.filter((block) => block !== undefined);
     const blocks = whole.map(({ codewords }) => codewords);
-    if (!agree(read, blocks, plan, checks, expired)) continue;
+    // Not by this reading alone. Blocks may have been repaired at an earlier one, and under a grid that fits badly everything looks wrong everywhere.
+    const readings = closest.filter((block) => block !== undefined);
+    if (!agree(readings, blocks, plan, checks, expired)) continue;
     const evidence = whole.reduce((total, { bits }) => total + bits, 0);
     if (evidence < AMPLE_EVIDENCE && score < MIN_FORMAT) continue;
 
