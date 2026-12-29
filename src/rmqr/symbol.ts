@@ -218,12 +218,24 @@ const inner = (soft: Float32Array, size: Size): Float32Array =>
       ]
   );
 
-/** How many of the modules with a fixed colour have the other one, as a share of them, as they are or sharpened, whichever goes better. */
-const wrongUnder = (image: GrayImage, fit: Fit, known: Uint8Array): number => {
+/**
+ * How many of the modules with a fixed colour have the other one, as a share of them, as they are or sharpened, whichever goes better.
+ *
+ * `left` is the column that the grid starts at. The finder is left out: every QR code has one, and it was found before the grid was laid.
+ */
+const wrongUnder = (
+  image: GrayImage,
+  fit: Fit,
+  known: Uint8Array,
+  left = 0
+): number => {
   const soft = softModules(sample(image, fit), fit.size, fit.rows);
+  const beside = known.map((colour, i) =>
+    (i % fit.size) + left < FINDER && i < FINDER * fit.size ? 2 : colour
+  );
   return Math.min(
-    shareWrong(soft, known),
-    shareWrong(sharpen(soft, known, fit.size), known)
+    shareWrong(soft, beside),
+    shareWrong(sharpen(soft, known, fit.size), beside)
   );
 };
 
@@ -283,13 +295,13 @@ const STRIDE = 5;
 const MAX_ASTRAY = 2;
 
 /**
- * Follow a strip that is not flat from the finder to its far end, a short piece at a time, each flat enough for a grid of its own.
+ * Follow a strip that is not flat from its first piece to its far end, a short piece at a time, each flat enough for a grid of its own.
  *
  * A piece starts from where the one before it would put it and settles on the alternating edges to either side. Between the middles of two pieces a module is where the two put it on average, the nearer one counting for more.
  */
 const followStrip = (
   image: GrayImage,
-  start: Fit,
+  first: Fit,
   format: Format,
   contrast: number,
   expired: () => boolean
@@ -297,8 +309,6 @@ const followStrip = (
   const across = format.size.columns + 2;
   const down = format.size.rows + 2;
   const known = coloursOf(format, across, down);
-  const first = layGrid(image, start, format, PIECE, contrast, expired);
-  if (first === null) return null;
   const pieces = [{ left: 0, fit: first }];
   let last = first;
   let astray = 0;
@@ -320,7 +330,7 @@ const followStrip = (
       false,
       expired
     );
-    const isLost = wrongUnder(image, fit, colours) > MAX_WRONG;
+    const isLost = wrongUnder(image, fit, colours, left) > MAX_WRONG;
     astray = isLost ? astray + 1 : 0;
     if (astray > MAX_ASTRAY) return null;
     last = isLost ? onwards : fit;
@@ -381,8 +391,9 @@ const reachesEnd = (image: GrayImage, fit: Fit, format: Format): boolean => {
   const end = cut(fit, [across - PIECE, 0], [across, down]);
   if (end === null) return false;
   const known = coloursOf(format, across, down);
+  const left = across - PIECE;
   return (
-    wrongUnder(image, end, columnsOf(known, across, across - PIECE, PIECE)) <=
+    wrongUnder(image, end, columnsOf(known, across, left, PIECE), left) <=
     MAX_WRONG_END
   );
 };
@@ -445,7 +456,9 @@ const readStrip = (
     return { payload, corners: isMirrored ? [p, s, r, q] : [p, q, r, s] };
   };
 
-  const flat = layGrid(image, start, format, columns + 2, contrast, expired);
+  const first = layGrid(image, start, format, PIECE, contrast, expired);
+  if (first === null) return null;
+  const flat = layGrid(image, first, format, columns + 2, contrast, expired);
   const readFlat = (): Reading | null => {
     if (flat === null || expired()) return null;
     const payload = readModules(
@@ -458,7 +471,7 @@ const readStrip = (
   };
   const readBent = (): Reading | null => {
     if (expired()) return null;
-    const place = followStrip(image, start, format, contrast, expired);
+    const place = followStrip(image, first, format, contrast, expired);
     if (place === null || expired()) return null;
     const laid = layFlat(image, place, format);
     const box = { rows: rows + 2, columns: columns + 2 };
