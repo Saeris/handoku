@@ -723,3 +723,21 @@ export const binarize = (
 
   return { bits, width, height };
 };
+
+/** Half the side of the square that a pixel is compared with in a blurred image. */
+const NARROW = 3;
+
+/**
+ * Threshold each pixel against the average of the few round it.
+ *
+ * Blur of half a module leaves a third of the contrast between the rings of a bullseye and all of that between the bullseye and its surroundings, so against an average over several modules the rings come out as one blot. An average over about two keeps them apart, and does as well where there is little contrast to begin with. In everything larger it leaves only the outlines, which is why there is one of these to each scale.
+ */
+export const binarizeNarrow = (image: GrayImage): BitMatrix => {
+  const { data, width, height } = image;
+  const average = blur(image, NARROW).data;
+  const bits = new Uint8Array(data.length);
+  for (let i = 0; i < bits.length; i++) {
+    bits[i] = data[i] < average[i] ? 1 : 0;
+  }
+  return { bits, width, height };
+};

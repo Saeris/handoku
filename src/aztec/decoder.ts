@@ -8,7 +8,7 @@
 
 import {
   binarize,
-  blur,
+  binarizeNarrow,
   downscale,
   enlarge,
   invertGray,
@@ -73,23 +73,6 @@ const VIEWS: readonly View[] = [1, 2, 4, 8].map((scale) => [scale, binarize]);
 /** For modules under two pixels. */
 const ENLARGED: View = [0.5, binarize];
 
-/** Half the side of the square that a pixel is compared with in a blurred image. */
-const NARROW = 3;
-
-/**
- * Threshold each pixel against the average of the few round it.
- *
- * Blur of half a module leaves a third of the contrast between the rings of a bullseye and all of that between the bullseye and its surroundings, so against an average over several modules the rings come out as one blot. An average over about two keeps them apart, and does as well where there is little contrast to begin with. In everything larger it leaves only the outlines, which is why there is one of these to each scale.
- */
-const binarizeNarrow = (image: GrayImage): BitMatrix => {
-  const { data, width, height } = image;
-  const average = blur(image, NARROW).data;
-  const bits = new Uint8Array(data.length);
-  for (let i = 0; i < bits.length; i++) {
-    bits[i] = data[i] < average[i] ? 1 : 0;
-  }
-  return { bits, width, height };
-};
 /** For blurred and faint symbols. */
 const BLURRED: readonly View[] = [1, 2, 4, 8].map((scale) => [
   scale,

@@ -8,6 +8,7 @@
 
 import type { AztecDecoderOptions } from "./aztec/decoder.js";
 import type { DataMatrixDecoderOptions } from "./datamatrix/decoder.js";
+import type { MaxiCodeDecoderOptions } from "./maxicode/decoder.js";
 import type { MicroQrDecoderOptions } from "./microqr/decoder.js";
 import type { Pdf417DecoderOptions } from "./pdf417/decoder.js";
 import type { QrDecoderOptions } from "./qr/decoder.js";
@@ -161,6 +162,15 @@ export const assertAztecOptions = ({
       );
     }
   }
+};
+
+/** Throw on MaxiCode decoder options that would fail later, or be ignored. */
+export const assertMaxiCodeOptions = ({
+  polarity,
+  timeBudgetMs
+}: MaxiCodeDecoderOptions): void => {
+  assertBudget(timeBudgetMs);
+  assertPolarity(polarity);
 };
 
 const MICRO_QR_VERSIONS: readonly string[] = [`M1`, `M2`, `M3`, `M4`];

@@ -43,7 +43,7 @@ const UP_AND_DOWN: readonly Way[] = [
 const MOST = { roundAbout: 10, upAndDown: 5, afterGuess: 6 } as const;
 
 /** Which modules were read wrongly, going by what the blocks were repaired to. */
-const wrongModules = (
+export const wrongModules = (
   read: readonly Block[],
   repaired: readonly Block[],
   { codewordOf, placeOf, moduleOf }: Layout
