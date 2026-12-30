@@ -8,6 +8,7 @@ import { placement } from "../datamatrix/placement.js";
 import { SYMBOL_SIZES } from "../datamatrix/sizes.js";
 import { decodeData, readFormats, fieldOf } from "../microqr/decode-matrix.js";
 import { createMicroQrDecoder } from "../microqr/index.js";
+import { GUESSING } from "../patches.js";
 import { createQrDecoder } from "../qr/decoder.js";
 import { createRmqrDecoder } from "../rmqr/index.js";
 import { GUESS_COST, SHAPES } from "../shapes.js";
@@ -182,6 +183,28 @@ describe(`a repair in a symbol that is read through one guessed grid after anoth
     expect(read(2, GUESS_COST)).toBeUndefined();
     expect(read(1, GUESS_COST)).toBe(`123456`);
   });
+
+  it.runIf(GUESSING.isOn)(
+    `has to leave more in a Data Matrix block that is repaired by what was wrong beside it, because that is a guess on top of a guess`,
+    () => {
+      const size = SYMBOL_SIZES.find(
+        ({ rows, columns }) => rows === 52 && columns === 52
+      );
+      if (size === undefined) throw new Error(`There is no such size`);
+      const { bits, width } = encodeDataMatrix(TEXT, { version: `52x52` });
+      const read = (rows: number, cost: number): string | undefined => {
+        const damaged = bits.slice();
+        for (let y = 9; y < 9 + rows; y++) {
+          damaged.fill(0, y * width + 9, y * width + 28);
+        }
+        for (const x of [3, 11, 19]) damaged[2 * width + x] ^= 1;
+        return decodeModules(damaged, size, { cost })?.value;
+      };
+      expect(read(15, 0)).toBe(TEXT);
+      expect(read(15, GUESS_COST)).toBeUndefined();
+      expect(read(13, GUESS_COST)).toBe(TEXT);
+    }
+  );
 
   it.runIf(isOn)(
     `has to leave more in a small Aztec symbol, where a bent grid may repair three codewords and not the four that a flat one may`,

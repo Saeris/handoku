@@ -433,8 +433,8 @@ describe(`the edges of the interface`, () => {
       const wrapping = { module: 5, way: 0, turn: 0.7 };
       const image = photographWrapped(spoilt, wrapping);
       const all = looksAt(image, Infinity);
-      // Flat grids come first and take about half of the looks.
-      for (let share = 0.5; share < 0.62; share += 0.01) {
+      // The curved grids are read through at the end.
+      for (let share = 0.87; share < 0.97; share += 0.01) {
         const stopAt = Math.floor(all * share);
         expect(looksAt(image, stopAt) - stopAt).toBeLessThanOrEqual(4);
       }
