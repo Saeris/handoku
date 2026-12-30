@@ -38,7 +38,7 @@ export interface Plan {
   readonly extent: Extent;
 }
 
-/** How high rows may be, as a share of {@link ROW}. The standard asks for no less than that, and sets no most. This leaves room for print that was squeezed to half of it and for rows of 15 modules, and keeps a guess from making up rows as high as the symbol is wide. */
+/** How high rows may be, as a share of {@link ROW}. That is the least that is recommended, and there is no most that we know of. This leaves room for print that was squeezed to half of it and for rows of 15 modules, and keeps a guess from making up rows as high as the symbol is wide. */
 const HEIGHTS = [0.5, 5] as const;
 
 const planOf = (shape: Shape, ends: Ends): Plan => ({

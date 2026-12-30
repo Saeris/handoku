@@ -94,6 +94,25 @@ describe(`telling codewords apart by their edges`, () => {
     expect(match.pattern).toBe(other);
   });
 
+  it(`is surer of one the nearer its edges are to where they should be, because lines that read different ones cannot all be right`, () => {
+    // WHY: on a page of large symbols, lines that disagree and count the same leave so many codewords wrong that it does not decode the first time.
+    const match = makeMatch();
+    const sureOf = (off: number): number => {
+      const inner = edgesOf(100).map((edge, i) => edge + (i % 2 ? off : -off));
+      expect(matchCodeword(codewordAt(inner, 0, 4), 0, 0, match)).toBe(true);
+      expect(match.pattern).toBe(100);
+      return match.weight;
+    };
+    const [sure, less, least] = [0, 0.1, 0.2].map(sureOf);
+    expect(sure).toBe(1);
+    expect(less).toBeLessThan(0.95);
+    expect(least).toBeLessThan(0.75);
+    const votes = new Votes(1);
+    votes.add(0, 7, least);
+    votes.add(0, 8, sure);
+    expect(votes.best(0)).toBe(8);
+  });
+
   it(`says the same of one whatever it was shown before, because lines come in any order`, () => {
     // WHY: a codeword with a bar of no width has fewer edges than others, and what is compared with patterns must not be what an earlier one left in their place.
     const random = randoms(11);
