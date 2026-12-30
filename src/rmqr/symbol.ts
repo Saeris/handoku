@@ -333,10 +333,9 @@ const readStrip = (
     stepsFrom(extent, PIECE * growth, growth, printOf(size));
   const [steps, shorter] = [GROWTH.flat, GROWTH.bent].map(stepsBy);
   const layerWith =
-    (isLate: () => boolean): Layer =>
+    (out: readonly Pairs[], isLate: () => boolean): Layer =>
     (shape) => {
       const grid = gridThrough(image, extent, shape, landmarks);
-      const out = shape === null ? steps : shorter;
       return grid && settleOutwards(image, grid, out, contrast, isLate);
     };
   const { columns: across } = extent;
@@ -352,8 +351,8 @@ const readStrip = (
     isLate: () => boolean
   ): Corners => {
     const pairs = steps.at(-1) ?? new Float64Array(0);
-    // If the far end is nowhere near where the grid that read has it, a shape has to be let out to it from the finder.
-    const outwards = isWhole ? undefined : layerWith(isLate);
+    // If the far end is nowhere near where the grid that read has it, a shape has to be let out to it from the finder. With longer steps it slips along the alternating edges by two modules more often, and here nothing makes up for that.
+    const outwards = isWhole ? undefined : layerWith(steps, isLate);
     const print = { image, pairs, contrast };
     const grid = outlineGrid(print, read, isLate, outwards);
     const settled = settleOnEdges(image, grid, pairs, contrast);
@@ -378,7 +377,7 @@ const readStrip = (
     return null;
   };
 
-  const flat = layerWith(expired)(null);
+  const flat = layerWith(steps, expired)(null);
   if (flat === null || expired()) return null;
   const readings = readModules(image, flat.grid, known);
   const isFlat = getsThere(readings);
@@ -388,7 +387,8 @@ const readStrip = (
     return { payload, corners: outline(flat.grid, isFlat, expired) };
   }
   leftovers.bend((_, isLate) => {
-    const bent = layShapes(flat.grid, [layerWith(isLate)], [flat.grid], isLate);
+    const layer = layerWith(shorter, isLate);
+    const bent = layShapes(flat.grid, [layer], [flat.grid], isLate);
     for (const { grid, score } of bent.slice(0, MOST_BENT)) {
       if (isLate() || score < MIN_SHOWN) return null;
       const modules = readModules(image, grid, known);

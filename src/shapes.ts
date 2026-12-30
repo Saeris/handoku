@@ -1331,13 +1331,11 @@ const scoutOutwards = (
   expired: () => boolean
 ): Search | undefined => {
   const search = createSearch(read.grid, [own], expired);
-  const isWorse = (best: Settled | undefined): boolean =>
-    best === undefined || best.score <= read.score;
   for (const best of search.layFirst(firstRounds(read.grid, true))) {
-    // A strip has only the one way laid in a round, and shows no better until the turn is about right.
-    if (isWorse(best) && !isNarrow(read.grid)) return undefined;
+    // The end of a strip is a module off until the turn is just right, so there it takes more to tell.
+    if (best.score <= read.score && !isNarrow(read.grid)) return undefined;
   }
-  return isWorse(search.laid[0]) ? undefined : search;
+  return search;
 };
 
 /** With fewer pixels to a module, its neighbours run into it and a pattern shows half as well as it should through any grid. */

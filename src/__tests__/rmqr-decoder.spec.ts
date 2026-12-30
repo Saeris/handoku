@@ -382,6 +382,7 @@ describe(`reading an rMQR symbol from an image`, () => {
   it.runIf(SHAPES.isOn).each([
     [`R7x99`, `H`, 0.6],
     [`R11x77`, `H`, 0.7],
+    [`R15x77`, `H`, 1.05],
     [`R7x43`, `M`, 0.7]
   ] as const)(
     `says where the far end of an %s-%s one round a cable is, though so short a text reads through a flat grid that holds only near the finder`,
