@@ -1,8 +1,9 @@
 import { encodeQR } from "etiket/qr";
 import { describe, expect, it } from "vite-plus/test";
 import { createQrDecoder } from "../qr/decoder.js";
+import { SHAPES } from "../shapes.js";
 import type { GrayImage, Point } from "../types.js";
-import { cover, photograph } from "./render.js";
+import { cover, noise, photograph, photographWrapped, wrap } from "./render.js";
 
 const TEXT = `https://example.com/link?user_code=TFKS`;
 const MATRIX = encodeQR(TEXT, { ecLevel: `H` });
@@ -231,6 +232,95 @@ describe(`corner points`, () => {
         return Math.hypot(point.x - x, point.y - y) / module;
       });
       expect(Math.max(...off)).toBeLessThan(0.5);
+    }
+  );
+
+  it.each([145, 501, 100_649, 200_674, 100_713, 100_827])(
+    `stays where it is in a grainy picture as well, where a curved grid can show better by what it makes of the patch alone: seed %i`,
+    (seed) => {
+      const random = noise(seed);
+      for (let i = 0; i < 5; i++) random();
+      const module = 5;
+      const version = 2 + Math.floor((random() + 1) * 2.5);
+      const matrix = encodeQR(`HANDOKU 7`, { version });
+      const side = matrix.length * module;
+      const turn = random() * Math.PI;
+      const middle = Math.round(side * 0.85);
+      const reach = [0, 0, 0, 0].map(() => (1 + random() * 0.08) * (side / 2));
+      const cornerAt = (x: number, y: number, i: number): Point => ({
+        x: middle + reach[i] * (x * Math.cos(turn) - y * Math.sin(turn)),
+        y: middle + reach[i] * (x * Math.sin(turn) + y * Math.cos(turn))
+      });
+      const corners: Quad = [
+        cornerAt(-1, -1, 0),
+        cornerAt(1, -1, 1),
+        cornerAt(1, 1, 2),
+        cornerAt(-1, 1, 3)
+      ];
+      const image = photograph(matrix, {
+        width: 2 * middle,
+        height: 2 * middle,
+        corners
+      });
+
+      // About where the alignment pattern is.
+      const share = 1 - 6.5 / matrix.length;
+      const shares = [
+        (1 - share) ** 2,
+        share * (1 - share),
+        share ** 2,
+        share * (1 - share)
+      ];
+      const between = (axis: `x` | `y`): number =>
+        corners.reduce((sum, corner, i) => sum + shares[i] * corner[axis], 0);
+      const x = between(`x`) + random() * module;
+      const y = between(`y`) + random() * module;
+      const half = ((6 + 1.5 * random()) * module) / 2;
+      const [left, top, right, bottom] = [
+        x - half,
+        y - half,
+        x + half,
+        y + half
+      ].map(Math.round);
+      const shade = Math.round(130 + 110 * random());
+      const covered = cover(image, [left, top, right, bottom], shade);
+      const data = covered.data.map((value) => value + 15 * random());
+
+      const decoder = createQrDecoder({ timeBudgetMs: 0 });
+      const found = decoder.decode({ ...covered, data });
+      const off = corners.map((corner, i) => {
+        const point = found?.cornerPoints[i] ?? { x: NaN, y: NaN };
+        return Math.hypot(point.x - corner.x, point.y - corner.y) / module;
+      });
+      expect(Math.max(...off)).toBeLessThan(0.5);
+    }
+  );
+
+  it.runIf(SHAPES.isOn).each([
+    [`one way`, 2.4, 0.65],
+    [`along its rows`, 0, 0.8],
+    [
+      `so that the shape has to be laid by a grid that is nearer than the one that read`,
+      2.8,
+      0.65
+    ]
+  ])(
+    `goes round a bottle with the symbol, because error correction reads a flat grid there whose corners are up to three modules off: %s`,
+    (_, way, turn) => {
+      const matrix = encodeQR(`HANDOKU 7`, { version: 2, ecLevel: `H` });
+      const wrapping = { module: 5, way, turn };
+      const image = photographWrapped(matrix, wrapping);
+      const found = createQrDecoder({ timeBudgetMs: 0 }).decode(image);
+      const half = matrix.length / 2;
+      const off = square(-half, -half, matrix.length).map(({ x, y }, i) => {
+        const at = wrap(x, y, half, wrapping);
+        const point = found?.cornerPoints[i] ?? { x: NaN, y: NaN };
+        return Math.hypot(
+          point.x - at.x - image.width / 2,
+          point.y - at.y - image.height / 2
+        );
+      });
+      expect(Math.max(...off) / wrapping.module).toBeLessThan(1);
     }
   );
 });

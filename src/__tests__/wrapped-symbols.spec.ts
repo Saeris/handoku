@@ -299,6 +299,44 @@ describe(`a repair in a symbol that is read through one guessed grid after anoth
   );
 });
 
+describe.runIf(isOn)(`the corners of a symbol that is wrapped`, () => {
+  it.each([
+    [
+      `Micro QR`,
+      encodeMicroQr(`HANDOKU`, `M4-M`),
+      createMicroQrDecoder(PATIENT),
+      { way: 0.8, turn: 0.4 }
+    ],
+    [
+      `Data Matrix`,
+      encodeDataMatrix(`HANDOKU 7`, { version: `24x24` }),
+      createDataMatrixDecoder(PATIENT),
+      { way: 0.4, turn: 0.4 }
+    ]
+  ] as const)(
+    `are those of the shape that it has and not of the flat grid that a %s one reads through, which is one or two modules off`,
+    (_, matrix, decoder, curve) => {
+      const wrapping = { module: 5, ...curve };
+      const image = photographWrapped(rowsOf(matrix), wrapping);
+      const found = decoder.decode(image)?.cornerPoints ?? [];
+      const half = matrix.width / 2;
+      const off = [
+        [-half, -half],
+        [half, -half],
+        [half, half],
+        [-half, half]
+      ].map(([x, y], i) => {
+        const at = wrap(x, y, half, wrapping);
+        return Math.hypot(
+          found[i].x - at.x - image.width / 2,
+          found[i].y - at.y - image.height / 2
+        );
+      });
+      expect(Math.max(...off) / wrapping.module).toBeLessThan(0.5);
+    }
+  );
+});
+
 /** Symbols of version 8 for texts of 140 characters that differ in two, eight rows of one and then eight of the other. */
 const strips = (
   from: number,
