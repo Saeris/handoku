@@ -53,7 +53,7 @@ export interface Point {
  * lookup against a product database wants to know it has a GTIN-12 rather than
  * a GTIN-13.
  *
- * The three `databar` names are this package's own, because the BarcodeDetector specification has none for them. There are no others for the stacked kinds: a symbol printed on several rows has the name of the same symbol on one. `micro_qr_code` and `rm_qr_code` are not in the specification either, and are what the ZXing-based polyfills of that API use.
+ * The three `databar` names are this package's own, because the BarcodeDetector specification has none for them. There are no others for the stacked kinds: a symbol printed on several rows has the name of the same symbol on one. `micro_qr_code`, `rm_qr_code` and `maxi_code` are not in the specification either, and are what the ZXing-based polyfills of that API use.
  */
 export type BarcodeFormat =
   | `qr_code`
@@ -62,6 +62,7 @@ export type BarcodeFormat =
   | `data_matrix`
   | `aztec`
   | `pdf417`
+  | `maxi_code`
   | `ean_13`
   | `ean_8`
   | `upc_a`
@@ -247,6 +248,37 @@ export interface Pdf417Segment {
   readonly charset?: string;
 }
 
+/** What a carrier needs to know of a parcel, from a MaxiCode symbol of mode 2 or 3. */
+export interface MaxiCodeCarrier {
+  /** Up to nine digits in mode 2, and up to six characters in mode 3, without the spaces that fill it up. */
+  readonly postcode: string;
+  /** The ISO 3166 number of the country, as three digits. */
+  readonly country: string;
+  /** What service was paid for, as three digits whose meaning is the carrier's. */
+  readonly serviceClass: string;
+}
+
+/** How a run of a MaxiCode payload was packed: from one of five sets of characters, as a number of nine digits, or in the fields of a {@link MaxiCodeCarrier}. */
+export type MaxiCodeSegmentMode =
+  | `a`
+  | `b`
+  | `c`
+  | `d`
+  | `e`
+  | `numeric`
+  | `carrier`;
+
+/** One run of a MaxiCode payload, as the symbol encoded it. */
+export interface MaxiCodeSegment {
+  readonly mode: MaxiCodeSegmentMode;
+  /** This segment's share of {@link MaxiCodePayload.bytes}. */
+  readonly bytes: Uint8Array;
+  /** The ECI assignment number in force, when the symbol declared one. */
+  readonly eci?: number;
+  /** The `TextDecoder` label the segment was read as: declared when `eci` is set, otherwise a guess. Absent when `eci` names no known character set. */
+  readonly charset?: string;
+}
+
 /** A symbol's place in a message split across up to 99,999 symbols, which is called Macro PDF417, and what it says about that message. */
 export interface Pdf417StructuredAppend {
   /** Zero-based position of this symbol. */
@@ -283,18 +315,55 @@ export interface Pdf417Payload {
   readonly structuredAppend?: Pdf417StructuredAppend;
 }
 
+/** A symbol's place in a message split across up to 8 symbols. */
+export interface MaxiCodeStructuredAppend {
+  /** Zero-based position of this symbol. */
+  readonly index: number;
+  /** Number of symbols in the message. */
+  readonly total: number;
+  /** QR's, which a MaxiCode symbol has none of. */
+  readonly parity?: undefined;
+  /** Data Matrix's, likewise. */
+  readonly fileId?: undefined;
+  /** And Aztec's. Nothing says which message a symbol belongs to. */
+  readonly id?: undefined;
+}
+
+/** What a MaxiCode symbol says. The counterpart of `QrPayload`. */
+export interface MaxiCodePayload {
+  /**
+   * The text. In a symbol with a {@link carrier}, its three fields come first with a group separator after each, or if the message starts as a transport label's does, `[)>` and so on to the year, straight after that.
+   *
+   * That is where they would be if the label were written out, and where ZXing puts them, so what parses its text parses this. The postcode of mode 3 is filled up to six characters with spaces there.
+   */
+  readonly value: string;
+  /** The payload bytes, one for each character except where the character set needs more. */
+  readonly bytes: Uint8Array;
+  readonly segments: readonly MaxiCodeSegment[];
+  /** `false` when this runtime could not decode part of the payload in its character set. The text then holds U+FFFD there, and `bytes` still holds everything. */
+  readonly textComplete: boolean;
+  /** The fields a carrier sorts by, in modes 2 and 3. */
+  readonly carrier?: MaxiCodeCarrier;
+  readonly structuredAppend?: MaxiCodeStructuredAppend;
+}
+
 /** What a successful decode yields. */
 export interface DecodedSymbol extends Partial<
   Omit<QrPayload, "segments" | "structuredAppend">
 > {
   readonly segments?: ReadonlyArray<
-    QrSegment | DataMatrixSegment | AztecSegment | Pdf417Segment
+    | QrSegment
+    | DataMatrixSegment
+    | AztecSegment
+    | Pdf417Segment
+    | MaxiCodeSegment
   >;
   readonly structuredAppend?:
     | QrStructuredAppend
     | DataMatrixStructuredAppend
     | AztecStructuredAppend
-    | Pdf417StructuredAppend;
+    | Pdf417StructuredAppend
+    | MaxiCodeStructuredAppend;
   /** The decoded payload. */
   readonly value: string;
   /**
@@ -315,7 +384,7 @@ export interface DecodedSymbol extends Partial<
   /**
    * Where the symbol is, in pixels of the image passed in.
    *
-   * For a QR symbol, the four outer corners of its outline, without the quiet zone. They run clockwise as seen in the image and start at the symbol's own top-left, the corner between its other two finders, so a symbol that is upside down starts at the bottom right of the image. A Data Matrix is the same, with the top-left the end of its solid left edge that is not the corner of the two. So is an Aztec symbol, with the top-left the corner nearest the one of its orientation marks that is dark all through, and a Micro QR or an rMQR, with the top-left the corner that has the finder. And so is a PDF417 symbol, with the top-left where its first row starts.
+   * For a QR symbol, the four outer corners of its outline, without the quiet zone. They run clockwise as seen in the image and start at the symbol's own top-left, the corner between its other two finders, so a symbol that is upside down starts at the bottom right of the image. A Data Matrix is the same, with the top-left the end of its solid left edge that is not the corner of the two. So is an Aztec symbol, with the top-left the corner nearest the one of its orientation marks that is dark all through, and a Micro QR or an rMQR, with the top-left the corner that has the finder. And so is a PDF417 symbol, with the top-left where its first row starts. A MaxiCode symbol's are the corners of its rows and columns, from the one before its first module.
    *
    * A linear symbol's run clockwise too, but start from the corner nearest the image's top left, whichever way up the symbol is.
    */

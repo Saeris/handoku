@@ -82,6 +82,7 @@ const SOURCES: Readonly<
       | "data_matrix"
       | "aztec"
       | "pdf417"
+      | "maxi_code"
     >,
     (next: () => number) => readonly [readonly number[], string]
   >
