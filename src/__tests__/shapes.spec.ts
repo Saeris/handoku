@@ -523,6 +523,16 @@ describe.runIf(SHAPES.isOn)(`guessing the shape of a symbol`, () => {
     expect(count).toBeLessThanOrEqual(8);
   });
 
+  it(`keeps the outline of what was read when a shape shows only a little more, because grain alone can make one of many do that`, () => {
+    const flat = layer(null);
+    if (flat === null) throw new Error(`No camera sees it like that`);
+    const alike: Layer = (shape) => {
+      const found = layer(shape);
+      return found && { ...found, score: flat.score + 0.02 };
+    };
+    expect(outlineGrid([alike], flat, never)).toBe(flat.grid);
+  });
+
   it(`lays no shape once time is up, and makes do with those it has`, () => {
     for (const enough of [0, 1, 5, 8]) {
       let count = 0;
@@ -570,6 +580,30 @@ describe.runIf(SHAPES.isOn)(`guessing the shape of a symbol`, () => {
     const [best] = layShapes(EXTENT, [counted], [], never);
     expect(best.score).toBeGreaterThan(0.95);
     expect(count).toBeLessThanOrEqual(18);
+  });
+
+  it(`goes on when two shapes show clearly and alike, because where little is printed on every symbol of a size it does through any of them`, () => {
+    let count = 0;
+    const alike: Layer = (shape) => {
+      count++;
+      const found = layer(shape);
+      return found && { ...found, score: 0.95 };
+    };
+    layShapes(EXTENT, [alike], [], never);
+    expect(count).toBeGreaterThan(18);
+  });
+
+  it(`lays nothing that is off the list, however much better the tightest on it shows than the others`, () => {
+    let tightest = 0;
+    const eager: Layer = (shape) => {
+      const found = layer(shape);
+      const turn = Math.abs(shape?.turn ?? 0);
+      tightest = Math.max(tightest, turn);
+      return found && { ...found, score: turn / 10 };
+    };
+    layShapes(EXTENT, [eager], [], never);
+    expect(tightest).toBeGreaterThan(1.3);
+    expect(tightest).toBeLessThanOrEqual(1.4);
   });
 
   it(`looks along a strip only at first, because what curves the short way of it is as good as flat`, () => {

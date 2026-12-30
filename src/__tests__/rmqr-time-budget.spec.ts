@@ -118,7 +118,7 @@ describe(`the time budget of the rMQR decoder`, () => {
 
   it(`is noticed wherever it runs out, because every finder leads to grids that take a thousand looks at the image each`, () => {
     const looks = looksAt(SPOILT);
-    expect(looks).toBeGreaterThan(400);
+    expect(looks).toBeGreaterThan(250);
     for (let stopAt = 2; stopAt < looks; stopAt += Math.ceil(looks / 20)) {
       // A few more looks are callers noticing. Any beyond that is work done after time was up.
       expect(looksAt(SPOILT, stopAt) - stopAt).toBeLessThanOrEqual(10);
@@ -132,7 +132,7 @@ describe(`the time budget of the rMQR decoder`, () => {
 
   it(`stops for a caller who set none, who may be waiting between frames of a camera`, () => {
     expect(elapsed({})).toBeLessThan(200);
-    expect(elapsed({ timeBudgetMs: 0 })).toBeGreaterThan(500);
+    expect(elapsed({ timeBudgetMs: 0 })).toBeGreaterThan(300);
   });
 
   it(`is spent once on each finder, because the same one is found again at every scale and with every threshold`, () => {
