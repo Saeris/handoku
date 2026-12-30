@@ -11,7 +11,6 @@ import {
   between,
   moduleAt,
   surveyOf,
-  type RowMap,
   type Sighting,
   type Survey
 } from "./survey.js";
@@ -104,23 +103,18 @@ const linesAlong = ({ outer: [a, b], module }: Guard): number =>
     )
   );
 
-/** The lines from a side to the other, or, if there is none, the ones that lean by so much. If it is known where the rows are, each stays in one. */
+/** The lines from a side to the other, or, if there is none, the ones that lean by so much. */
 export const linesFrom = (
   guard: Guard,
   other: Guard | null,
-  lean: number,
-  rows: RowMap | null = null,
-  otherRows: RowMap | null = null
+  lean: number
 ): LineAt => {
   const { outer, isStart } = guard;
   return (at) => {
     const reach = SURVEYED * moduleAt(guard, at);
     if (other === null) return aheadOf(guard, at, reach, lean);
     const from = between(outer, at);
-    const far = between(
-      other.outer,
-      rows && otherRows ? otherRows.placeOf(rows.rowOf(at)) : at
-    );
+    const far = between(other.outer, at);
     const to = between(
       [from, far],
       reach / Math.hypot(far.x - from.x, far.y - from.y)
@@ -149,9 +143,6 @@ const surveySide = (
   return sightings;
 };
 
-/** Rows by which lines straight from one side to the other may be off before they are read again. */
-const MAX_ASKEW = 0.3;
-
 /** Survey both sides, given a way to read the codeword next to one. */
 export const surveySides = (
   { start, stop }: Sides,
@@ -160,39 +151,11 @@ export const surveySides = (
   match: Match,
   expired: () => boolean
 ): Survey | null => {
-  const survey = (before: Survey | null): Survey | null => {
-    const starts = before?.startRows;
-    const stops = before?.stopRows;
-    return surveyOf(
-      start
-        ? surveySide(
-            start,
-            linesFrom(start, stop, lean, starts, stops),
-            read,
-            match,
-            expired
-          )
-        : [],
-      stop
-        ? surveySide(
-            stop,
-            linesFrom(stop, start, lean, stops, starts),
-            read,
-            match,
-            expired
-          )
-        : []
-    );
-  };
-  const found = survey(null);
-  const starts = found?.startRows;
-  const stops = found?.stopRows;
-  if (!starts || !stops) return found;
-  // If more was seen of one side than of the other, the lines between them cross rows, and what was read is not from the row they started in.
-  const askew = Math.max(
-    ...[0, 1].map((at) => Math.abs(starts.rowOf(at) - stops.rowOf(at)))
-  );
-  return askew > MAX_ASKEW ? (survey(found) ?? found) : found;
+  const sightings = (guard: Guard | null, other: Guard | null): Sighting[] =>
+    guard === null
+      ? []
+      : surveySide(guard, linesFrom(guard, other, lean), read, match, expired);
+  return surveyOf(sightings(start, stop), sightings(stop, start));
 };
 
 /** Lines to look for the pattern of a side on, from well before where it was seen to well after. */

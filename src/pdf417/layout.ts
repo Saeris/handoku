@@ -6,7 +6,6 @@
 
 import { invertGray } from "../binarize.js";
 import {
-  GUESS_COST,
   gridThrough,
   layShapes,
   pairsOf,
@@ -39,6 +38,9 @@ export interface Plan {
   readonly extent: Extent;
 }
 
+/** How high rows may be, as a share of {@link ROW}. The standard asks for no less than that, and sets no most. This leaves room for print that was squeezed to half of it and for rows of 15 modules, and keeps a guess from making up rows as high as the symbol is wide. */
+const HEIGHTS = [0.5, 5] as const;
+
 const planOf = (shape: Shape, ends: Ends): Plan => ({
   shape,
   ends,
@@ -46,7 +48,7 @@ const planOf = (shape: Shape, ends: Ends): Plan => ({
     // A side that is missing is laid all the same.
     columns: MODULES * (shape.columns + 4) + 1,
     rows: ROW * shape.rows,
-    isStretched: true
+    stretches: HEIGHTS
   }
 });
 
@@ -146,18 +148,18 @@ const marksPulled = (
 };
 
 /** The outer and the inner corner of the pattern of a side, where the first row begins and where the last one ends. */
-type Corners = readonly [
+export type Corners = readonly [
   top: readonly [Point, Point],
   bottom: readonly [Point, Point]
 ];
 
-/** The corners of the pattern of one side alone, as it was found, and as a grid that is laid over it has them, which says better how the rows run but not always how wide the pattern is. `image` is one with dark bars. */
+/** The corners of the pattern of one side alone, as it was found, and as a grid that is laid over it has them, which says better how the rows run unless there is grain. `image` is one with dark bars. */
 const cornersOf = (
   image: GrayImage,
   { guard, ends: [first, last], contrast }: Edge,
   expired: () => boolean
 ): readonly Corners[] => {
-  const { outer, inner, isStart, module } = guard;
+  const { isStart, module } = guard;
   const columns = widthOf(guard);
   const length = Math.hypot(last.at.x - first.at.x, last.at.y - first.at.y);
   const rows = Math.max(3, Math.round(length / module));
@@ -168,16 +170,11 @@ const cornersOf = (
     [0, first],
     [rows, last]
   ] as const) {
-    const { at: from, ahead } = end;
-    const line = [from, { x: from.x + ahead.x, y: from.y + ahead.y }] as const;
-    for (const [side, across] of [
-      [outer, 0],
-      [inner, columns]
-    ] as const) {
-      const at = crossing(line, side);
-      if (at === null) return [];
-      marks.push({ column: place(across), row, ...at });
-    }
+    const [outer, inner] = end.across;
+    marks.push(
+      { column: place(0), row, ...outer },
+      { column: place(columns), row, ...inner }
+    );
   }
   const [outerTop, innerTop, outerBottom, innerBottom] = marks;
   const found: Corners = [
@@ -205,9 +202,6 @@ const cornersOf = (
 /** How far the lines along the rows of a symbol may run together, as the most that its far end may be off from where it would be if they did not, as a share of its length, and by how many modules to go on each time. */
 const MOST_AWAY = 0.6;
 const AWAY_STEP = 2.5;
-/** The same for how they lean: how many steps to either side, and by how many modules the far end moves with each. */
-const MOST_LEANS = 1;
-const LEAN_STEP = 4;
 
 /** The point so many modules from the edge of a symbol on a line along its rows. `vanishing` is how far along that line rows meet, or infinite. */
 const alongRow = (
@@ -229,12 +223,12 @@ const alongRow = (
   };
 };
 
-/** The corners of the pattern of the one side there is, and of the far end of a symbol, for every way that its rows could run on from there: straight on first, and then further and further from that. Those of one `lean` run alike close to the side. */
+/** The corners of the pattern of the one side there is, and of the far end of a symbol, for every way that its rows could run on from there: straight on first, and then further and further from that, to either side in turn. */
 function* marksBeside(
   { extent: { columns, rows } }: Plan,
   { guard }: Edge,
   [[outerTop, innerTop], [outerBottom, innerBottom]]: Corners
-): Generator<readonly [marks: readonly Landmark[], lean: number]> {
+): Generator<readonly Landmark[]> {
   const width = widthOf(guard);
   const outer = between([outerTop, outerBottom], 0.5);
   const inner = between([innerTop, innerBottom], 0.5);
@@ -244,28 +238,20 @@ function* marksBeside(
     y: (inner.y - outer.y) / width / module
   };
   const reach = Math.trunc((MOST_AWAY * columns) / AWAY_STEP);
-  const ways: Array<readonly [number, number]> = [];
-  for (let away = -reach; away <= reach; away++) {
-    for (let lean = -MOST_LEANS; lean <= MOST_LEANS; lean++) {
-      ways.push([away, lean]);
-    }
-  }
-  ways.sort(([a, b], [c, d]) => a * a + 4 * b * b - c * c - 4 * d * d);
   const length = columns * module;
-  for (const [away, lean] of ways) {
-    const slope = (lean * LEAN_STEP) / columns;
-    const d = { x: ahead.x - ahead.y * slope, y: ahead.y + ahead.x * slope };
+  for (let way = 0; way <= 2 * reach; way++) {
+    const away = way % 2 === 0 ? way / 2 : -(way + 1) / 2;
     const far = away === 0 ? Infinity : (length * columns) / (away * AWAY_STEP);
     const marks: Landmark[] = [];
     for (const row of [0, rows]) {
       const from = row === 0 ? outerTop : outerBottom;
       const goal = Number.isFinite(far)
-        ? { x: outer.x + d.x * far, y: outer.y + d.y * far }
-        : { x: from.x + d.x, y: from.y + d.y };
+        ? { x: outer.x + ahead.x * far, y: outer.y + ahead.y * far }
+        : { x: from.x + ahead.x, y: from.y + ahead.y };
       const to = crossing([from, goal], guard.inner);
       if (to === null) return;
       const sign =
-        (goal.x - from.x) * d.x + (goal.y - from.y) * d.y < 0 ? -1 : 1;
+        (goal.x - from.x) * ahead.x + (goal.y - from.y) * ahead.y < 0 ? -1 : 1;
       const vanishing = Number.isFinite(far)
         ? sign * Math.hypot(goal.x - from.x, goal.y - from.y)
         : Infinity;
@@ -278,7 +264,7 @@ function* marksBeside(
         });
       }
     }
-    yield [marks, lean];
+    yield marks;
   }
 }
 
@@ -296,9 +282,8 @@ export const lineOn = (
   row: number
 ): Point[] => starts.map((column) => placeOn(grid, column, row));
 
-/** Bent grids to read a symbol through that would not read flat, and how well the patterns at the sides have to show through one. */
+/** Bent grids to read a symbol through that would not read flat. */
 const MOST_BENT = 4;
-const MIN_SHOWN = 0.2;
 
 /** How far off the middle of a flat symbol to look for it when it is not where the sides have it, in modules. Edges are looked for farther from their place than looks are, so fewer will do. */
 const PULLS = {
@@ -310,10 +295,10 @@ const PULLS = {
 export interface Layout {
   readonly plan: Plan;
   readonly grid: Grid;
-  /** What a repair has to leave over beyond what it always has to. */
-  readonly cost: number;
-  /** For a symbol of which one side is known, how its rows lean. Close to that side, all layouts that share it have their rows in the same places. */
-  readonly lean: number;
+  /** Whether it is one of several that there is no telling between but by what is read. */
+  readonly isGuess: boolean;
+  /** Where the pattern of the side is that it goes on from, if there is only one. All that go on from the same have their rows in the same places next to it. */
+  readonly beside?: Corners;
 }
 
 /** Those of a flat symbol with both sides. The first is as its sides were found, where the ends are known well enough unless the image is blurred. The next is settled on their patterns. */
@@ -328,17 +313,17 @@ function* flatBetween(
   const marks = marksBetween(plan, start, stop);
   const flat = marks && gridThrough(image, plan.extent, null, marks);
   if (flat === null) return;
-  yield { plan, grid: flat, cost: 0, lean: 0 };
+  yield { plan, grid: flat, isGuess: false };
   const pairs = printOf(plan);
   const contrast = (start.contrast + stop.contrast) / 2;
   const { grid } = settle(dark, flat, pairs, contrast, LAYING.rounds);
   if (expired()) return;
   const settled = settleOnEdges(dark, grid, pairs, contrast);
-  yield { plan, grid: settled, cost: 0, lean: 0 };
+  yield { plan, grid: settled, isGuess: false };
   for (const modules of isBlurred ? PULLS.byLooks : PULLS.byEdges) {
     const pulled = marksPulled(settled, plan, modules);
     const other = gridThrough(image, plan.extent, null, pulled);
-    if (other) yield { plan, grid: other, cost: GUESS_COST, lean: 0 };
+    if (other) yield { plan, grid: other, isGuess: true };
   }
 }
 
@@ -362,14 +347,14 @@ function* bentBetween(
     return settle(dark, nearer, pairs, contrast, 1);
   };
   const bent = layShapes(extent, [layer], [], expired);
-  for (const { grid: laid, score } of bent.slice(0, MOST_BENT)) {
-    if (score < MIN_SHOWN || expired()) return;
+  for (const { grid: laid } of bent.slice(0, MOST_BENT)) {
+    if (expired()) return;
     const grid = settleOnEdges(dark, laid, pairs, contrast, LAYING.passes);
-    yield { plan, grid, cost: GUESS_COST, lean: 0 };
+    yield { plan, grid, isGuess: true };
   }
 }
 
-/** Those of a flat symbol with one side. How wide its pattern is differs a little between how it was found and how a grid settles on it, and straight on is tried by both. */
+/** Those of a flat symbol with one side. Straight on is tried from where it was found as well. */
 function* flatFrom(
   image: GrayImage,
   dark: GrayImage,
@@ -377,16 +362,14 @@ function* flatFrom(
   edge: Edge,
   expired: () => boolean
 ): Generator<Layout> {
-  let cost = 0;
+  let isGuess = false;
   const all = cornersOf(dark, edge, expired);
-  for (const [i, corners] of all.entries()) {
-    const isLast = i === all.length - 1;
-    for (const [marks, lean] of marksBeside(plan, edge, corners)) {
+  for (const beside of all) {
+    for (const marks of marksBeside(plan, edge, beside)) {
       const grid = gridThrough(image, plan.extent, null, marks);
-      // As it was found is a lean of its own.
-      if (grid) yield { plan, grid, cost, lean: isLast ? lean : NaN };
-      cost = GUESS_COST;
-      if (!isLast) break;
+      if (grid) yield { plan, grid, isGuess, beside };
+      isGuess = true;
+      if (beside !== all.at(-1)) break;
     }
   }
 }

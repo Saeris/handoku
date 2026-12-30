@@ -1,22 +1,28 @@
 import { describe, expect, it } from "vite-plus/test";
 import { matchCodeword, type Match, type Place } from "../pdf417/codeword.js";
-import type { Edges } from "../pdf417/edges.js";
+import { createEdges, type Edges } from "../pdf417/edges.js";
 import { CODEWORDS } from "../pdf417/field.js";
 import { followSide } from "../pdf417/ends.js";
 import { findGuards, type Guard } from "../pdf417/finder.js";
 import { ELEMENTS, MODULES, patterns } from "../pdf417/patterns.js";
 import { layoutsOf, type Layout } from "../pdf417/layout.js";
-import { edgeReader, rowOf } from "../pdf417/rows.js";
+import { edgeReader, openByEdges, rowOf } from "../pdf417/rows.js";
 import { blurPatterns, createStrip, matchSoft } from "../pdf417/soft.js";
-import type { Sides } from "../pdf417/sides.js";
+import {
+  surveySides,
+  type LineReader,
+  type Sides,
+  type Span
+} from "../pdf417/sides.js";
 import {
   indicatorOf,
   surveyOf,
   type Shape,
   type Sighting
 } from "../pdf417/survey.js";
-import { GUESS_COST, SHAPES } from "../shapes.js";
-import type { BitMatrix, GrayImage } from "../types.js";
+import { costOf, openSymbol, type SymbolReader } from "../pdf417/symbol.js";
+import { GUESS_COST, SHAPES, placeOn } from "../shapes.js";
+import type { BitMatrix, GrayImage, Point } from "../types.js";
 import { Votes, decodeVotes } from "../pdf417/votes.js";
 import { randoms } from "./helpers/linear.js";
 import {
@@ -89,7 +95,7 @@ describe(`telling codewords apart by their edges`, () => {
   });
 
   it(`says the same of one whatever it was shown before, because lines come in any order`, () => {
-    // WHY: bars of no width once left the edges of an earlier codeword standing, to be compared with patterns.
+    // WHY: a codeword with a bar of no width has fewer edges than others, and what is compared with patterns must not be what an earlier one left in their place.
     const random = randoms(11);
     const shown = Array.from({ length: 4000 }, () => {
       const inner = edgesOf(Math.trunc(random() * 3 * CODEWORDS)).map(
@@ -223,6 +229,38 @@ describe(`reading the codewords along a line of a layout`, () => {
     expect(match.pattern).toBe(100);
   });
 
+  it.each([-1, 1])(
+    `finds one that starts %i modules from the end of a line, because a line that is read for the codeword next to a side alone is no longer than that codeword should be`,
+    (off) => {
+      const start = 200 + off * MODULE;
+      const { at, count } = codewordAt(edgesOf(100), start, MODULE);
+      const width = 400;
+      const image: GrayImage = {
+        data: new Uint8ClampedArray(width * 9).map((_, i) => {
+          const x = (i % width) + 0.5;
+          const edge = at.slice(0, count).filter((place) => place <= x).length;
+          return edge % 2 === 1 ? 20 : 230;
+        }),
+        width,
+        height: 9
+      };
+      const match = makeMatch();
+      const size = 2 * width;
+      const buffers = {
+        profile: { length: 0, first: 0, values: new Float32Array(size) },
+        edges: createEdges(size),
+        strip: createStrip(size),
+        match
+      };
+      const path = [200, 200 + MODULES * MODULE].map((x) => ({ x, y: 4.5 }));
+      const line = openByEdges(image, path, false, 0, buffers);
+      const place = { from: 0, to: MODULES * MODULE };
+      expect(line?.read(place, 0)).toBe(true);
+      expect(match.pattern).toBe(100);
+      expect(place.from).toBeCloseTo(off * MODULE, 0);
+    }
+  );
+
   it(`puts one in the nearest row that uses its cluster, so that a line which strays into the next row does no harm`, () => {
     expect(rowOf(inClusterOf(1), 3.6)).toBe(4);
     expect(rowOf(inClusterOf(0), 3.6)).toBe(3);
@@ -242,6 +280,12 @@ const sideOf = (image: GrayImage, isStart: boolean): Guard | null =>
     .filter((guard) => guard.isStart === isStart)
     .toSorted((a, b) => b.sights - a.sights)
     .at(0) ?? null;
+
+/** Take on the symbol between the longest side of either kind. */
+const openBetween = (image: GrayImage): SymbolReader | null => {
+  const sides = { start: sideOf(image, true), stop: sideOf(image, false) };
+  return openSymbol(image, sides, never);
+};
 
 /** Draw it seen from one side and bent a little. */
 const drawAslant = (from: BitMatrix): GrayImage =>
@@ -302,24 +346,93 @@ describe(`laying a symbol`, () => {
     }
   );
 
-  it(`asks more check of a symbol for each way to lay it that is a guess, because every try is one more chance for a wrong text`, () => {
+  it(`says of each way to lay a symbol whether it is a guess, because more check is asked of what is read through one`, () => {
     const image = drawAslant(matrix);
     const [start, stop] = [sideOf(image, true), sideOf(image, false)];
-    const costsOf = (sides: Sides, isBent: boolean): number[] =>
+    const guessesOf = (sides: Sides, isBent: boolean): boolean[] =>
       [
         ...layoutsOf(image, sides, shape, { isBent, isBlurred: false }, never)
-      ].map(({ cost }) => cost);
+      ].map(({ isGuess }) => isGuess);
     // As its sides were found, and settled on them. What comes after is a guess.
-    const [found, settled, ...others] = costsOf({ start, stop }, false);
-    expect([found, settled]).toStrictEqual([0, 0]);
+    const [found, settled, ...others] = guessesOf({ start, stop }, false);
+    expect([found, settled]).toStrictEqual([false, false]);
     // With one side, nothing says how the rows run on from it.
-    const [straight, ...leaning] = costsOf({ start, stop: null }, false);
-    expect(straight).toBe(0);
-    const bent = costsOf({ start, stop }, true);
-    for (const guesses of SHAPES.isOn ? [others, leaning, bent] : [others]) {
-      expect(new Set(guesses)).toStrictEqual(new Set([GUESS_COST]));
+    const [straight, ...leaning] = guessesOf({ start, stop: null }, false);
+    expect(straight).toBe(false);
+    const bent = guessesOf({ start, stop }, true);
+    for (const all of SHAPES.isOn
+      ? [others, leaning, bent]
+      : [others, leaning]) {
+      expect(new Set(all)).toStrictEqual(new Set([true]));
     }
+    // One side does not say how it is bent, and trying what is flat again would only take time.
+    expect(guessesOf({ start, stop: null }, true)).toStrictEqual([]);
   });
+
+  it.runIf(SHAPES.isOn).each([0.8, 1])(
+    `puts every codeword of one round a bottle within a third of a module of where it is, though it goes by the sides alone, turned by %f there`,
+    (turn) => {
+      // WHY: a codeword that is more than a module off is not found, and what a grid is off by at the sides it is off by several times over between them. That takes enough places on the patterns, and going to their edges.
+      const upright = withRowsOf(
+        3,
+        encodeWithBwip(`HANDOKU 7, stacked in rows`, { eclevel: 3, columns: 6 })
+      );
+      const module = 4;
+      const degrees = (12 * Math.PI) / 180;
+      const [cos, sin] = [Math.cos(degrees), Math.sin(degrees)];
+      const [columns, high] = [upright.width, upright.height];
+      const width = Math.ceil((columns * cos + high * sin + 16) * module);
+      const height = Math.ceil((columns * sin + high * cos + 16) * module);
+      /** Where a place in the symbol would be if it were flat. */
+      const flatAt = (column: number, row: number): Point => {
+        const [x, y] = [column - columns / 2, row - high / 2];
+        return {
+          x: width / 2 + (x * cos - y * sin) * module,
+          y: height / 2 + (x * sin + y * cos) * module
+        };
+      };
+      const flat = photograph(rowsOf(upright), {
+        width,
+        height,
+        corners: [
+          flatAt(0, 0),
+          flatAt(columns, 0),
+          flatAt(columns, high),
+          flatAt(0, high)
+        ]
+      });
+      const middle = width / 2;
+      const radius = (flatAt(columns, 0).x - middle) / turn;
+      const image: GrayImage = {
+        ...flat,
+        data: flat.data.map((_, i) => {
+          const x = i % width;
+          const share = (x + 0.5 - middle) / radius;
+          if (Math.abs(share) >= 1) return 255;
+          const from = Math.floor(middle + radius * Math.asin(share));
+          return flat.data[i - x + from] ?? 255;
+        })
+      };
+      const sides = { start: sideOf(image, true), stop: sideOf(image, false) };
+      const size: Shape = { rows: high / 3, columns: 6, level: 3 };
+      const how = { isBent: true, isBlurred: false };
+      const [first] = [...layoutsOf(image, sides, size, how, never)];
+      let most = 0;
+      for (
+        let column = MODULES;
+        column < columns - MODULES;
+        column += MODULES
+      ) {
+        for (let row = 1.5; row < high; row += 3) {
+          const at = placeOn(first.grid, column, row);
+          const { x } = flatAt(column, row);
+          const bent = middle + radius * Math.sin((x - middle) / radius);
+          most = Math.max(most, Math.abs(at.x - bent) / module);
+        }
+      }
+      expect(most).toBeLessThan(1 / 3);
+    }
+  );
 
   it(`follows a side past a scratch to where it ends, because the rows after it are rows as well`, () => {
     const module = 4;
@@ -446,21 +559,117 @@ describe(`what the sides say of a symbol`, () => {
   });
 });
 
+describe(`where lines are read to survey the sides`, () => {
+  it(`is the same whatever the codewords there say, because they say what a symbol is and not where`, () => {
+    const matrix = withRowsOf(
+      3,
+      encodeWithBwip(`HANDOKU 7`, { eclevel: 3, columns: 4 })
+    );
+    const image = drawAslant(matrix);
+    const sides: Sides = {
+      start: sideOf(image, true),
+      stop: sideOf(image, false)
+    };
+    const shape: Shape = { rows: 12, columns: 4, level: 3 };
+    /** All lines that are read when the last codewords of rows say that they are so many rows further down than the first ones do. */
+    const linesFor = (askew: number): Span[] => {
+      const lines: Span[] = [];
+      const counts = { start: 0, stop: 0 };
+      const match = makeMatch();
+      const read: LineReader = (span, _, isStart) => {
+        lines.push(span);
+        const seen = counts[isStart ? `start` : `stop`]++;
+        const row = Math.min(11, Math.trunc(seen / 4) + (isStart ? 0 : askew));
+        match.pattern = indicatorOf(shape, row, isStart);
+        match.weight = 1;
+        return true;
+      };
+      expect(surveySides(sides, 0, read, match, never)).not.toBeNull();
+      return lines;
+    };
+    const straight = linesFor(0);
+    expect(straight.length).toBeGreaterThan(20);
+    expect(linesFor(3)).toStrictEqual(straight);
+  });
+});
+
+describe(`reading between two sides`, () => {
+  const text = `HANDOKU 7, stacked in rows`;
+  const [module, quiet] = [3, 24];
+  const drawFlat = (matrix: BitMatrix): GrayImage => {
+    const right = quiet + matrix.width * module;
+    const bottom = quiet + matrix.height * module;
+    return photograph(rowsOf(matrix), {
+      width: right + quiet,
+      height: bottom + quiet,
+      corners: [
+        { x: quiet, y: quiet },
+        { x: right, y: quiet },
+        { x: right, y: bottom },
+        { x: quiet, y: bottom }
+      ]
+    });
+  };
+
+  it.each([2, 3])(
+    `knows which row it is in all the way across %i columns when one side is covered for longer than the other, though a line then goes from one row to another`,
+    (columns) => {
+      // WHY: a torn corner leaves one side shorter. By what the first side says alone, what is near the other one would be taken for rows that are some way up.
+      const options = { eclevel: 4, columns, rows: 40 };
+      const tall = withRowsOf(3, encodeWithBwip(text, options));
+      const image = drawFlat(tall);
+      const from = image.width - quiet - 120;
+      const to = quiet + Math.round(0.1 * tall.height * module);
+      const torn = cover(image, [from, 0, image.width, to], 255);
+      expect(openBetween(torn)?.byEdges()?.payload.value).toBe(text);
+    }
+  );
+
+  it(`compares what a codeword looks like with those that its row can have and no others, because all of them take three times as long`, () => {
+    const matrix = withRowsOf(
+      3,
+      encodeWithBwip(text, { eclevel: 4, columns: 4 })
+    );
+    const { bits, width } = matrix;
+    // What is between the sides is a row higher than it should be, and so are the codewords that belong to other rows.
+    const raised = {
+      ...matrix,
+      bits: bits.map((bit, i) => {
+        const x = i % width;
+        return x < 34 || x >= width - 35 ? bit : (bits[i + 3 * width] ?? 0);
+      })
+    };
+    expect(openBetween(drawFlat(matrix))?.byLooks()?.payload.value).toBe(text);
+    expect(openBetween(drawFlat(raised))?.byLooks()).toBeNull();
+    // Edges say which one it is without being told the row.
+    expect(openBetween(drawFlat(raised))?.byEdges()?.payload.value).toBe(text);
+  });
+});
+
 describe(`repairing what was read`, () => {
   it(`refuses through a guess what it takes where nothing was guessed, if there is little to spare`, () => {
-    // With two check codewords and nothing wrong there is 19.7 bits, which is over the 18 it always takes.
+    // With four check codewords and one of about 75 wrong there are 23.3 bits, which is over the 18 it always takes, and over 21, but not over 24.
+    const text = `HANDOKU 7 `.repeat(12);
     const { codewords, level } = writtenIn(
-      encodeWithEtiket(`HANDOKU`, { ecLevel: 0, columns: 3 }),
+      encodeWithEtiket(text, { ecLevel: 1, columns: 6 }),
       false
     );
+    codewords[5] = (codewords[5] + 1) % CODEWORDS;
     const votes = new Votes(codewords.length);
     codewords.forEach((value, cell) => {
       votes.add(cell, value, 1);
     });
     const read = (cost: number): string | undefined =>
       decodeVotes(votes, codewords.length, level, never, cost)?.value;
-    expect(read(0)).toBe(`HANDOKU`);
+    expect(read(0)).toBe(text);
+    expect(read(3)).toBe(text);
+    expect(GUESS_COST).toBe(6);
     expect(read(GUESS_COST)).toBeUndefined();
+  });
+
+  it(`asks for more the more guesses there were, because each is one more chance for a wrong text`, () => {
+    expect([1, 2, 64].map(costOf)).toStrictEqual([6, 6, 6]);
+    expect([65, 128, 129, 1000].map(costOf)).toStrictEqual([7, 7, 8, 10]);
   });
 });
 

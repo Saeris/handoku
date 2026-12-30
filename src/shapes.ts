@@ -32,8 +32,8 @@ type ImageSize = Pick<GrayImage, "width" | "height">;
 export interface Extent {
   readonly columns: number;
   readonly rows: number;
-  /** Set if a symbol may be printed larger one way than the other by any amount, as the rows of a stacked symbol are as high as one likes. How much is then found with the camera. Which way it curves and how tightly is not. */
-  readonly isStretched?: boolean;
+  /** The least and the most that a symbol may be larger the way it stays straight than its size says, if that is up to who prints it, as how high the rows of a stacked symbol are is. How much it is follows with the camera. Which way it curves and how tightly does not. */
+  readonly stretches?: readonly [least: number, most: number];
 }
 
 /** Where something is before a camera that has its lens over the middle of the image. The unit is half the longer side of a symbol. */
@@ -257,6 +257,12 @@ const straighten = (r: Float64Array): Float64Array => {
   );
 };
 
+/** What is nearest to a number of those that there may be. */
+const within = (
+  value: number,
+  [least, most]: readonly [number, number] = [value, value]
+): number => Math.max(least, Math.min(most, value));
+
 /** The same grid with what there is to find moved by so much. A flat one has the numbers of its camera moved, and one that is not its pose. */
 const movedBy = (grid: Grid, by: Float64Array): Grid => {
   const { pose } = grid;
@@ -284,7 +290,10 @@ const movedBy = (grid: Grid, by: Float64Array): Grid => {
     lens: Math.max(0, Math.min(LENS.most / half, pose.lens + stronger / half)),
     stretch:
       pose.stretch &&
-      pose.stretch * Math.exp(Math.max(-0.5, Math.min(0.5, by[STRETCH])))
+      within(
+        pose.stretch * Math.exp(Math.max(-0.5, Math.min(0.5, by[STRETCH]))),
+        grid.stretches
+      )
   };
   return { ...grid, pose: next, camera: cameraOf(next) };
 };
@@ -318,9 +327,10 @@ const HOLD = 1e-6;
 
 /** The flat grid that comes nearest to all of the landmarks together. */
 const flatThrough = (
-  { columns, rows }: Extent,
+  extent: Extent,
   landmarks: readonly Landmark[]
 ): Grid | null => {
+  const { columns, rows } = extent;
   const count = UNKNOWNS.length;
   const width = count + 1;
   // Measured from their middle and in units of their spread, to keep the equations well conditioned.
@@ -369,7 +379,7 @@ const flatThrough = (
     camera[k] = camera[k] * spread + middle.x * camera[8 + k];
     camera[4 + k] = camera[4 + k] * spread + middle.y * camera[8 + k];
   }
-  return { columns, rows, shape: null, camera, pose: null };
+  return { ...extent, shape: null, camera, pose: null };
 };
 
 /** The product of two turns, each as three rows of three. */
@@ -386,10 +396,9 @@ const touching = (
   flat: Grid,
   shape: Shape,
   column: number,
-  row: number,
-  isStretched: boolean
+  row: number
 ): Grid | null => {
-  const { columns, rows, camera: c } = flat;
+  const { columns, rows, stretches, camera: c } = flat;
   const { across, down, turn } = shape;
   const centre = { x: width / 2, y: height / 2 };
   const half = Math.max(width, height) / 2;
@@ -433,11 +442,11 @@ const touching = (
     (c[6] - y * c[10]) / depth
   );
   let stretch: number | null = null;
-  if (isStretched) {
+  if (stretches) {
     // It looks longer one way than the other because it is, as far as anyone knows yet, and not because it is turned away.
     const [a1, a2] = [across * p1 + down * q1, across * p2 + down * q2];
     const [b1, b2] = [across * q1 - down * p1, across * q2 - down * p2];
-    stretch = Math.hypot(b1, b2) / Math.hypot(a1, a2);
+    stretch = within(Math.hypot(b1, b2) / Math.hypot(a1, a2), stretches);
     [p1, p2] = [
       across * a1 - (down * b1) / stretch,
       across * a2 - (down * b2) / stretch
@@ -502,7 +511,7 @@ const touching = (
     lens,
     stretch
   };
-  return { columns, rows, shape, pose, camera: cameraOf(pose) };
+  return { ...flat, shape, pose, camera: cameraOf(pose) };
 };
 
 /** Rounds of moving a surface to its landmarks, and how strongly the lens is held at what is usual meanwhile. */
@@ -530,14 +539,7 @@ export const gridThrough = (
     column += landmark.column / landmarks.length;
     row += landmark.row / landmarks.length;
   }
-  let grid = touching(
-    image,
-    flat,
-    shape,
-    column,
-    row,
-    extent.isStretched === true
-  );
+  let grid = touching(image, flat, shape, column, row);
   if (grid === null) return null;
 
   const count = unknownsIn(grid);

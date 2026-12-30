@@ -44,17 +44,12 @@ const greyAt = (
   return sum / 3;
 };
 
-/** How much darker the wide bar of a side is than its widest space, so far along and so far from the middle of the bar. */
-const contrastAt = (
-  image: GrayImage,
-  guard: Guard,
-  along: number,
-  off = 0
-): number => {
+/** How much darker the wide bar of a side is than its widest space, so far along. */
+const contrastAt = (image: GrayImage, guard: Guard, along: number): number => {
   const { bar, space } = lookedAt(guard);
   const difference =
     greyAt(image, guard, along, space, BESIDE.space) -
-    greyAt(image, guard, along, bar + off, BESIDE.bar);
+    greyAt(image, guard, along, bar, BESIDE.bar);
   return guard.isInverted ? -difference : difference;
 };
 
@@ -66,13 +61,11 @@ const STEP = 0.25;
 const MAX_HIDDEN = 3;
 /** Steps to go before the clock is looked at again. */
 const STEPS = 512;
-/** Where across the wide bar to look for its end as well, in modules from the middle, because that says how the rows run there. */
-const ACROSS = 2.4;
 
-/** The end of a side: the middle of its wide bar there, and the way that the rows run from it. */
+/** The end of a side: the middle of its wide bar there, and the outer and the inner edge of its pattern straight across from that. */
 interface End {
   readonly at: Point;
-  readonly ahead: Point;
+  readonly across: readonly [outer: Point, inner: Point];
 }
 
 /** A side with where its first row begins and its last one ends, and how strong its print is. A line of pixels sees a pattern only where it crosses all of it, so the ends that one is found with are short of that. */
@@ -100,8 +93,8 @@ export const followSide = (
   if (!(contrast >= LEAST_CONTRAST && step > 0 && step < 1)) return null;
   const { bar } = lookedAt(guard);
   /** How well the bar shows, from 1 where all of it does to -1 where there is none. */
-  const shownAt = (along: number, off: number): number => {
-    const shown = contrastAt(image, guard, along, off);
+  const shownAt = (along: number): number => {
+    const shown = contrastAt(image, guard, along);
     return Math.max(-1, Math.min(1, (2 * shown) / contrast - 1));
   };
   /** The place nearest to where a side was found to end from which on it shows. Grain past its end can pass for more of it. */
@@ -111,7 +104,7 @@ export const followSide = (
     let sum = 0;
     for (let i = 0; i * step < 0.5; i++) {
       if (i % STEPS === STEPS - 1 && expired()) break;
-      seen.push(shownAt(found - way * i * step, 0));
+      seen.push(shownAt(found - way * i * step));
       sum += seen[i] - (seen.at(-1 - steps) ?? 0);
       if (seen.length >= steps && sum > steps / 2) {
         return found - way * (i + 1 - steps) * step;
@@ -120,7 +113,7 @@ export const followSide = (
     return found;
   };
   /** How far along the bar goes from a place on it, one way or the other: as far as more of it shows than is hidden. */
-  const endFrom = (from: number, way: 1 | -1, off: number): number => {
+  const endFrom = (from: number, way: 1 | -1): number => {
     let end = from;
     let before = 1;
     // How many more steps showed it than did not, and the most that ever was.
@@ -128,9 +121,9 @@ export const followSide = (
     let most = 0;
     for (let i = 0; most - sum <= MAX_HIDDEN / STEP; i++) {
       const along = from + way * i * step;
-      if (!isIn(image, placeOnSide(guard, along, bar + off))) break;
+      if (!isIn(image, placeOnSide(guard, along, bar))) break;
       if (i % STEPS === STEPS - 1 && expired()) break;
-      const shown = shownAt(along, off);
+      const shown = shownAt(along);
       if (shown >= 0 && sum + shown >= most) end = along;
       else if (i > 0 && sum === most) {
         // It ends between the last step and this one.
@@ -143,14 +136,10 @@ export const followSide = (
     return end;
   };
   const ends = ([-1, 1] as const).map((way): End => {
-    const middle = endFrom(shownFrom(way < 0 ? 0 : 1, way), way, 0);
-    const back = middle - (way * ACROSS * step) / STEP;
-    const [from, to] = [-ACROSS, ACROSS].map((off) =>
-      placeOnSide(guard, endFrom(back, way, off), bar + off)
-    );
+    const along = endFrom(shownFrom(way < 0 ? 0 : 1, way), way);
     return {
-      at: placeOnSide(guard, middle, bar),
-      ahead: { x: to.x - from.x, y: to.y - from.y }
+      at: placeOnSide(guard, along, bar),
+      across: [between(guard.outer, along), between(guard.inner, along)]
     };
   });
   return { guard, contrast, ends: [ends[0], ends[1]] };

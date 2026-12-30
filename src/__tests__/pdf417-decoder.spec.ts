@@ -588,14 +588,17 @@ describe(`pictures that are not what was printed`, () => {
     }
   );
 
-  it.runIf(SHAPES.isOn)(
-    `reads one round a bottle whose rows are much higher than they have to be, because nothing says how high they are but the symbol itself`,
-    () => {
-      const tall = withRowsOf(
-        6,
-        encodeWithBwip(TEXT, { eclevel: 3, columns: 4 })
-      );
-      expect(decoder.decode(wrap(place(tall, 4), 0.9))?.value).toBe(TEXT);
+  it.runIf(SHAPES.isOn).each([
+    [6, 0],
+    [12, 0],
+    [3, 12]
+  ])(
+    `reads one round a bottle whose rows are %i modules high and turned by %i degrees, because nothing says how high they are but the symbol itself`,
+    (high, degrees) => {
+      const options = { eclevel: 3, columns: degrees > 0 ? 6 : 4 };
+      const symbol = withRowsOf(high, encodeWithBwip(TEXT, options));
+      const placed = place(symbol, 3, degrees);
+      expect(decoder.decode(wrap(placed, 1))?.value).toBe(TEXT);
     }
   );
 
@@ -771,6 +774,49 @@ describe(`with shapes turned off`, () => {
     Object.assign(SHAPES, { isOn: false });
     expect(decoder.decode(strayed(0.7))?.value).toBe(TEXT);
     expect(decoder.decode(strayed(3))).toBeNull();
+  });
+
+  it(`each codeword is found from its own place, because what is carried over from one to the next takes a reader off the place of the next`, () => {
+    // Where they start is a module too far to the right and to the left in turn, from column to column and from row to row. Going on from how far off the last one was, how wide it was, or the one above it, makes the next twice as far off.
+    const matrix = encodeWithBwip(`HANDOKU READS PDF417 SYMBOLS`, {
+      eclevel: 2,
+      fixedeclevel: true,
+      columns: 6
+    });
+    const [module, high, quiet] = [6, 4, 8];
+    const last = matrix.width - 18;
+    /** Where the module of the symbol is that is seen so many modules from its left, when codewords start up to so many modules off. */
+    const from = (x: number, row: number, by: number): number => {
+      const startOf = (column: number): number => {
+        const isData = column > 1 && 17 * column < last;
+        return 17 * column + (isData ? by * ((column + row) % 2 ? 1 : -1) : 0);
+      };
+      if (x < 17 || x >= last) return x;
+      let column = 1;
+      while (x >= startOf(column + 1)) column++;
+      const [left, right] = [startOf(column), startOf(column + 1)];
+      return 17 * (column + (x - left) / (right - left));
+    };
+    const strayed = (by: number): GrayImage => {
+      const width = (matrix.width + 2 * quiet) * module;
+      const height = (matrix.height * high + 2 * quiet) * module;
+      const data = new Uint8ClampedArray(width * height).map((_, i) => {
+        const x = ((i % width) + 0.5) / module - quiet;
+        const y = Math.floor((Math.trunc(i / width) / module - quiet) / high);
+        if (x < 0 || x >= matrix.width || y < 0 || y >= matrix.height) {
+          return 230;
+        }
+        const at = y * matrix.width + Math.floor(from(x, y, by));
+        return matrix.bits[at] === 1 ? 25 : 230;
+      });
+      return { data, width, height };
+    };
+    Object.assign(SHAPES, { isOn: false });
+    const read = (by: number): string | undefined =>
+      decoder.decode(strayed(by))?.value;
+    expect(read(1)).toBe(`HANDOKU READS PDF417 SYMBOLS`);
+    expect(read(1.1)).toBe(`HANDOKU READS PDF417 SYMBOLS`);
+    expect(read(1.4)).toBeUndefined();
   });
 
   it(`a symbol is laid flat and in no other way, so that one switch leaves the reader with the flat layout alone`, () => {

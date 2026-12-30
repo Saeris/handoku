@@ -4,14 +4,21 @@
  * There are two ways to. One goes by where bars start and end, which is quick, and is all that most symbols take. The other goes by what each codeword looks like as a whole, and takes blur and grain that have left no edges.
  */
 
-import { placeOn } from "../shapes.js";
+import { GUESS_COST, placeOn } from "../shapes.js";
 import type { GrayImage, Point } from "../types.js";
 import { checksOf, type Pdf417DecodeResult } from "./decode-codewords.js";
 import { createEdges, lengthOf } from "./edges.js";
 import { FarSide } from "./far-side.js";
 import { CODEWORDS } from "./field.js";
 import type { Guard } from "./finder.js";
-import { ROW, columnsOf, layoutsOf, lineOn, type Layout } from "./layout.js";
+import {
+  ROW,
+  columnsOf,
+  layoutsOf,
+  lineOn,
+  type Corners,
+  type Layout
+} from "./layout.js";
 import { CLUSTERS, MODULES } from "./patterns.js";
 import {
   edgeReader,
@@ -67,6 +74,9 @@ const EDGE_LINES = [0, -0.25, 0.25];
 /** Where to read the lines that are averaged into one, as many of them as the row is pixels high. */
 const SOFT_LINES = [0, -0.12, 0.12, -0.24, 0.24, -0.36, 0.36];
 
+/** How many more rows to read lines for past either end of the sides, as a share of all there are. */
+const PAST_ENDS = 1 / 3;
+
 /** How many lines to read the codewords next to the sides on, for every row, and at the least and the most. */
 const SURVEYED = { each: 4, least: 12, most: 72 } as const;
 
@@ -75,6 +85,12 @@ const MIN_DENSITY = 3;
 
 /** Ways that a symbol can lie to try before anything else is, which only one with a single side has more of. By looks there is no more than that, because what is not laid well enough for the first few is nearly always read by its edges, if at all. */
 const LIKELY = 12;
+/** The most to try once nothing likelier has read the symbol. A wide one could lie in more ways than that, but each takes as long to try as it takes to read a flat symbol. */
+const UNLIKELY = 100;
+
+/** What a repair has to leave over in a symbol that is read through a guess, when so many grids have been laid over it, in bits. Every one is one more chance for a wrong text to come out. {@link GUESS_COST} makes up for the first 64 of them, and from there on the next one is asked for as much more as there were before it, so that hundreds of them add little. */
+export const costOf = (tried: number): number =>
+  Math.max(GUESS_COST, Math.ceil(Math.log2(tried)));
 
 /** A symbol to be read, one way or the other. */
 export interface SymbolReader {
@@ -114,12 +130,16 @@ export const openSymbol = (
   };
   const { match, strip } = buffers;
 
-  /** Read a symbol as it is laid, by looks if it is given any. `mapped` has where the rows are for each lean, once that was seen. */
+  /** Grids that were laid over the symbol so far. */
+  let laid = 0;
+
+  /** Read a symbol as it is laid, by looks if it is given any. `seen` has where the rows are next to the one side that there is, once that was found out, for each place that it may be in. */
   const readThrough = (
-    { plan, grid, cost, lean }: Layout,
+    { plan, grid, isGuess, beside }: Layout,
     looks: Float32Array | null,
-    mapped: Map<number, RowMap | null>
+    seen: Map<Corners, RowMap | null>
   ): Reading | null => {
+    laid++;
     const { shape, ends, extent } = plan;
     const { rows, columns, level } = shape;
     const starts = columnsOf(plan);
@@ -166,8 +186,8 @@ export const openSymbol = (
       Math.max(SURVEYED.least, SURVEYED.each * rows)
     );
     const surveyed = (isFirst: boolean): RowMap | null => {
-      const before = mapped.get(lean);
-      if (before !== undefined && ends !== `both`) return before;
+      const before = beside && seen.get(beside);
+      if (before !== undefined) return before;
       const sightings: Sighting[] = [];
       const from = isFirst ? 0 : starts.length - 3;
       for (let i = 0; i < lines; i++) {
@@ -184,7 +204,7 @@ export const openSymbol = (
         }
       }
       const map = mapRows(sightings);
-      mapped.set(lean, map);
+      if (beside) seen.set(beside, map);
       return map;
     };
     const startRows = ends === `stop` ? null : surveyed(true);
@@ -212,12 +232,9 @@ export const openSymbol = (
       const [first, last] = [firstRows.rowOf(at), lastRows.rowOf(at)];
       return [Math.min(first, last), Math.max(first, last)];
     };
-    // Where an end of a side is covered, there are more rows past what shows of it.
-    let from = -1;
-    while (from > -rows && rowsAt(from)[1] > 0) from--;
-    let to = rows;
-    while (to < 2 * rows && rowsAt(to)[0] < rows - 1) to++;
-    for (let line = from; line <= to; line++) {
+    // Where an end of a side is covered, there are more rows past what shows of it. Whether it is does not show, so they are always looked for.
+    const past = Math.ceil(rows * PAST_ENDS);
+    for (let line = -past; line < rows + past; line++) {
       for (const off of looks === null ? EDGE_LINES : [0]) {
         if (expired()) return null;
         const at = placeOf(line + off);
@@ -265,6 +282,7 @@ export const openSymbol = (
       if (unread > spare) return null;
     }
 
+    const cost = isGuess ? costOf(laid) : 0;
     const payload = decodeVotes(votes, rows * columns, level, expired, cost);
     if (payload === null) return null;
     const spanAt = (row: number): Span => [
@@ -296,17 +314,17 @@ export const openSymbol = (
     isBent: boolean,
     looks: Float32Array | null
   ): Reading | null => {
-    const mapped = new Map<number, RowMap | null>();
+    const seen = new Map<Corners, RowMap | null>();
     const how = { isBent, isBlurred: looks !== null };
     const layouts = layoutsOf(image, from, shape, how, expired);
     const readNext = (most: number): Reading | null => {
       for (let i = 0; i < most; i++) {
         const { value: layout, done } = layouts.next();
         if (done === true || expired()) return null;
-        const reading = readThrough(layout, looks, mapped);
+        const reading = readThrough(layout, looks, seen);
         if (reading !== null) return reading;
       }
-      if (looks === null) leftovers.push(() => readNext(Infinity));
+      if (looks === null) leftovers.push(() => readNext(UNLIKELY));
       return null;
     };
     return readNext(LIKELY);
