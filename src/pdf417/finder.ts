@@ -326,8 +326,8 @@ const joinTrails = (trails: readonly Trail[]): Trail[] => {
   return [...joined, ...pieces];
 };
 
-/** How many edges and trails to go through before the clock is looked at again, on a line that has more. No photograph comes near it. An image that is one line of a million pixels does, and there every pattern would be compared with every trail. */
-const MAX_COMPARED = 50_000;
+/** How many edges and trails to go through before the clock is looked at again, on a line that has more. Few photographs come near it. An image that is one line of a million pixels does, and there every pattern would be compared with every trail. */
+const MAX_COMPARED = 5000;
 
 /** Look along every so many rows of an image, or down its columns. */
 const search = (

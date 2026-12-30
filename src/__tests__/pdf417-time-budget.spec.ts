@@ -292,8 +292,12 @@ describe(`steps of the PDF417 decoder that take long enough to overrun`, () => {
     // WHY: with one look to a line, an image of a million pixels by one full of first patterns took 12 seconds, because each was compared with all before it.
     expect(looksWithinLines(300_000, 1, (x) => x % 2 === 0)).toBeGreaterThan(4);
     expect(looksWithinLines(100_000, 3, isBar)).toBeGreaterThan(1000);
+    // One as wide as a photograph takes several milliseconds of that, so the clock is looked at within each of its lines as well.
+    expect(looksWithinLines(4000, 20, (x) => isBar(x >> 1))).toBeGreaterThan(
+      20
+    );
     // On the first line there is nothing yet to compare with.
-    expect(looksWithinLines(100_000, 1, isBar)).toBeLessThan(5);
+    expect(looksWithinLines(100_000, 1, isBar)).toBeLessThan(20);
   });
 
   it(`following a side to its end, which can be the length of an image`, () => {
