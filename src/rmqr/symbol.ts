@@ -339,11 +339,23 @@ const readStrip = (
       const out = shape === null ? steps : shorter;
       return grid && settleOutwards(image, grid, out, contrast, isLate);
     };
-  const known = coloursOf(format, extent.columns, extent.rows);
+  const { columns: across } = extent;
+  const known = coloursOf(format, across, extent.rows);
 
-  const outline = (read: Grid, isLate: () => boolean): Corners => {
+  /** Whether a grid is where it should be at the far end, by what was read there. */
+  const getsThere = (readings: readonly Float32Array[]): boolean =>
+    wrongAmong(readings, known, across, across - PIECE) <= MAX_WRONG_END;
+
+  const outline = (
+    read: Grid,
+    isWhole: boolean,
+    isLate: () => boolean
+  ): Corners => {
     const pairs = steps.at(-1) ?? new Float64Array(0);
-    const grid = outlineGrid({ image, pairs, contrast }, read, isLate);
+    // If the far end is nowhere near where the grid that read has it, a shape has to be let out to it from the finder.
+    const outwards = isWhole ? undefined : layerWith(isLate);
+    const print = { image, pairs, contrast };
+    const grid = outlineGrid(print, read, isLate, outwards);
     const settled = settleOnEdges(image, grid, pairs, contrast);
     const p = placeOn(settled, 1, 1);
     const q = placeOn(settled, size.columns + 1, 1);
@@ -369,21 +381,21 @@ const readStrip = (
   const flat = layerWith(expired)(null);
   if (flat === null || expired()) return null;
   const readings = readModules(image, flat.grid, known);
-  const { columns: across } = extent;
-  const isFlat =
-    wrongAmong(readings, known, across, across - PIECE) <= MAX_WRONG_END;
+  const isFlat = getsThere(readings);
   if (isFlat) progress.hasEnd = true;
   const payload = decode(readings, 0);
   if (payload !== null) {
-    return { payload, corners: outline(flat.grid, expired) };
+    return { payload, corners: outline(flat.grid, isFlat, expired) };
   }
   leftovers.bend((_, isLate) => {
     const bent = layShapes(flat.grid, [layerWith(isLate)], [flat.grid], isLate);
     for (const { grid, score } of bent.slice(0, MOST_BENT)) {
       if (isLate() || score < MIN_SHOWN) return null;
-      const found = decode(readModules(image, grid, known), GUESSED);
+      const modules = readModules(image, grid, known);
+      const found = decode(modules, GUESSED);
       if (found !== null) {
-        return { payload: found, corners: outline(grid, isLate) };
+        const corners = outline(grid, getsThere(modules), isLate);
+        return { payload: found, corners };
       }
     }
     return null;

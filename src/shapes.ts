@@ -981,6 +981,8 @@ const FIRST_NARROW: readonly Round[] = [
   { ways: 1, turn: 80 }
 ];
 const NARROW = 2;
+const isNarrow = ({ columns, rows }: Extent): boolean =>
+  Math.max(columns, rows) > NARROW * Math.min(columns, rows);
 /** What has more modules than this both ways is laid with a gentler turn first, and with the others only if the search is to be thorough. It is seldom wrapped tightly, and shows a little of it as well as what is small shows more. */
 const LARGE = 100;
 const GENTLE: Round = { ways: 4, turn: 6 };
@@ -992,13 +994,11 @@ const FINEST = 2;
 const SAME = 0.25;
 
 /** What a symbol of some size is laid over first, up to where one of them fits. */
-const firstRounds = (
-  { columns, rows }: Extent,
-  isThorough: boolean
-): readonly Round[] => {
-  const shorter = Math.min(columns, rows);
-  if (Math.max(columns, rows) > NARROW * shorter) return FIRST_NARROW;
-  if (shorter <= LARGE) return isThorough ? THOROUGH : FIRST;
+const firstRounds = (extent: Extent, isThorough: boolean): readonly Round[] => {
+  if (isNarrow(extent)) return FIRST_NARROW;
+  if (Math.min(extent.columns, extent.rows) <= LARGE) {
+    return isThorough ? THOROUGH : FIRST;
+  }
   return isThorough ? [GENTLE, ...THOROUGH] : [GENTLE];
 };
 
@@ -1198,8 +1198,13 @@ const showByPart = (
 const PART_BETTER = 0.02;
 /** What shows no better than this through the grid that read is covered, or that grid is far off there. */
 const HIDDEN = 0.3;
+/** If more than this share of what is printed along a strip does not show, it is because the strip bends away from the grid that read, and not because something covers it. */
+const MOST_COVERED = 1 / 3;
 
-/** Whether the patterns show better through one grid than through another whichever part of the symbol is left out, and with all left out that do not show through the other. Something that lies over a pattern can look like it a little way off. */
+const sum = (parts: Float64Array): number =>
+  parts.reduce((total, weight) => total + weight, 0);
+
+/** Whether the patterns show better through one grid than through another whichever part of the symbol is left out, and with all left out that do not show through the other, unless that is much of a strip. Something that lies over a pattern can look like it a little way off. */
 const isBetterAllOver = (print: Print, one: Grid, than: Grid): boolean => {
   const a = showByPart(print, one);
   const b = showByPart(print, than);
@@ -1214,8 +1219,12 @@ const isBetterAllOver = (print: Print, one: Grid, than: Grid): boolean => {
     }
     return weight === 0 ? 0 : gain / weight;
   };
+  const isHidden = (part: number): boolean =>
+    b.shown[part] < HIDDEN * weights[part];
+  const hidden = sum(weights.map((weight, i) => (isHidden(i) ? weight : 0)));
+  const isBentAway = isNarrow(than) && hidden > MOST_COVERED * sum(weights);
   return (
-    gainOf((part) => b.shown[part] < HIDDEN * weights[part]) > PART_BETTER &&
+    (isBentAway || gainOf(isHidden) > PART_BETTER) &&
     weights.every((_, left) => gainOf((part) => part === left) > PART_BETTER)
   );
 };
@@ -1232,9 +1241,9 @@ const NARROW_SCOUTS: readonly Round[] = [
   { ways: 1, turn: 44 },
   { ways: 1, turn: 56 }
 ];
-const scoutsFor = ({ columns, rows }: Extent): readonly Round[] => {
-  const shorter = Math.min(columns, rows);
-  if (Math.max(columns, rows) > NARROW * shorter) return NARROW_SCOUTS;
+const scoutsFor = (extent: Extent): readonly Round[] => {
+  if (isNarrow(extent)) return NARROW_SCOUTS;
+  const shorter = Math.min(extent.columns, extent.rows);
   return shorter <= LARGE ? SCOUTS : [GENTLE, ...SCOUTS];
 };
 
@@ -1288,12 +1297,12 @@ const layerBy = (
   };
 };
 
-/** The likeliest shape of a symbol that was read, or `undefined` if none of the first few shows more than the grid that read. */
+/** A search with care that begins at the likeliest shape of a symbol that was read, or `undefined` if none of the first few shows more than the grid that read. */
 const scout = (
   print: Print,
   read: Grid,
   expired: () => boolean
-): Laid | undefined => {
+): Search | undefined => {
   const { image, pairs, contrast } = print;
   const few = thinned(pairs, QUICKLY.pairs);
   const furtherFrom = (grid: Grid): Settled =>
@@ -1301,12 +1310,18 @@ const scout = (
   const scouts = createSearch(read, [layerBy(print, read, QUICKLY)], expired);
   Array.from(scouts.layFirst(scoutsFor(read)));
   const { score } = furtherFrom(read);
-  const [likeliest] = scouts.laid
+  const likeliest = scouts.laid
     .slice(0, LIKELY.kept)
     .map((laid) => ({ ...laid, ...furtherFrom(laid.grid) }))
     .filter((laid) => laid.score > score)
-    .toSorted((a, b) => b.score - a.score);
-  return likeliest;
+    .toSorted((a, b) => b.score - a.score)
+    .at(0);
+  if (likeliest === undefined) return undefined;
+  // Its grid is nearer to the symbol all over than the one that read.
+  const layer = layerBy(print, likeliest.grid, CAREFULLY);
+  const search = createSearch(read, [layer], expired);
+  search.layFrom(likeliest);
+  return search;
 };
 
 /** The same for a symbol that is laid outwards from one part of it by `own`, which takes several times as long for each shape. */
@@ -1316,10 +1331,13 @@ const scoutOutwards = (
   expired: () => boolean
 ): Search | undefined => {
   const search = createSearch(read.grid, [own], expired);
+  const isWorse = (best: Settled | undefined): boolean =>
+    best === undefined || best.score <= read.score;
   for (const best of search.layFirst(firstRounds(read.grid, true))) {
-    if (best.score <= read.score) return undefined;
+    // A strip has only the one way laid in a round, and shows no better until the turn is about right.
+    if (isWorse(best) && !isNarrow(read.grid)) return undefined;
   }
-  return search;
+  return isWorse(search.laid[0]) ? undefined : search;
 };
 
 /** With fewer pixels to a module, its neighbours run into it and a pattern shows half as well as it should through any grid. */
@@ -1332,7 +1350,7 @@ const MOST_OFF = 1 / 4;
  *
  * Error correction makes up for a flat grid on what is not quite flat, and its corners are then modules off, so if the patterns show better through one of the shapes, it is that one. The number of shapes that are laid has an end whatever is in the image: a few first, and a few dozen if one of those shows more.
  *
- * `outwards` lays a symbol so large that the patterns in its far parts may show through no grid that is laid all at once. Without it, it is laid by where the patterns show through a grid that is about right.
+ * `outwards` lays a symbol so large that the patterns in its far parts may show through no grid that is laid all at once. Without it, and for a strip with it too, shapes are laid by where the patterns show through a grid that is about right.
  */
 export const outlineGrid = (
   print: Print,
@@ -1345,22 +1363,19 @@ export const outlineGrid = (
   const before = settle(image, read, pairs, contrast);
   if (before.score > CLEARLY) return read;
 
-  let search: Search | undefined;
-  if (outwards) {
-    search = scoutOutwards({ ...before, grid: read }, outwards, expired);
-  } else {
-    const likeliest = scout(print, read, expired);
-    if (likeliest) {
-      // Its grid is nearer to the symbol all over than the one that read.
-      const layer = layerBy(print, likeliest.grid, CAREFULLY);
-      search = createSearch(read, [layer], expired);
-      search.layFrom(likeliest);
-    }
+  let best: Settled = { ...before, grid: read };
+  const searches: Array<Search | undefined> = [];
+  if (outwards) searches.push(scoutOutwards(best, outwards, expired));
+  // Let out from its finder, a strip is only laid over what curves along it at first.
+  if (!outwards || isNarrow(read)) searches.push(scout(print, read, expired));
+  for (const search of searches) {
+    search?.closeIn();
+    const found = search?.laid.at(0);
+    if (found === undefined) continue;
+    const settled = settle(image, found.grid, pairs, contrast);
+    if (settled.score > best.score) best = settled;
   }
-  search?.closeIn();
-  const best = search?.laid[0];
-  if (best === undefined) return read;
-  const { grid, score } = settle(image, best.grid, pairs, contrast);
+  const { grid, score } = best;
   const most = MOST_OFF * Math.max(read.columns, read.rows);
   return score > before.score + BETTER &&
     apart(grid, read) < most &&

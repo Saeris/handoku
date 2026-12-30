@@ -19,7 +19,8 @@ import {
   photograph,
   photographWrapped,
   render,
-  wrap as wrapPoint
+  wrap as wrapPoint,
+  type Wrapping
 } from "./render.js";
 
 const decoder = createRmqrDecoder({ timeBudgetMs: 0 });
@@ -107,6 +108,29 @@ const cornerError = (
           Math.hypot(found[i].x - x, found[i].y - y)
         )
       );
+
+/** How far off the corners are that a wrapped symbol is read with, in modules. */
+const cornersOff = (
+  matrix: BitMatrix,
+  text: string,
+  wrapping: Wrapping
+): number => {
+  const { width: columns, height: rows } = matrix;
+  const image = photographWrapped(rowsOf(matrix), wrapping);
+  const corners = [
+    [0, 0],
+    [columns, 0],
+    [columns, rows],
+    [0, rows]
+  ].map(([x, y]) => {
+    const half = columns / 2;
+    const at = wrapPoint(x - half, y - rows / 2, half, wrapping);
+    return { x: at.x + image.width / 2, y: at.y + image.height / 2 };
+  });
+  const symbol = decoder.decode(image);
+  expect(symbol?.value).toBe(text);
+  return cornerError(symbol?.cornerPoints, corners) / wrapping.module;
+};
 
 /** The same picture with grain on it. */
 const grainy = (
@@ -350,22 +374,21 @@ describe(`reading an rMQR symbol from an image`, () => {
     `says where the corners of an %s one are that curves at %f by %f, because it reads through a shape that is modules off at the ends`,
     (version, way, turn) => {
       const matrix = encodeWithBwip(`HANDOKU 7`, formatNamed(version, `M`));
-      const { width: columns, height: rows } = matrix;
       const wrapping = { module: 5, way, turn };
-      const image = photographWrapped(rowsOf(matrix), wrapping);
-      const corners = [
-        [0, 0],
-        [columns, 0],
-        [columns, rows],
-        [0, rows]
-      ].map(([x, y]) => {
-        const half = columns / 2;
-        const at = wrapPoint(x - half, y - rows / 2, half, wrapping);
-        return { x: at.x + image.width / 2, y: at.y + image.height / 2 };
-      });
-      const symbol = decoder.decode(image);
-      expect(symbol?.value).toBe(`HANDOKU 7`);
-      expect(cornerError(symbol?.cornerPoints, corners)).toBeLessThan(0.5 * 5);
+      expect(cornersOff(matrix, `HANDOKU 7`, wrapping)).toBeLessThan(0.5);
+    }
+  );
+
+  it.runIf(SHAPES.isOn).each([
+    [`R7x99`, `H`, 0.6],
+    [`R11x77`, `H`, 0.7],
+    [`R7x43`, `M`, 0.7]
+  ] as const)(
+    `says where the far end of an %s-%s one round a cable is, though so short a text reads through a flat grid that holds only near the finder`,
+    (version, level, turn) => {
+      const matrix = encodeWithBwip(`82134`, formatNamed(version, level));
+      const wrapping = { module: 5, way: 0, turn, distance: 1000 };
+      expect(cornersOff(matrix, `82134`, wrapping)).toBeLessThan(0.5);
     }
   );
 
