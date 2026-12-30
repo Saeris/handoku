@@ -10,7 +10,7 @@ import { SHAPES as CURVES } from "../shapes.js";
 import type { BitMatrix, GrayImage, Point } from "../types.js";
 import { serveDecoder } from "../worker.js";
 import { encodeWithBwip } from "./helpers/data-matrix.js";
-import { cover, noise, photograph } from "./render.js";
+import { cover, noise, photograph, photographWrapped } from "./render.js";
 
 const decoder = createDataMatrixDecoder({ timeBudgetMs: 0 });
 
@@ -345,6 +345,18 @@ describe(`what is not to be read`, () => {
   });
 });
 
+/** How often the decoder looks at the clock in an image that does not read, if time is up at one of those looks. */
+const looksAt = (image: GrayImage, stopAt: number): number => {
+  let looks = 0;
+  vi.spyOn(performance, `now`).mockImplementation(() =>
+    ++looks >= stopAt ? 1e9 : 0
+  );
+  const timed = createDataMatrixDecoder({ timeBudgetMs: 120 });
+  expect(timed.decode(image)).toBeNull();
+  vi.restoreAllMocks();
+  return looks;
+};
+
 describe(`the edges of the interface`, () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -399,23 +411,35 @@ describe(`the edges of the interface`, () => {
     });
     const { image } = place({ ...matrix, bits }, 6, 12);
 
-    const count = (stopAt: number): number => {
-      let looks = 0;
-      vi.spyOn(performance, `now`).mockImplementation(() =>
-        ++looks >= stopAt ? 1e9 : 0
-      );
-      const timed = createDataMatrixDecoder({ timeBudgetMs: 120 });
-      expect(timed.decode(image)).toBeNull();
-      vi.restoreAllMocks();
-      return looks;
-    };
-    const all = count(Infinity);
+    const all = looksAt(image, Infinity);
     expect(all).toBeGreaterThan(100);
     for (const stopAt of [2, 5, 20, Math.floor(all / 2), all - 1]) {
       // A few more looks are callers noticing. Any beyond that is work done after time was up.
-      expect(count(stopAt) - stopAt).toBeLessThanOrEqual(5);
+      expect(looksAt(image, stopAt) - stopAt).toBeLessThanOrEqual(5);
     }
   });
+
+  it.runIf(CURVES.isOn)(
+    `does not take in the modules of the other curved grids once time is up, because there are up to four of them`,
+    () => {
+      const random = noise(9);
+      const { bits, width, height } = encode(`10x10`, `123456`);
+      const spoilt = Array.from({ length: height }, (_, y) =>
+        Array.from({ length: width }, (__, x) => {
+          const isData = x > 0 && x < width - 1 && y > 0 && y < height - 1;
+          return isData ? random() > 0 : bits[y * width + x] === 1;
+        })
+      );
+      const wrapping = { module: 5, way: 0, turn: 0.7 };
+      const image = photographWrapped(spoilt, wrapping);
+      const all = looksAt(image, Infinity);
+      // Flat grids come first and take about half of the looks.
+      for (let share = 0.5; share < 0.62; share += 0.01) {
+        const stopAt = Math.floor(all * share);
+        expect(looksAt(image, stopAt) - stopAt).toBeLessThanOrEqual(4);
+      }
+    }
+  );
 
   it(`runs in a worker, beside another decoder or instead of one`, () => {
     const replies: unknown[] = [];
