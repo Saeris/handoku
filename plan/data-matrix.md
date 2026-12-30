@@ -72,9 +72,9 @@ A run is all 266 symbols of the development sets, with no time budget.
 
 Since then the grid is no longer bent module by module. In the 214 symbols of the first two sets it read 205 before that and 206 since, with no limit, and 188 and 194 within 120 ms, on four threads that had decoded a few images before. All 266 were scored again too: 255 read and none was misread, where 254 did before.
 
-**Within 120 ms the bench finds a little less than before.** Five runs of all 266 on one thread that starts cold read 170 to 185, and 179 to 193 with the version before. The bench runs about three times slower than the same images decoded one after another, and there is less to spare: a read takes 39 ms at the median for 23, because [the corners are looked for](qr-decoder.md#symbols-that-are-not-flat) on a surface that curves as well.
+**Within 120 ms the bench finds less than before, because its threads start cold.** It shares the 266 out over 16 threads, so each decodes some thirteen images, all of them while the engine is still compiling, and there is more code to compile than there was. Twelve runs read 177 at the mean where the version before read 189, and 182 if the corners are not [looked for](qr-decoder.md#symbols-that-are-not-flat). Once a thread is warm it is the other way round. With every thread having decoded its images twice beforehand it read 228 for 221 in six runs, and with four threads and so four times as many images to each 235 for 230. So on a device that decodes one image and stops, a Data Matrix may run out of time more often than before, and in a camera loop less often.
 
-**What it reads less of** is a symbol that curves and is stretched too. See [the drawings of those](qr-decoder.md#symbols-that-are-not-flat).
+**What it reads less of** is a symbol that curves and was also printed longer one way. See [the drawings](qr-decoder.md#symbols-that-are-not-flat).
 
 The first two runs listed three misreads, all the same label with its line breaks spelt as spaces, and the bench now takes those for the same. Times were taken on a machine doing other work, and only show the direction.
 

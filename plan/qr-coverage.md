@@ -141,19 +141,21 @@ They are the corners of the grid through which the symbol read, after it was lin
 A symbol can read correctly through a grid that is wrong at a corner, for two reasons:
 
 - **A false finder.** A piece of data that resembles one, posed at a correlation of about 0.46 where a real one scores 0.98, takes the place of the top-right or bottom-left finder. A finder holds no data, so few enough modules are lost for Reed-Solomon to repair. From version 7 on there are alignment patterns all over the symbol, and a finder that does not fit in with them is left out, like an alignment pattern that does not.
-- **A symbol that is not quite flat.** Error correction makes up for a flat grid on a gentle curve, and the corners of that grid are then modules off. So if the patterns do not show clearly through a flat grid that read, the first few shapes are laid as well, and the others if they show better through one of those. If they do in the end, the corners are the ones that shape has.
+- **A symbol that is not quite flat.** Error correction makes up for a flat grid on a gentle curve, and the corners of that grid are then modules off. So if the patterns do not show clearly through the grid that read, [shapes are laid as well](qr-decoder.md#symbols-that-are-not-flat), and if they show better through one of those, the corners are the ones that shape has.
+
+The second remedy can go wrong the other way, and in an earlier version it did. With something over the alignment pattern of a flat symbol, a dot beside it can pass for that pattern through a curved grid. The text had been read through the right grid, and the search then replaced its corners with ones up to 11.5 modules off. So a shape has to show better with any one of nine parts of the symbol left out, and with every part left out in which the patterns do not show through the grid that read. It also has to lie nowhere farther from that grid than a quarter of the symbol's side. In 200 drawings of flat symbols with a patch over the alignment pattern, the worst corner is now 1.35 modules off, as it is without the search, and the median 0.05.
 
 How far off the worst of the four corners is, in modules, on 48 drawings of each kind, of those that read:
 
 | Drawings               | Before: median, worst | Now: median, worst |
 | ---------------------- | --------------------- | ------------------ |
 | At a slant             | 0.15, 0.52            | 0.01, 0.08         |
-| With patches over them | 0.27, 0.70            | 0.02, 9.30         |
-| Round a cylinder       | 0.40, 10.39           | 0.38, 5.53         |
+| With patches over them | 0.22, 0.96            | 0.02, 1.12         |
+| Round a cylinder       | 0.45, 9.34            | 0.37, 4.44         |
 
-The 9.30 is one drawing of the 44 that read, and the next worst is within half a module. Which grid it read through was not looked up.
+With patches 44 read, and 1.12 is one of them; the next worst is within half a module. An earlier version had 9.30 there, by the fault described above.
 
-Against the corners that are marked by hand in the corpus, in the 344 photographs that have such marks and that both read: the worst of the four is off by 0.93% of the symbol's side at the median, where it was 1.30%, and by 6.7% in the 99th of 100, where it was 7.5%. The worst two are worse than before, `curved/image054` with 11.9% for 3.4% and `curved/image051` with 11.7% for 4.5%.
+Against the corners that are marked by hand in the corpus, in the 344 photographs that have such marks and that both read: the worst of the four is off by 0.92% of the symbol's side at the median, where it was 1.30%, and by 7.5% in the 99th of 100, as it was. Ten are closer than before by more than 2% of the side, and nine are farther off by as much. The worst three are among those: `curved/image054` with 11.9% for 4.6%, `curved/image051` with 11.7% for 4.5% and `curved/image015` with 10.0% for 5.0%.
 
 ### Tried and rejected
 
@@ -234,7 +236,7 @@ Over the corpus at up to 1600 pixels wide, on a desktop with half or more of its
 
 The progressive scanner decides whether a symbol is in view from the finders the decoder has already looked for. Only where it ran out of time to look does it look again, for up to half the budget, so on a frame of grain at a 40ms budget it takes about 65ms, where it took 150ms. In 12 megapixels it took up to 111ms, where it took 300ms.
 
-The first decode in a process takes several times as long as the tenth, 70 to 120ms against 20 to 25ms, or 20 to 40 since the corners are [looked for on curved surfaces](#corner-points) too, while the engine compiles. Decoding a tiny symbol four times beforehand cuts that by half or more but costs about as much itself, on the same thread, so nothing is warmed up on the caller's behalf.
+The first decode in a process takes several times as long as the tenth, 70 to 120ms against 20 to 25ms, while the engine compiles. Decoding a tiny symbol four times beforehand cuts that by half or more but costs about as much itself, on the same thread, so nothing is warmed up on the caller's behalf.
 
 | budget    | before | now   |
 | --------- | ------ | ----- |
