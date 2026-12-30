@@ -35,6 +35,7 @@ import {
   findersOf,
   laidThrough,
   outlineOn,
+  printOn,
   poseOn,
   type Anchor
 } from "./grid.js";
@@ -225,7 +226,6 @@ const readGrid = (
   { image, scale, trio }: Sighting,
   { size, timing }: SizeGuess,
   settled: Settled,
-  layers: readonly Layer[],
   repaired: RepairedBlocks,
   isFirst: boolean,
   leftovers: Leftovers<QrSymbol>,
@@ -233,6 +233,12 @@ const readGrid = (
 ): Reading => {
   let best = -1;
   let format = -1;
+  let outlined: Grid | null = null;
+  /** The grid to outline the symbol by, which fits it better than the one it was read through if it is not flat. */
+  const outline = (isLate: () => boolean): Grid => {
+    outlined ??= outlineGrid(printOn(image, trio, size), settled.grid, isLate);
+    return outlined;
+  };
   const attempt = (soft: Float32Array): QrSymbol | null => {
     const turned = transpose(soft, size);
     const upright = rankFormats(soft, size)[0].score;
@@ -256,14 +262,12 @@ const readGrid = (
       return {
         ...reading,
         format: `qr_code`,
-        cornerPoints: outlineOn(
-          image,
-          trio,
-          outlineGrid(layers, settled, isLate)
-        ).map(({ x, y }): Point => ({
-          x: x * scale,
-          y: y * scale
-        }))
+        cornerPoints: outlineOn(image, trio, outline(isLate)).map(
+          ({ x, y }): Point => ({
+            x: x * scale,
+            y: y * scale
+          })
+        )
       };
     };
     const found = read(expired);
@@ -308,7 +312,6 @@ const readBent = (
       sighting,
       guess,
       settled,
-      layers,
       repaired,
       false,
       leftovers,
@@ -344,7 +347,6 @@ const readSighting = (
         sighting,
         guess,
         settled,
-        layers,
         repaired,
         tried.length === 1,
         leftovers,

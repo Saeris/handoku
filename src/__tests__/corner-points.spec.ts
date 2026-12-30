@@ -194,4 +194,43 @@ describe(`corner points`, () => {
     }
     expect(misplaced).toStrictEqual([]);
   }, 60_000);
+
+  it.each([
+    [3, 200, 6, 0, 0],
+    [3, 200, 8, -1, 1],
+    [5, 90, 5, -1, -1]
+  ])(
+    `stays where it is when something lies over the alignment pattern, because a dot beside it can pass for the pattern and pull a corner with it: version %i, shade %i, %i modules wide`,
+    (version, shade, wide, right, down) => {
+      const module = 6;
+      const matrix = encodeQR(`HANDOKU 7`, { version });
+      const side = matrix.length * module;
+      const [a, b, c, d] = square(30, 30, side);
+      const lean = 0.06 * side;
+      const corners: Quad = [
+        a,
+        { x: b.x, y: b.y + lean },
+        { x: c.x, y: c.y - lean },
+        d
+      ];
+      const image = photograph(matrix, {
+        width: side + 60,
+        height: side + 60,
+        corners
+      });
+      const at = (by: number, to: number): number =>
+        Math.round(30 + (matrix.length - 6.5 + by + to * (wide / 2)) * module);
+      const covered = cover(
+        image,
+        [at(right, -1), at(down, -1), at(right, 1), at(down, 1)],
+        shade
+      );
+      const found = createQrDecoder({ timeBudgetMs: 0 }).decode(covered);
+      const off = corners.map(({ x, y }, i) => {
+        const point = found?.cornerPoints[i] ?? { x: NaN, y: NaN };
+        return Math.hypot(point.x - x, point.y - y) / module;
+      });
+      expect(Math.max(...off)).toBeLessThan(0.5);
+    }
+  );
 });

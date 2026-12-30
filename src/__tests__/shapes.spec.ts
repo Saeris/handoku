@@ -13,6 +13,7 @@ import {
   settleOutwards,
   type Grid,
   type Landmark,
+  type Print,
   type Layer,
   type Shape
 } from "../shapes.js";
@@ -107,6 +108,24 @@ const laid = (
   if (grid === null) throw new Error(`No camera sees it like that`);
   return grid;
 };
+/** A symbol that curves by so little that a flat grid is nearly as good, seen as faintly as in a photograph, with that and the right one. */
+const gently = (turn: number): { print: Print; flat: Grid; right: Grid } => {
+  const curve: Wrapping = { module: 6, way: 0, turn };
+  const image = photographWrapped(MATRIX, curve);
+  const landmarks = OUTLINE.map(({ column, row }) => {
+    const at = wrap(column - SIDE / 2, row - SIDE / 2, SIDE / 2, curve);
+    const middle = image.width / 2;
+    return { column, row, x: middle + at.x, y: middle + at.y };
+  });
+  const [flat, right] = [null, shapeOf(curve)].map((shape) => {
+    const grid = gridThrough(image, EXTENT, shape, landmarks);
+    if (grid === null) throw new Error(`No camera sees it like that`);
+    return grid;
+  });
+  const print = { image, pairs: PAIRS, contrast: 1.2 * CONTRAST };
+  return { print, flat, right };
+};
+const PRINT: Print = { image: WRAPPED, pairs: PAIRS, contrast: CONTRAST };
 const layer: Layer = (shape) => {
   const grid = gridThrough(WRAPPED, EXTENT, shape, OUTLINE);
   return grid && settle(WRAPPED, grid, PAIRS, CONTRAST);
@@ -455,6 +474,30 @@ describe.runIf(SHAPES.isOn)(`guessing the shape of a symbol`, () => {
     );
   });
 
+  it(`lays none twice, though half a turn on a surface curves the same way`, () => {
+    // Nearest to this one are the last ways on the list and the first.
+    const aslant: Wrapping = { module: 6, way: 3.1, turn: 0.7 };
+    const image = photographWrapped(MATRIX, aslant);
+    const marks = OUTLINE.map(({ column, row }) => {
+      const at = wrap(column - SIDE / 2, row - SIDE / 2, SIDE / 2, aslant);
+      const middle = image.width / 2;
+      return { column, row, x: middle + at.x, y: middle + at.y };
+    });
+    const seen: string[] = [];
+    const noted: Layer = (shape) => {
+      if (shape === null) return null;
+      const { across, down, turn } = shape;
+      // The same axis, whichever end of it is named.
+      const angle = (Math.atan2(down, across) + 2 * Math.PI) % Math.PI;
+      seen.push(`${angle.toFixed(3)} ${turn.toFixed(3)}`);
+      const grid = gridThrough(image, EXTENT, shape, marks);
+      return grid && settle(image, grid, PAIRS, CONTRAST);
+    };
+    layShapes(EXTENT, [noted], [], never);
+    expect(seen.length).toBeGreaterThan(16);
+    expect(new Set(seen).size).toBe(seen.length);
+  });
+
   it(`goes on with the landmarks that suit best when it is open which are right, and does not look between the first shapes for each`, () => {
     const calls = { right: 0, wrong: 0 };
     const wrong: Layer = (shape) => {
@@ -474,63 +517,63 @@ describe.runIf(SHAPES.isOn)(`guessing the shape of a symbol`, () => {
   });
 
   it(`says where the corners are of one that read through a flat grid, because error correction makes up for modules that the corners cannot`, () => {
-    const curve: Wrapping = { module: 6, way: 0, turn: 0.5 };
-    const image = photographWrapped(MATRIX, curve);
-    const marks = OUTLINE.map(({ column, row }) => {
-      const at = wrap(column - SIDE / 2, row - SIDE / 2, SIDE / 2, curve);
-      const x = at.x + image.width / 2;
-      return { column, row, x, y: at.y + image.height / 2 };
-    });
-    const curved: Layer = (shape) => {
-      const grid = gridThrough(image, EXTENT, shape, marks);
-      return grid && settle(image, grid, PAIRS, CONTRAST);
-    };
-    const worst = (grid: Grid) =>
-      Math.max(
-        ...marks.map(({ column, row, x, y }) => {
-          const at = placeOn(grid, column, row);
-          return Math.hypot(at.x - x, at.y - y) / curve.module;
-        })
-      );
-    const flat = curved(null);
-    if (flat === null) throw new Error(`No camera sees it like that`);
-    expect(worst(flat.grid)).toBeGreaterThan(0.9);
-    expect(worst(outlineGrid([curved], flat, never))).toBeLessThan(0.2);
+    const { print, flat, right } = gently(0.5);
+    const start = settle(print.image, flat, print.pairs, print.contrast).grid;
+    expect(apart(right, start)).toBeGreaterThan(0.4);
+    expect(apart(right, outlineGrid(print, start, never))).toBeLessThan(0.1);
   });
 
-  it(`leaves the outline of one that shows clearly as it is, and lays no shape for that`, () => {
-    const right = settle(WRAPPED, laid(shapeOf(WRAPPING)), PAIRS, CONTRAST);
+  it(`leaves the outline of one that shows clearly as it is, because then there is nothing to gain and the text would have to wait`, () => {
+    const right = laid(shapeOf(WRAPPING));
     let count = 0;
     const counted: Layer = (shape) => {
       count++;
       return layer(shape);
     };
-    expect(outlineGrid([counted], right, never)).toBe(right.grid);
+    expect(outlineGrid(PRINT, right, never, counted)).toBe(right);
     expect(count).toBe(0);
   });
 
-  it(`leaves the outline as it is when none of the first few shapes shows more, because most symbols are flat and what was read has to wait for that`, () => {
-    const flat = layer(null);
-    if (flat === null) throw new Error(`No camera sees it like that`);
+  it(`leaves the outline as it is once time is up, because the text has been read by then`, () => {
+    const flat = laid(null);
+    expect(outlineGrid(PRINT, flat, () => true)).toBe(flat);
+  });
+
+  it(`lays only a few shapes over one that is flat, because most are and what was read has to wait for that`, () => {
+    const { print, right } = gently(0.001);
+    // Seen so faintly that the patterns alone do not say that it is flat.
+    const faint = { ...print, contrast: 1.5 * CONTRAST };
+    const { image, pairs, contrast } = faint;
+    const read = settle(image, right, pairs, contrast);
+    expect(read.score).toBeLessThan(0.9);
     let count = 0;
-    const fainter: Layer = (shape) => {
+    const counted: Layer = (shape) => {
       count++;
-      const found = layer(shape);
-      return found && { ...found, score: flat.score - 0.01 };
+      const grid = gridThrough(
+        image,
+        EXTENT,
+        shape,
+        OUTLINE.map(({ column, row }) => ({
+          column,
+          row,
+          ...placeOn(right, column, row)
+        }))
+      );
+      return grid && settle(image, grid, pairs, contrast);
     };
-    expect(outlineGrid([fainter], flat, never)).toBe(flat.grid);
+    expect(outlineGrid(faint, read.grid, never, counted)).toBe(read.grid);
     expect(count).toBeGreaterThan(0);
     expect(count).toBeLessThanOrEqual(8);
   });
 
   it(`keeps the outline of what was read when a shape shows only a little more, because grain alone can make one of many do that`, () => {
-    const flat = layer(null);
-    if (flat === null) throw new Error(`No camera sees it like that`);
-    const alike: Layer = (shape) => {
-      const found = layer(shape);
-      return found && { ...found, score: flat.score + 0.02 };
-    };
-    expect(outlineGrid([alike], flat, never)).toBe(flat.grid);
+    const { print, flat, right } = gently(0.1);
+    const [before, after] = [flat, right].map(
+      (grid) => settle(print.image, grid, print.pairs, print.contrast).score
+    );
+    expect(before).toBeLessThan(0.9);
+    expect(after).toBeGreaterThan(before + 0.005);
+    expect(outlineGrid(print, flat, never)).toBe(flat);
   });
 
   it(`lays no shape once time is up, and makes do with those it has`, () => {

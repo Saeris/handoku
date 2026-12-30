@@ -14,6 +14,7 @@ import {
   GUESS_COST,
   gridThrough,
   layShapes,
+  outlineGrid,
   pairsOf,
   placeOn,
   sampleGrid,
@@ -258,9 +259,10 @@ const readFormat = (
     const most = cost === 0 ? MAX_DARK : MAX_DARK_BENT;
     if (!isAlone(plain, side, most) && !isAlone(sharp, side, most)) return null;
     const last = side - 1;
-    const outline = (): Corners => {
+    const outline = (isLate: () => boolean): Corners => {
       const pairs = stepsFor(side).at(-1) ?? new Float64Array(0);
-      const settled = settleOnEdges(image, laid.grid, pairs, contrast);
+      const grid = outlineGrid({ image, pairs, contrast }, laid.grid, isLate);
+      const settled = settleOnEdges(image, grid, pairs, contrast);
       const p = placeOn(settled, 1, 1);
       const q = placeOn(settled, last, 1);
       const r = placeOn(settled, last, last);
@@ -278,7 +280,7 @@ const readFormat = (
         { attempts, cost },
         isLate
       );
-      return payload && { payload, corners: outline() };
+      return payload && { payload, corners: outline(isLate) };
     };
     return readEachWay(
       grays,

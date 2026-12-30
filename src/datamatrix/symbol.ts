@@ -15,7 +15,6 @@ import {
   pairsOf,
   placeOn,
   sampleGrid,
-  settle,
   settleOutwards,
   type Grid,
   type Landmark,
@@ -418,17 +417,8 @@ export const readSymbol = (
     isFlipped: boolean,
     isLate: () => boolean
   ): Corners => {
-    const layer = createLayer(image, fitted, contrast, isLate);
-    const shown =
-      grid === flat
-        ? outlineGrid(
-            [layer],
-            settle(image, flat, pairsFor(size), contrast),
-            isLate
-          )
-        : null;
-    // Where it is flat, the corners were moved one by one to where the patterns show best.
-    const seen = shown?.shape ? shown : grid;
+    const print = { image, pairs: pairsFor(size), contrast };
+    const seen = outlineGrid(print, grid, isLate);
     const a = placeOn(seen, 0, 0);
     const b = placeOn(seen, columns, 0);
     const c = placeOn(seen, columns, rows);

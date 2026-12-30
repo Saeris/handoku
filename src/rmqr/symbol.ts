@@ -341,8 +341,9 @@ const readStrip = (
     };
   const known = coloursOf(format, extent.columns, extent.rows);
 
-  const outline = (grid: Grid): Corners => {
+  const outline = (read: Grid, isLate: () => boolean): Corners => {
     const pairs = steps.at(-1) ?? new Float64Array(0);
+    const grid = outlineGrid({ image, pairs, contrast }, read, isLate);
     const settled = settleOnEdges(image, grid, pairs, contrast);
     const p = placeOn(settled, 1, 1);
     const q = placeOn(settled, size.columns + 1, 1);
@@ -374,17 +375,16 @@ const readStrip = (
   if (isFlat) progress.hasEnd = true;
   const payload = decode(readings, 0);
   if (payload !== null) {
-    const grid = isFlat
-      ? flat.grid
-      : outlineGrid([layerWith(expired)], flat, expired);
-    return { payload, corners: outline(grid) };
+    return { payload, corners: outline(flat.grid, expired) };
   }
   leftovers.bend((_, isLate) => {
     const bent = layShapes(flat.grid, [layerWith(isLate)], [flat.grid], isLate);
     for (const { grid, score } of bent.slice(0, MOST_BENT)) {
       if (isLate() || score < MIN_SHOWN) return null;
       const found = decode(readModules(image, grid, known), GUESSED);
-      if (found !== null) return { payload: found, corners: outline(grid) };
+      if (found !== null) {
+        return { payload: found, corners: outline(grid, isLate) };
+      }
     }
     return null;
   });

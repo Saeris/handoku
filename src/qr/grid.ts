@@ -15,6 +15,7 @@ import {
   type Landmark,
   type Layer,
   type Pairs,
+  type Print,
   type Settled,
   type Shape
 } from "../shapes.js";
@@ -170,6 +171,13 @@ const contrastOf = (
   );
   return Math.max(4, contrasts.toSorted((a, b) => a - b)[1]);
 };
+
+/** What is printed on every symbol of a size, for one with these finders. */
+export const printOn = (image: GrayImage, trio: Trio, size: number): Print => ({
+  image,
+  pairs: pairsFor(size),
+  contrast: contrastOf(image, trio)
+});
 
 /** The symbol's four outer corners as seen through a grid that it was read through, from its own top left clockwise. */
 export const outlineOn = (

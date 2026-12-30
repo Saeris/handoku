@@ -383,8 +383,11 @@ const readLayers = (
     late: () => boolean
   ): Reading | null => {
     const outline = (isLate: () => boolean): Corners => {
-      const grid = outlineGrid([layer], laid, isLate);
-      const pairs = stepsFor(kind, size).at(-1) ?? new Float64Array(0);
+      const steps = stepsFor(kind, size);
+      const pairs = steps.at(-1) ?? new Float64Array(0);
+      const print = { image, pairs, contrast };
+      const outwards = steps.length > 1 ? layer : undefined;
+      const grid = outlineGrid(print, laid.grid, isLate, outwards);
       const settled = settleOnEdges(image, grid, pairs, contrast);
       return nameCorners(
         [

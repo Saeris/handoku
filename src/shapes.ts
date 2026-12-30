@@ -13,7 +13,7 @@ import type { GrayImage, Point } from "./types.js";
 /** The one switch for symbols that are not flat. With `isOn` set to `false` each is laid flat, in perspective, and nothing else has to change: the tests of what is bent are skipped then. */
 export const SHAPES: { readonly isOn: boolean } = { isOn: true };
 
-/** What a repair has to leave over in a symbol that is read through a guessed grid, in bits, beyond what it has to otherwise. Each guess is one more chance for random codewords to add up, and this is for up to 64 of them, so that all together are no likelier to go wrong than one reading is. It only matters where there are few check codewords: no repair of a QR code leaves less than that, whichever grid it is read through. */
+/** What a repair has to leave over in a symbol that is read through a guessed grid, in bits, beyond what it has to otherwise. Each guess is one more chance for random codewords to add up, and this is for up to 64 of them, so that all together are no likelier to go wrong than one reading is. What is repaired as if something lay over the symbol does not have to leave them as well: all of those repairs in one image share one allowance already, whichever grid they are made through. It only matters where there are few check codewords: no repair of a QR code leaves less than that, whichever grid it is read through. */
 export const GUESS_COST = 6;
 
 /** A surface that curves one way, as something wrapped round a cylinder does. */
@@ -482,7 +482,8 @@ export const gridThrough = (
   image: ImageSize,
   extent: Extent,
   shape: Shape | null,
-  landmarks: readonly Landmark[]
+  landmarks: readonly Landmark[],
+  rounds = LANDMARK_ROUNDS
 ): Grid | null => {
   const flat = flatThrough(extent, landmarks);
   if (flat === null) return null;
@@ -503,7 +504,7 @@ export const gridThrough = (
   let best = grid;
   let pull = new Float64Array(0);
   let caution = 1e-3;
-  for (let round = 0; round < LANDMARK_ROUNDS; round++) {
+  for (let round = 0; round < rounds; round++) {
     const { camera: c } = grid;
     const slopesFor = createSlopes(grid);
     const equations = new Float64Array(MOVES * width);
@@ -522,7 +523,7 @@ export const gridThrough = (
         }
         slopesFor(slopes, slope);
         for (let k = 0; k < MOVES; k++) {
-          for (let l = 0; l < MOVES; l++) {
+          for (let l = k; l < MOVES; l++) {
             equations[k * width + l] += slope[k] * slope[l];
           }
           equations[k * width + MOVES] += slope[k] * off;
@@ -544,6 +545,7 @@ export const gridThrough = (
     }
     const damped = pull.slice();
     for (let k = 0; k < MOVES; k++) {
+      for (let l = 0; l < k; l++) damped[k * width + l] = damped[l * width + k];
       damped[k * width + k] = damped[k * width + k] * (1 + caution) + 1e-9;
     }
     for (const [k, hold] of HOLDS) {
@@ -615,7 +617,7 @@ export type Pairs = Float64Array;
 const PAIR = 5;
 
 /**
- * The pairs for a size, at most about so many and taken evenly from all over it.
+ * The pairs for a size, taken evenly from all over it: about `most`, but all of them while there are less than twice as many, because the step from one to the next is odd.
  *
  * `colourOf` says what is printed on every symbol of the size, 1 for dark, 0 for light and anything else for what differs from one to the next, and is asked about the modules just outside it as well. `weightOf` says how much a module counts, and where `thinningOf` is 3 one in three pairs is kept and counts for all of them.
  */
@@ -660,13 +662,10 @@ export interface Settled {
 }
 
 /** What the image is asked at each place of a pair: how light it is there, and to either side of it both ways. */
-const LOOKS = [
-  [0, 0],
-  [1, 0],
-  [-1, 0],
-  [0, 1],
-  [0, -1]
-] as const;
+const LOOKS = {
+  x: Float64Array.of(0, 1, -1, 0, 0),
+  y: Float64Array.of(0, 0, 0, 1, -1)
+} as const;
 /** The most rounds, unless fewer are asked for. Most are done after four or five. */
 const ROUNDS = 12;
 /** How far to either side that is, in modules: far while the grid may be half a module off, and then near. */
@@ -709,7 +708,8 @@ export const settle = (
   const bottom = image.height - 1.001;
   const slopes = new Float64Array(12);
   const slope = new Float64Array(count);
-  const looks = new Float64Array(LOOKS.length);
+  const { x: lookX, y: lookY } = LOOKS;
+  const looks = new Float64Array(lookX.length);
   let best: Settled = { grid: start, score: -Infinity };
   let pull = new Float64Array(0);
   let { grid } = best;
@@ -735,8 +735,8 @@ export const settle = (
         const y = (c[4] + c[5] * a + c[6] * b + c[7] * z) / w;
         // This is where the time goes, so it does what `grayAt` does without a call for each.
         for (let look = 0; look < looks.length; look++) {
-          let px = x - 0.5 + h * LOOKS[look][0];
-          let py = y - 0.5 + h * LOOKS[look][1];
+          let px = x - 0.5 + h * lookX[look];
+          let py = y - 0.5 + h * lookY[look];
           if (!(px > 0)) px = 0;
           else if (px > right) px = right;
           if (!(py > 0)) py = 0;
@@ -1005,6 +1005,103 @@ const firstRounds = (
 /** Lays one symbol, flat or over a shape, by the same landmarks every time. Returns `null` if it cannot be seen like that. */
 export type Layer = (shape: Shape | null) => Settled | null;
 
+/** An entry of the list as it was laid. */
+interface Laid extends Settled {
+  readonly way: number;
+  readonly turn: number;
+  readonly lay: Layer;
+}
+
+/** A way through the list for one symbol. */
+interface Search {
+  /** Lay these for as long as none shows clearly better than the rest. After each round there is the best so far. */
+  readonly layFirst: (rounds: readonly Round[]) => Generator<Laid>;
+  /** Everything that was laid so far, the best first. */
+  readonly laid: readonly Laid[];
+  /** Lay one that another search came to. */
+  readonly layFrom: (other: Laid) => void;
+  /** Lay what is beside the best, by way and then by turn. */
+  readonly closeIn: () => void;
+}
+
+/** Goes through the list for one symbol. Nothing is laid twice, and nothing any more once `expired` turns true. */
+const createSearch = (
+  { columns, rows }: Extent,
+  layers: readonly Layer[],
+  expired: () => boolean
+): Search => {
+  // The way along the longer side.
+  const lengthwise = columns < rows ? WAYS / 2 : 0;
+  const laid: Laid[] = [];
+  let isLate = false;
+  const tryOut = (lay: Layer, along: number, turned: number): void => {
+    isLate ||= expired();
+    // Half a turn on, the same surface curves the same way.
+    const way = (along + WAYS) % WAYS;
+    if (isLate || Math.abs(turned) > TURNS) return;
+    const isLaid = laid.some(
+      (one) => one.lay === lay && one.way === way && one.turn === turned
+    );
+    const settled = isLaid ? null : lay(shapeAt(way, turned));
+    if (settled !== null) laid.push({ ...settled, way, turn: turned, lay });
+  };
+  const sort = (): void => {
+    laid.sort((a, b) => b.score - a.score);
+  };
+  return {
+    laid,
+    *layFirst(rounds) {
+      for (const { ways, turn } of rounds) {
+        for (let way = 0; way < WAYS; way += WAYS / ways) {
+          for (const either of [turn, -turn]) {
+            for (const lay of layers) tryOut(lay, lengthwise + way, either);
+          }
+        }
+        sort();
+        if (laid.length === 0) continue;
+        yield laid[0];
+        // Where little is printed on every symbol of a size, it shows clearly through any of them.
+        const [first, second] = laid.map(({ score }) => score);
+        if (first > CLEARLY && first > second + BETTER) return;
+      }
+    },
+    layFrom: ({ way, turn }) => {
+      for (const lay of layers) tryOut(lay, way, turn);
+    },
+    closeIn: () => {
+      if (laid.length === 0) return;
+      for (const beside of BESIDE) {
+        const [{ lay, way, turn }] = laid;
+        for (const by of [-beside, beside]) tryOut(lay, way + by, turn);
+        sort();
+      }
+      const finest = Math.max(
+        1,
+        (FINEST * TURNS) / (TIGHTEST * Math.max(columns, rows))
+      );
+      let step = 2 ** Math.round(Math.log2(Math.abs(laid[0].turn) / 2));
+      for (; step >= finest; step /= 2) {
+        const [{ lay, way, turn }] = laid;
+        for (const by of [step, -step]) {
+          tryOut(lay, way, turn + by);
+          sort();
+          if (laid[0].turn !== turn) break;
+        }
+      }
+    }
+  };
+};
+
+/** Tells of one grid after another whether it is the same as one of `known` or one that was asked about before. */
+const createSieve = (known: readonly Grid[]): ((one: Settled) => boolean) => {
+  const seen = [...known];
+  return ({ grid }) => {
+    if (seen.some((other) => apart(other, grid) < SAME)) return false;
+    seen.push(grid);
+    return true;
+  };
+};
+
 /**
  * Lay a symbol over the shapes on the list, and return the grids by how well the patterns show through them, the best first.
  *
@@ -1017,88 +1114,223 @@ export const layShapes = (
   layers: readonly Layer[],
   known: readonly Grid[],
   expired: () => boolean,
-  isThorough = true,
-  /** How well the patterns have to show through one of the first few for it to be worth going on. */
-  toBeat = -Infinity
+  isThorough = true
 ): Settled[] => {
   if (!SHAPES.isOn) return [];
-  const { columns, rows } = extent;
-  const size = Math.max(columns, rows);
-  // The way along the longer side.
-  const lengthwise = columns < rows ? WAYS / 2 : 0;
-  const laid: Array<
-    Settled & {
-      readonly way: number;
-      readonly turn: number;
-      readonly lay: Layer;
-    }
-  > = [];
-  let isLate = false;
-  const tryOut = (lay: Layer, way: number, turn: number): void => {
-    isLate ||= expired();
-    if (isLate || Math.abs(turn) > TURNS) return;
-    if (
-      laid.some(
-        (one) => one.lay === lay && one.way === way && one.turn === turn
-      )
-    ) {
-      return;
-    }
-    const settled = lay(shapeAt(way, turn));
-    if (settled !== null) laid.push({ ...settled, way, turn, lay });
-  };
-  const byScore = (a: Settled, b: Settled): number => b.score - a.score;
-
-  for (const { ways, turn } of firstRounds(extent, isThorough)) {
-    for (let way = 0; way < WAYS; way += WAYS / ways) {
-      for (const either of [turn, -turn]) {
-        for (const lay of layers) tryOut(lay, lengthwise + way, either);
-      }
-    }
-    laid.sort(byScore);
-    // Where little is printed on every symbol of a size, it shows clearly through any of them.
-    const [first, second] = laid.map(({ score }) => score);
-    if (first <= toBeat) return [];
-    if (first > CLEARLY && first > second + BETTER) break;
-  }
-  if (laid.length === 0) return [];
-  for (const beside of BESIDE) {
-    const [{ lay, way, turn }] = laid;
-    for (const by of [-beside, beside]) tryOut(lay, way + by, turn);
-    laid.sort(byScore);
-  }
-  const finest = Math.max(1, (FINEST * TURNS) / (TIGHTEST * size));
-  let step = 2 ** Math.round(Math.log2(Math.abs(laid[0].turn) / 2));
-  for (; step >= finest; step /= 2) {
-    const [{ lay, way, turn }] = laid;
-    for (const by of [step, -step]) {
-      tryOut(lay, way, turn + by);
-      laid.sort(byScore);
-      if (laid[0].turn !== turn) break;
-    }
-  }
-
-  const distinct: Settled[] = [];
-  for (const { grid, score } of laid) {
-    const isSame = (other: Grid): boolean => apart(other, grid) < SAME;
-    if (known.some(isSame) || distinct.some((other) => isSame(other.grid))) {
-      continue;
-    }
-    distinct.push({ grid, score });
-  }
-  return distinct;
+  const search = createSearch(extent, layers, expired);
+  // Each round is laid as the best of it is asked for.
+  Array.from(search.layFirst(firstRounds(extent, isThorough)));
+  search.closeIn();
+  const isNew = createSieve(known);
+  return search.laid.filter(isNew).map(({ grid, score }) => ({ grid, score }));
 };
 
-/** The grid to outline a symbol by that was read through `read`. Error correction makes up for a flat grid on what is not quite flat, and its corners are then modules off, so if the patterns show better through one of the shapes, it is that one. */
-export const outlineGrid = (
-  layers: readonly Layer[],
-  read: Settled,
+/** What is printed on every symbol of a size, and the image to look for it in. */
+export interface Print {
+  readonly image: GrayImage;
+  readonly pairs: Pairs;
+  /** Difference in brightness between dark and light. */
+  readonly contrast: number;
+}
+
+/** So many of the pairs, taken evenly, or all if there are fewer. They come in twos, one for either side of a module, and it takes turns between those. */
+const thinned = (pairs: Pairs, most: number): Pairs => {
+  const count = pairs.length / PAIR;
+  if (count <= most) return pairs;
+  const some = new Float64Array(most * PAIR);
+  for (let i = 0; i < most; i++) {
+    const at = 2 * Math.trunc((i * count) / most / 2) + (i % 2);
+    some.set(pairs.subarray(at * PAIR, (at + 1) * PAIR), i * PAIR);
+  }
+  return some;
+};
+
+/** Where the middle one of three parts of a symbol begins and ends, along either side, as a share of it. An alignment pattern is in one of the nine parts and seldom in two. */
+const PART = { from: 0.4, to: 0.6 } as const;
+const partOf = (share: number): number =>
+  share < PART.from ? 0 : share < PART.to ? 1 : 2;
+
+/** How well the patterns in each of the nine parts of a symbol show through a grid, and how much they count. */
+const showByPart = (
+  { image, pairs, contrast }: Print,
+  grid: Grid
+): { readonly shown: Float64Array; readonly weights: Float64Array } => {
+  const shown = new Float64Array(9);
+  const weights = new Float64Array(9);
+  const at = (i: number): number => {
+    const { x, y } = placeOn(grid, pairs[i], pairs[i + 1]);
+    return grayAt(image, x, y);
+  };
+  for (let i = 0; i < pairs.length; i += PAIR) {
+    const difference = (at(i + 2) - at(i)) / contrast;
+    const part =
+      3 * partOf(pairs[i + 1] / grid.rows) + partOf(pairs[i] / grid.columns);
+    shown[part] += pairs[i + 4] * Math.max(-1, Math.min(1, difference));
+    weights[part] += pairs[i + 4];
+  }
+  return { shown, weights };
+};
+
+/** How much better the rest still has to show with a part left out. */
+const PART_BETTER = 0.02;
+/** What shows no better than this through the grid that read is covered, or that grid is far off there. */
+const HIDDEN = 0.3;
+
+/** Whether the patterns show better through one grid than through another whichever part of the symbol is left out, and with all left out that do not show through the other. Something that lies over a pattern can look like it a little way off. */
+const isBetterAllOver = (print: Print, one: Grid, than: Grid): boolean => {
+  const a = showByPart(print, one);
+  const b = showByPart(print, than);
+  const { weights } = a;
+  const gainOf = (isLeftOut: (part: number) => boolean): number => {
+    let gain = 0;
+    let weight = 0;
+    for (let part = 0; part < weights.length; part++) {
+      if (isLeftOut(part)) continue;
+      gain += a.shown[part] - b.shown[part];
+      weight += weights[part];
+    }
+    return weight === 0 ? 0 : gain / weight;
+  };
+  return (
+    gainOf((part) => b.shown[part] < HIDDEN * weights[part]) > PART_BETTER &&
+    weights.every((_, left) => gainOf((part) => part === left) > PART_BETTER)
+  );
+};
+
+/** What is laid first over a symbol that has been read. */
+const SCOUTS: readonly Round[] = [
+  { ways: 8, turn: 28 },
+  { ways: 4, turn: 72 }
+];
+const scoutsFor = ({ columns, rows }: Extent): readonly Round[] =>
+  Math.min(columns, rows) <= LARGE ? SCOUTS : [GENTLE, ...SCOUTS];
+/** How a shape is laid over a symbol that has been read: the places it is laid by and the rounds that takes, the pairs it is settled on and the rounds of that. Quickly at first, only to find out whether any shape shows more than the grid that read, and then with care. */
+interface Pace {
+  readonly places: number;
+  readonly laying: number;
+  readonly pairs: number;
+  readonly settling: number;
+}
+const QUICKLY: Pace = { places: 12, laying: 3, pairs: 60, settling: 2 };
+const CAREFULLY: Pace = { places: 40, laying: 8, pairs: 400, settling: 12 };
+/** So many of those that were laid quickly are settled for so many rounds more before one is chosen. */
+const LIKELY = { kept: 8, settling: 6 } as const;
+/** Fewer places than this, where the patterns show through the grid that read, do not hold a shape. */
+const LEAST_PLACES = 8;
+
+/** Places all over the patterns where a grid has them, to lay others by. Only those count that show through it: far from where it holds, a grid that is a little off is a module off, and says nothing about where to begin. */
+const marksOn = (
+  { image, pairs, contrast }: Print,
+  grid: Grid
+): readonly Landmark[] => {
+  const marks: Landmark[] = [];
+  for (let i = 0; i < pairs.length; i += PAIR) {
+    const dark = placeOn(grid, pairs[i], pairs[i + 1]);
+    const light = placeOn(grid, pairs[i + 2], pairs[i + 3]);
+    const difference =
+      grayAt(image, light.x, light.y) - grayAt(image, dark.x, dark.y);
+    if (difference > contrast / 2) {
+      marks.push({ column: pairs[i], row: pairs[i + 1], ...dark });
+    }
+  }
+  return marks;
+};
+
+/** Lays shapes over a symbol by where its patterns show through a grid that is about right. */
+const layerBy = (
+  print: Print,
+  grid: Grid,
+  { places, laying, pairs, settling }: Pace
+): Layer => {
+  const { image, contrast } = print;
+  const marks = marksOn(print, grid);
+  const step = Math.max(1, Math.trunc(marks.length / places));
+  const landmarks = marks.filter((_, i) => i % step === 0);
+  const some = thinned(print.pairs, pairs);
+  return (shape) => {
+    if (marks.length < LEAST_PLACES) return null;
+    const start = gridThrough(image, grid, shape, landmarks, laying);
+    return start && settle(image, start, some, contrast, settling);
+  };
+};
+
+/** The likeliest shape of a symbol that was read, or `undefined` if none of the first few shows more than the grid that read. */
+const scout = (
+  print: Print,
+  read: Grid,
   expired: () => boolean
+): Laid | undefined => {
+  const { image, pairs, contrast } = print;
+  const few = thinned(pairs, QUICKLY.pairs);
+  const furtherFrom = (grid: Grid): Settled =>
+    settle(image, grid, few, contrast, LIKELY.settling);
+  const scouts = createSearch(read, [layerBy(print, read, QUICKLY)], expired);
+  Array.from(scouts.layFirst(scoutsFor(read)));
+  const { score } = furtherFrom(read);
+  const [likeliest] = scouts.laid
+    .slice(0, LIKELY.kept)
+    .map((laid) => ({ ...laid, ...furtherFrom(laid.grid) }))
+    .filter((laid) => laid.score > score)
+    .toSorted((a, b) => b.score - a.score);
+  return likeliest;
+};
+
+/** The same for a symbol that is laid outwards from one part of it by `own`, which takes several times as long for each shape. */
+const scoutOutwards = (
+  read: Settled,
+  own: Layer,
+  expired: () => boolean
+): Search | undefined => {
+  const search = createSearch(read.grid, [own], expired);
+  for (const best of search.layFirst(firstRounds(read.grid, true))) {
+    if (best.score <= read.score) return undefined;
+  }
+  return search;
+};
+
+/** With fewer pixels to a module, its neighbours run into it and a pattern shows half as well as it should through any grid. */
+const LEAST_SCALE = 2;
+/** A grid that read is nowhere farther off than this share of the longer side, or error correction would not have made up for it. */
+const MOST_OFF = 1 / 4;
+
+/**
+ * The grid to outline a symbol by that was read through `read`.
+ *
+ * Error correction makes up for a flat grid on what is not quite flat, and its corners are then modules off, so if the patterns show better through one of the shapes, it is that one. The number of shapes that are laid has an end whatever is in the image: a few first, and a few dozen if one of those shows more.
+ *
+ * `outwards` lays a symbol so large that the patterns in its far parts may show through no grid that is laid all at once. Without it, it is laid by where the patterns show through a grid that is about right.
+ */
+export const outlineGrid = (
+  print: Print,
+  read: Grid,
+  expired: () => boolean,
+  outwards?: Layer
 ): Grid => {
-  const { grid, score } = read;
-  if (score > CLEARLY) return grid;
-  const isSmall = Math.min(grid.columns, grid.rows) <= LARGE;
-  // Most of what reads is flat. Then none of the first few shows more, and the text would only have to wait for the rest.
-  const best = layShapes(grid, layers, [grid], expired, isSmall, score).at(0);
-  return best !== undefined && best.score > score + BETTER ? best.grid : grid;
+  if (!SHAPES.isOn || scaleOf(read) < LEAST_SCALE) return read;
+  const { image, pairs, contrast } = print;
+  const before = settle(image, read, pairs, contrast);
+  if (before.score > CLEARLY) return read;
+
+  let search: Search | undefined;
+  if (outwards) {
+    search = scoutOutwards({ ...before, grid: read }, outwards, expired);
+  } else {
+    const likeliest = scout(print, read, expired);
+    if (likeliest) {
+      // Its grid is nearer to the symbol all over than the one that read.
+      const layer = layerBy(print, likeliest.grid, CAREFULLY);
+      search = createSearch(read, [layer], expired);
+      search.layFrom(likeliest);
+    }
+  }
+  search?.closeIn();
+  const best = search?.laid[0];
+  if (best === undefined) return read;
+  const { grid, score } = settle(image, best.grid, pairs, contrast);
+  const most = MOST_OFF * Math.max(read.columns, read.rows);
+  return score > before.score + BETTER &&
+    apart(grid, read) < most &&
+    isBetterAllOver(print, grid, read)
+    ? settleOnEdges(image, grid, pairs, contrast)
+    : read;
 };
