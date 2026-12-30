@@ -12,7 +12,7 @@ import type { Attempts } from "../patches.js";
 import {
   GUESS_COST,
   gridThrough,
-  layShapes,
+  layInTurn,
   outlineGrid,
   pairsOf,
   placeOn,
@@ -432,9 +432,10 @@ const readLayers = (
   const reading = read(flat, 0, leftovers, expired);
   if (reading !== null) return reading;
   leftovers.bend((kept, isLate) => {
-    const bent = layShapes(flat.grid, [layer], [flat.grid], isLate);
-    for (const settled of bent.slice(0, MOST_BENT)) {
-      if (isLate() || settled.score < MIN_SHOWN) return null;
+    let count = 0;
+    for (const settled of layInTurn(flat.grid, layer, [flat.grid], isLate)) {
+      if (isLate() || count++ === MOST_BENT) return null;
+      if (settled.score < MIN_SHOWN) continue;
       const found = read(settled, GUESS_COST, kept, isLate);
       if (found !== null) return found;
     }

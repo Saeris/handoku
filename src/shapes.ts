@@ -1125,6 +1125,29 @@ export const layShapes = (
   return search.laid.filter(isNew).map(({ grid, score }) => ({ grid, score }));
 };
 
+/**
+ * The same shapes for a symbol so large that laying them takes longer than reading it does. The best is handed out after each of the first rounds, before the next is laid, and then the others by how well the patterns show.
+ *
+ * What is read is as sure either way, because error correction decides. Only the time that it takes differs.
+ */
+export function* layInTurn(
+  extent: Extent,
+  layer: Layer,
+  known: readonly Grid[],
+  expired: () => boolean
+): Generator<Settled> {
+  if (!SHAPES.isOn) return;
+  const search = createSearch(extent, [layer], expired);
+  const isNew = createSieve(known);
+  for (const best of search.layFirst(firstRounds(extent, true))) {
+    if (isNew(best)) yield best;
+  }
+  search.closeIn();
+  for (const laid of search.laid) {
+    if (isNew(laid)) yield laid;
+  }
+}
+
 /** What is printed on every symbol of a size, and the image to look for it in. */
 export interface Print {
   readonly image: GrayImage;

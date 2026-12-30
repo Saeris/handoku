@@ -3,6 +3,7 @@ import {
   SHAPES,
   apart,
   gridThrough,
+  layInTurn,
   layShapes,
   outlineGrid,
   pairsOf,
@@ -472,6 +473,24 @@ describe.runIf(SHAPES.isOn)(`guessing the shape of a symbol`, () => {
     expect(others.some(({ grid }) => apart(best.grid, grid) < 0.25)).toBe(
       false
     );
+  });
+
+  it(`hands out the best of a large one after each round, before it lays the next, because there laying them all takes longer than reading it`, () => {
+    let count = 0;
+    const counted: Layer = (shape) => {
+      count++;
+      return layer(shape);
+    };
+    const inTurn = layInTurn(EXTENT, counted, [], never);
+    const first = inTurn.next().value;
+    const soFar = count;
+    const rest = Array.from(inTurn);
+    expect(soFar).toBeLessThanOrEqual(8);
+    expect(count).toBeGreaterThan(2 * soFar);
+    // The same come of it as when all are laid at once, and none twice.
+    const atOnce = layShapes(EXTENT, [layer], [], never);
+    expect([first, ...rest]).toHaveLength(atOnce.length);
+    expect(rest.map(({ grid }) => grid)).toContainEqual(atOnce[0].grid);
   });
 
   it(`lays none twice, though half a turn on a surface curves the same way`, () => {
