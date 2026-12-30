@@ -4,7 +4,7 @@
 
 [![CI status][ci_badge]][ci] [![npm][npm_badge]][npm] [![License][license_badge]][license]
 
-A QR code, Micro QR, rMQR, Data Matrix, Aztec, PDF417 and product barcode reader with no dependencies: pixels in, string out.
+A QR code, Micro QR, rMQR, Data Matrix, Aztec, PDF417, MaxiCode and product barcode reader with no dependencies: pixels in, string out.
 
 </div>
 
@@ -21,6 +21,7 @@ A QR code, Micro QR, rMQR, Data Matrix, Aztec, PDF417 and product barcode reader
 | `@saeris/handoku/microqr`    | Micro QR: circuit boards, small parts and tiny labels    |
 | `@saeris/handoku/rmqr`       | rMQR: tubes, cables, board edges and other narrow places |
 | `@saeris/handoku/pdf417`     | PDF417: driving licences, boarding passes and parcels    |
+| `@saeris/handoku/maxicode`   | MaxiCode: parcel labels                                  |
 | `@saeris/handoku/worker`     | `serveDecoder`, to run decoding off the main thread      |
 
 ## 📦 Install
@@ -432,7 +433,7 @@ The measurements per format, and what was tried and rejected, are in [plan/linea
 
 ## 🔳 Data Matrix
 
-`@saeris/handoku/datamatrix` reads the square codes marked on parts, circuit boards, medicine packs and postage. It has the same shape as the other decoders and is a separate entry point: 55 kB minified, 24 kB gzipped.
+`@saeris/handoku/datamatrix` reads the square codes marked on parts, circuit boards, medicine packs and postage. It has the same shape as the other decoders and is a separate entry point: 57 kB minified, 25 kB gzipped.
 
 ```ts
 import { createDataMatrixDecoder } from "@saeris/handoku/datamatrix";
@@ -503,7 +504,7 @@ How it finds a symbol, and what was tried, is in [plan/data-matrix.md](plan/data
 
 ## 🎯 Aztec
 
-`@saeris/handoku/aztec` reads the square codes with a bullseye in the middle, as on train tickets and boarding passes. It has the same shape as the other decoders and is a separate entry point: 51 kB minified, 22 kB gzipped.
+`@saeris/handoku/aztec` reads the square codes with a bullseye in the middle, as on train tickets and boarding passes. It has the same shape as the other decoders and is a separate entry point: 52 kB minified, 23 kB gzipped.
 
 ```ts
 import { createAztecDecoder } from "@saeris/handoku/aztec";
@@ -573,7 +574,7 @@ How it finds a symbol, and what was tried, is in [plan/aztec.md](plan/aztec.md).
 
 ## 🔬 Micro QR
 
-`@saeris/handoku/microqr` reads the small relative of QR that has one square in its corner and not three, as on circuit boards and components. It has the same shape as the other decoders and is a separate entry point: 51 kB minified, 22 kB gzipped, of which 7 kB is new to an app that has the QR decoder already.
+`@saeris/handoku/microqr` reads the small relative of QR that has one square in its corner and not three, as on circuit boards and components. It has the same shape as the other decoders and is a separate entry point: 53 kB minified, 23 kB gzipped, of which 7 kB is new to an app that has the QR decoder already.
 
 ```ts
 import { createMicroQrDecoder } from "@saeris/handoku/microqr";
@@ -642,7 +643,7 @@ How it finds a symbol, and what was tried, is in [plan/micro-qr.md](plan/micro-q
 
 ## 📏 rMQR
 
-`@saeris/handoku/rmqr` reads Rectangular Micro QR: strips of 7 to 17 rows for tubes, cables, the edges of boards and other places that are long and narrow. It has the same shape as the other decoders and is a separate entry point: 51 kB minified, 22 kB gzipped, of which 7 kB is new to an app that has the QR decoder already.
+`@saeris/handoku/rmqr` reads Rectangular Micro QR: strips of 7 to 17 rows for tubes, cables, the edges of boards and other places that are long and narrow. It has the same shape as the other decoders and is a separate entry point: 53 kB minified, 23 kB gzipped, of which 7 kB is new to an app that has the QR decoder already.
 
 ```ts
 import { createRmqrDecoder } from "@saeris/handoku/rmqr";
@@ -788,6 +789,99 @@ yarn bench:pdf417 --false-reads --sample 1500 # images without one
 
 How it finds a symbol, and what was tried, is in [plan/pdf417.md](plan/pdf417.md).
 
+## 📮 MaxiCode
+
+`@saeris/handoku/maxicode` reads the square of dots with three rings in the middle that is on parcels. It has the same shape as the other decoders and is a separate entry point: 48 kB minified, 21 kB gzipped.
+
+```ts
+import { createMaxiCodeDecoder } from "@saeris/handoku/maxicode";
+import { toGray } from "@saeris/handoku";
+
+const decoder = createMaxiCodeDecoder();
+const symbol = decoder.decode(toGray(rgba, width, height));
+
+symbol?.value; // "[)>\u001E01\u001D96152382802\u001D840\u001D001\u001D1Z00004951\u001DUPSN"
+symbol?.mode; // 2 or 3 on a parcel, 4 or 5 for any other text
+symbol?.carrier; // { postcode: "152382802", country: "840", serviceClass: "001" }
+symbol?.cornerPoints; // its outer corners, clockwise from its own top left
+```
+
+It is a `SymbolDecoder`, so it runs in the worker scanner alone or beside the others, as [above](#scanning-with-a-camera). Its `format` is `maxi_code`, as in [`barcode-detector`][barcode-detector], because the W3C `BarcodeDetector` has no name for it.
+
+### What it reads
+
+Modes 2 to 5, all five sets of characters, numbers, ECI and Structured Append, which is reported and not reassembled. Bytes that declare no character set are taken for UTF-8 if that is what they can be, and for Latin-1 otherwise. Turned any way, mirrored, seen at a slant, on a gentle curve, from about 1.7 pixels to a module. A symbol of mode 6, which holds settings for a scanner, returns `null`.
+
+In modes 2 and 3 the postcode, country and service class are fields of their own in the symbol. They are in `carrier`, and in `value` as well with a group separator after each: after the header of a transport label if the message starts with one, and otherwise first. ZXing does the same, so what parses its text parses this.
+
+**It looks for dark on light only, unless you ask for more.** The other decoders look for both by default. MaxiCode is described as dark on light, we found no other among 393 images of it, and looking for both takes about twice as long on an image that has none.
+
+```ts
+createMaxiCodeDecoder({
+  polarity: "both", // or "light-on-dark". "dark-on-light" by default
+  timeBudgetMs: 1000 // 120 by default, and 0 for no limit
+});
+```
+
+`decodeMaxiCode` is exported as well, for modules you have sampled yourself: 33 rows of 30, upright, where the last of every odd row is not looked at.
+
+### How well it reads
+
+With no time budget. The first group was looked at while the decoder was written, so those figures flatter it, and it says little: 12 different pictures, all drawn by a program, and none of mode 3. The second was not looked at before the decoder was first finished, but it has been scored seven times as the decoder changed, and half of the photographs were looked at to find out why they no longer read, so it is no longer unseen. The figures are the last ones, and [the notes](plan/maxicode.md#held-out-sets) have all seven.
+
+| Set                                                                     | Images | Symbols | Read    | Misread |
+| ----------------------------------------------------------------------- | ------ | ------- | ------- | ------- |
+| _Worked on:_ [ZXing][zxing], test images with a label                   | 9      | 9       | 9       | 0       |
+| _Worked on:_ [zxing-cpp][zxing-cpp], test images with a label           | 9      | 9       | 9       | 0       |
+| **Once held out:** [Dynamsoft][dynamsoft], made up                      | 342    | 470     | **435** | 0       |
+| **Once held out:** [Dynamsoft][dynamsoft], photographs of parcel labels | 52     | 52      | **49**  | 0       |
+
+**The photographs are 52 of only 10 different labels**, and the three that were missed are of the same one. So they say how well it copes with light and angles, and little about parcels in general. Two of them show a second parcel, whose label was read too. It is not in the annotations of those images, so it counts as neither read nor misread.
+
+Dynamsoft's labels leave out the separators between the fields, so in those sets a wrong one would not be noticed. ZXing's and zxing-cpp's have them, and they are compared. Four photographs of parcels in ZXing's and zxing-cpp's folders come without their text and are not counted.
+
+**Nothing was read that was not there** in 1,500 images picked from our other sets, which hold other symbols and product photographs, with a second for each. That is a sample, so it says that false reads are rare and not that there are none.
+
+### Limits
+
+- **Tight curves, creases, strong blur and anything over the middle are the weak spots.** Of 40 drawings on a curve that turned the symbol by 39 to 48 degrees from the middle to the edge, 23 read; up to 39 degrees all did. A symbol that is small and grainy as well hardly ever reads there. Of 40 drawings with strong blur, 18 read. The three photographs that were missed are of a creased, shiny label. Of the made-up images, a third of those missed have something over a part of the symbol.
+- **The corners can be off by most of a module, and by three on a curve**, because the grid is laid by the rings and the marks round them, and those are all in the middle of the symbol. On our drawings the furthest corner was off by 0.3 of a module at the median, by 0.75 in the worst tenth, and on a curve it was off by more than one module in over a third of them. They suit drawing over the picture. Do not straighten the picture by them or measure in it.
+- **The light middle of the rings has to be in view**, and most of what is round it. Error correction covers the data and not the rings. Rings that are partly covered are only looked for at three pixels a module and up.
+- **It returns one symbol per image**, the first that reads.
+- **The default 120ms is not enough for large photographs.** With it, on two threads of a desktop, it read 408 of the 470 made-up symbols, and 27 to 32 of the 52 photographs, which have twelve megapixels each, depending on what else the computer had to do. Make the image smaller first, or allow a second for still images.
+- **The budget can be overrun by the length of one step.** Up to two megapixels that was 2ms at the most, for patterns made up to be slow. At twelve megapixels, thresholding the image is one step of 70 to 90ms: images of that size took up to 195ms with the default budget. So did images of a few pixels by millions.
+- **Without a budget, an image made to waste time can take long.** The worst we know of is a sheet of light rings close to each other: 19 seconds at 640 by 480 pixels and 48 at 1280 by 960. A page of symbols whose middle is sound and whose rest is past reading takes 5. For still images set a second or two, not `0`, unless you know what they hold.
+
+### Two labels over each other
+
+**A label stuck on another, or a screen that changes its code while the picture is taken, can read as a mixture of the two:** the postcode, country and service class of one with the message of the other. The first are in a part of their own in the middle, with error correction of its own, and MaxiCode has nothing that ties that part to the rest. So no reader can rule this out. This one refuses a symbol when what is wrong with it looks more like two labels than like damage, which catches some and not all.
+
+It takes two symbols that lie within about half a module, one or two degrees and 5% in size of each other. Of drawings of two parcel labels in mode 2, this many read as a mixture:
+
+| What the upper one covers                 | How the two lie                    | Read as a mixture |
+| ----------------------------------------- | ---------------------------------- | ----------------- |
+| Only the middle, with a short text        | Up to 0.4 of a module apart        | 58%               |
+| Only the middle, with a long text         | Up to 0.4 of a module apart        | 19%               |
+| Some of the first rows, with a short text | Right on each other                | 11%               |
+| The same                                  | 0.4, 0.5 and 0.7 of a module apart | 9%, 3% and 0.1%   |
+| The same                                  | Turned by 1, 2 and 3 degrees       | 10%, 1% and 0     |
+| The same                                  | 0.95, 0.97 and 1.05 times as large | 1%, 9% and 7%     |
+| Some of the first rows, with a long text  | Right on each other                | 0                 |
+
+Modes 4 and 5 are not much different, and there it is the first nine characters that come from the other label. Two labels of different modes hardly ever read as a mixture.
+
+**If it matters where a parcel goes, compare the two parts.** Labels usually have the address in the message as well, so check `carrier.postcode` and `carrier.country` against it, and ask for another picture if they differ.
+
+```bash
+yarn corpus:blackbox                           # fetch the sets worked on
+yarn corpus:dynamsoft && yarn corpus:maxicode  # and the ones held out
+yarn bench:maxicode                            # the sets worked on
+yarn bench:maxicode --held-out                 # the ones held out
+yarn bench:maxicode --false-reads --sample 1000 # images without one
+```
+
+How it finds a symbol, and what was tried, is in [plan/maxicode.md](plan/maxicode.md).
+
 ## 🤝 Pairing with hanko
 
 [`@saeris/hanko`][hanko] implements the OAuth 2.0 Device Authorization Grant: a device shows a QR, and someone approves it from their phone. handoku can read that QR. hanko's approval client takes any scanner by injection, so neither package depends on the other, and [hanko's README][hanko] covers the adapter between them.
@@ -824,6 +918,7 @@ A phone needs the second one: a camera only opens over HTTPS or on `localhost`. 
 | Micro QR       | `yarn bench:microqr`         | Photographs and made-up images; lists every misread.               |
 | rMQR           | `yarn bench:rmqr`            | Mostly made-up images; lists every misread.                        |
 | PDF417         | `yarn bench:pdf417`          | Photographs and made-up images; lists every misread.               |
+| MaxiCode       | `yarn bench:maxicode`        | Photographs and made-up images; lists every misread.               |
 | Decode profile | `yarn bench`                 | Still images, for `deoptkit`.                                      |
 | False reads    | `node bench/false-reads.mjs` | QR symbols read from photographs that have none.                   |
 
@@ -838,9 +933,10 @@ yarn corpus:aztec     # two Aztec sets (~524 MB, CC BY-SA 2.5)
 yarn corpus:microqr   # two Micro QR sets (~5 MB, Apache-2.0 and CC BY 4.0)
 yarn corpus:rmqr      # what few rMQR images there are (8 small sets, ~8 MB; most Apache-2.0, MIT or CC0, two without a stated licence)
 yarn corpus:pdf417    # three small PDF417 sets (19 images, ~37 MB on disk after ~100 MB of downloads, of which 66 MB is the test sheet's archive; CC BY 4.0, CC BY-SA 2.5 and one without a stated licence)
+yarn corpus:maxicode  # photographs of parcel labels (~290 MB, CC BY 4.0)
 ```
 
-The design and coverage notes are in [`plan/`](plan): [the QR decoder's design](plan/qr-decoder.md), [QR coverage](plan/qr-coverage.md), [linear coverage](plan/linear-coverage.md), [Data Matrix](plan/data-matrix.md), [Aztec](plan/aztec.md), [Micro QR](plan/micro-qr.md), [rMQR](plan/rmqr.md), [PDF417](plan/pdf417.md) and [the method](plan/method.md).
+The design and coverage notes are in [`plan/`](plan): [the QR decoder's design](plan/qr-decoder.md), [QR coverage](plan/qr-coverage.md), [linear coverage](plan/linear-coverage.md), [Data Matrix](plan/data-matrix.md), [Aztec](plan/aztec.md), [Micro QR](plan/micro-qr.md), [rMQR](plan/rmqr.md), [PDF417](plan/pdf417.md), [MaxiCode](plan/maxicode.md) and [the method](plan/method.md).
 
 ## 🥂 License
 
@@ -860,6 +956,7 @@ The design and coverage notes are in [`plan/`](plan): [the QR decoder's design](
 [se-barcode]: https://zenodo.org/records/18775177
 [artelab]: http://artelab.dista.uninsubria.it/downloads/datasets/barcode/medium_barcode_1d/medium_barcode_1d.html
 [personal-website]: https://saeris.gg
+[barcode-detector]: https://github.com/Sec-ant/barcode-detector
 [hanko]: https://github.com/Saeris/hanko
 [ci_badge]: https://github.com/Saeris/handoku/actions/workflows/ci.yml/badge.svg
 [ci]: https://github.com/Saeris/handoku/actions/workflows/ci.yml
