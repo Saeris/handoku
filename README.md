@@ -710,7 +710,7 @@ How it finds a symbol, and what was tried, is in [plan/rmqr.md](plan/rmqr.md).
 
 ## 📚 PDF417
 
-`@saeris/handoku/pdf417` reads the wide stacked codes on driving licences, boarding passes and parcel labels. It has the same shape as the other decoders and is a separate entry point: 36 kB minified, 16 kB gzipped.
+`@saeris/handoku/pdf417` reads the wide stacked codes on driving licences, boarding passes and parcel labels. It has the same shape as the other decoders and is a separate entry point: 55 kB minified, 25 kB gzipped.
 
 ```ts
 import { createPdf417Decoder } from "@saeris/handoku/pdf417";
@@ -741,7 +741,7 @@ createPdf417Decoder({
 
 **From 300ms on, and with no limit, it also looks for symbols that are so blurred or so small that the narrow bars at their sides have run together.** With less it leaves that out, because it takes longer than everything else on a picture without a symbol. So for still images set a second or two.
 
-`cornerPoints` go round what was read. If a side is torn off or covered, the two corners there are where the last codewords that were read end, and not where the symbol once did. Seen at a steep slant they can be out by several modules, either way.
+`cornerPoints` go round what was read. If a side is torn off or covered, the two corners there are worked out from where the last codewords that were read end. Seen at a steep slant they can be out by several modules, either way.
 
 `decodePdf417(codewords, errorCorrectionLevel)` is exported as well, for codewords you have read yourself, with -1 for those you could not. MicroPDF417 is another symbology and is not read.
 
@@ -758,24 +758,24 @@ With no time budget. The first group was looked at while the decoder was written
 | **Held out:** [Dynamsoft's test sheet][dynamsoft-sheet]          | 5      | 8       | **6**   | 0       |
 | **Held out:** [SE-barcode][se-barcode], photographs              | 3      | 3       | **3**   | 0       |
 
-**The decoder has changed since, because of what it missed there.** A search for blurred sides was added, and what is released reads 467 of the 497 with no budget. That is no longer an independent figure, and neither is any given below for the default budget. [The notes](plan/pdf417.md#held-out-sets) have every time it was scored. Codewords that were read but looked unsure are no longer left out, and it has not been scored again without that.
+**The decoder has changed since, because of what it missed there.** A search for blurred sides was added, and one grid is now laid over the whole symbol, where each codeword used to be looked for from the one before. It reads 479 of the 497 with no budget. One more comes out without a space that its label has and its codewords do not. That is no longer an independent figure, and neither is any given below for the default budget. [The notes](plan/pdf417.md#held-out-sets) have every time it was scored.
 
 Nearly all of the held-out symbols are made up, because few photographs of PDF417 are published with their text. The labels of the small print are what another reader made of it, so they are only as right as that was. The page that the test sheet is on states no licence, so the script fetches it for measuring and it is not to be passed on.
 
-**Nothing was read that was not there** in 1,500 images picked from our other sets, which hold QR codes, Data Matrix, Aztec, linear barcodes and product photographs, with a budget of one second. That is a sample, so it says that false reads are rare and not that there are none.
+**Nothing was read that was not there** in 1,500 images picked from our other sets, which hold QR codes, Data Matrix, Aztec, linear barcodes and product photographs, with a budget of one second, again since that change. That is a sample, so it says that false reads are rare and not that there are none.
 
-**A symbol damaged past repair can come out as other text, less than once in a million tries.** An earlier version, which tried each reading several times over, did so 31 times in 37.7 million at error correction levels 0 to 2. This one did once in 23 million at levels 1 to 3, and was not measured at 0. Nothing is accepted with less than 18 bits of certainty, which is what random codewords pass once in 260,000 times, and this is what is left. Higher levels have more to spare.
+**A symbol damaged past repair can come out as other text, less than once in a million tries.** An earlier version, which tried each reading several times over, did so 31 times in 37.7 million at error correction levels 0 to 2. The one after it did once in 23 million at levels 1 to 3, and was not measured at 0. The present one tries more ways to lay a symbol, and asks 6 bits more of those that are guesses. It read none wrong in 37,000 drawings of damaged symbols of levels 0 to 2, which is too few to see such a rate, and with the check weakened on purpose it came out with 19 wrong texts where the one before had 48. Nothing is accepted with less than 18 bits of certainty, which is what random codewords pass once in 260,000 times, and this is what is left. Higher levels have more to spare.
 
 ### Limits
 
 - **Small modules are the weak spot**, as the photographs of small print show. Below about two pixels a module it takes a sharp picture. With the default 120ms it read none of those 15.
 - **Low symbols have to be nearly level.** A straight line of pixels has to cross all of the pattern at the side. On sharp drawings with rows of three modules, those of 3 rows failed from about 20 degrees on, 4 rows from 25, 5 rows from between 35 and 45, and 6 rows at 45. 8 rows were read at any angle that was tried.
-- **Labels on tight curves** are missed where the sides turn away by more than about 50 degrees, and so are symbols at a very steep slant.
+- **Labels on tight curves** are missed where the sides turn away by more than about 55 degrees, and so are symbols at a very steep slant. A label that is bent aslant, neither along its rows nor across them, is missed about four times in ten, and a compact symbol that is bent more than a little mostly.
 - **It returns one symbol per image**, the first that reads.
-- **The default 120ms is enough for a clean picture, but not for a hard one.** On one thread of a desktop, it read all 120 of the symbols worked on, but only 400 of the 497 that were held out at first, against 467 without a limit. For still images set a second or two.
+- **The default 120ms is enough for a clean picture, but not for a hard one.** On one thread of a desktop, it read all 120 of the symbols worked on, but only 405 of the 497 that were held out at first, against 479 without a limit. In a process that has just started it takes longer, and fewer read. For still images set a second or two.
 - **In a camera loop, a frame without a symbol costs about 80ms** at 1,280 pixels, on one thread of a desktop. That is the median of 209 photographs, and one in five used up the default 120ms. The QR decoder used up its own on most of the same photographs, so running both on every frame takes about 190ms when neither finds anything, which is five frames a second. If that is too slow, give each decoder every other frame. A budget of 300ms was used up on at least half of these photographs, so keep longer budgets for still images.
 - **The budget can be overrun by the length of one step.** Images made to be slow, of up to twelve megapixels, ran over by up to 17ms, and ones that are a few lines high and up to twelve million pixels long by up to 20ms.
-- **Without a budget, an image made to waste time takes long.** The worst we made took 15s, and a larger one would take longer. Set a limit unless you know what your images hold.
+- **Without a budget, an image made to waste time takes long.** The worst we made took half a minute, and a larger one would take longer. Set a limit unless you know what your images hold.
 - **Error correction level 0 is read only from an undamaged symbol**, and level 1 with one codeword wrong or two unreadable at most. Beyond that, how much of a symbol can be repaired depends on how sure it leaves the result: a repair is refused if there would be less than 18 bits of certainty in it. So a small symbol can use up all its check codewords, and a large one of a low level cannot.
 
 ```bash
