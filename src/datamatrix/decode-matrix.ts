@@ -138,6 +138,7 @@ export const decodeModules = (
 
   const { dataCodewords, blocks: count } = size;
   const checks = size.checkCodewords / count;
+  const least = MIN_CERTAINTY + cost;
   for (const [deal, blockOf] of interleavings(size).entries()) {
     const members = Array.from({ length: count }, (): number[] => []);
     for (let i = 0; i < codewords.length; i++) members[blockOf(i)].push(i);
@@ -149,12 +150,12 @@ export const decodeModules = (
       const doubtful = Array.from(positions.keys()).filter(
         (at) => isDoubtful[positions[at]] === 1
       );
-      repairs[i] = repair(blocks[i], checks, doubtful, MIN_CERTAINTY + cost);
+      repairs[i] = repair(blocks[i], checks, doubtful, least);
     }
     const plan = planOf(size, deal);
     const means = { checks, field: DATA_MATRIX_FIELD, least: MIN_CERTAINTY };
     const isRepaired =
-      repairBeside(blocks, repairs, plan, means, expired) ||
+      repairBeside(blocks, repairs, plan, { ...means, least }, expired) ||
       (attempts !== undefined &&
         repairCovered(blocks, repairs, plan, means, attempts, expired));
     if (!isRepaired) continue;

@@ -228,6 +228,52 @@ describe(`a repair in a symbol that is read through one guessed grid after anoth
     expect(decodeData(soft, format)?.value).toBe(`12345`);
     expect(decodeData(soft, format, { cost: GUESS_COST })).toBeNull();
   });
+
+  // The two above hold for the function that decides, and these for the readers that have to tell it.
+  it.runIf(isOn)(
+    `is held to that by the Data Matrix reader, which alone knows how the grid came about`,
+    () => {
+      const size = SYMBOL_SIZES.find(
+        ({ rows, columns }) => rows === 10 && columns === 10
+      );
+      if (size === undefined) throw new Error(`There is no such size`);
+      const matrix = encodeDataMatrix(`123456`, { version: `10x10` });
+      const decoder = createDataMatrixDecoder(PATIENT);
+      const read = (wrong: number, turn: number): string | undefined => {
+        const bits = matrix.bits.slice();
+        for (let word = 0; word < wrong; word++) {
+          bits[placement(size)[8 * word]] ^= 1;
+        }
+        const damaged = rowsOf({ ...matrix, bits });
+        const wrapping = { module: 6, way: 0, turn };
+        return decoder.decode(photographWrapped(damaged, wrapping))?.value;
+      };
+      expect(read(2, 0.01)).toBe(`123456`);
+      expect(read(1, 1)).toBe(`123456`);
+      expect(read(2, 1)).toBeUndefined();
+    }
+  );
+
+  it.runIf(isOn)(
+    `is held to that by the Micro QR reader, which alone knows how the grid came about`,
+    () => {
+      const matrix = encodeMicroQr(`HANDO`, `M3-M`);
+      const modules = codewordModules(microShapeOf(`M3-M`));
+      const decoder = createMicroQrDecoder(PATIENT);
+      const read = (wrong: number, turn: number): string | undefined => {
+        const bits = matrix.bits.slice();
+        for (let word = 0; word < wrong; word++) {
+          bits[modules[2 * word][0]] ^= 1;
+        }
+        const damaged = rowsOf({ ...matrix, bits });
+        const wrapping = { module: 6, way: 1.5, turn };
+        return decoder.decode(photographWrapped(damaged, wrapping))?.value;
+      };
+      expect(read(4, 0.01)).toBe(`HANDO`);
+      expect(read(3, 0.8)).toBe(`HANDO`);
+      expect(read(4, 0.8)).toBeUndefined();
+    }
+  );
 });
 
 /** Symbols of version 8 for texts of 140 characters that differ in two, eight rows of one and then eight of the other. */
