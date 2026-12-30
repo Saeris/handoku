@@ -135,53 +135,39 @@ export const mapRows = (sightings: readonly Sighting[]): RowMap | null => {
   const all = seen.reduce((sum, { weight }) => sum + weight, 0);
   if (most === 0 || most < MIN_AGREED * all) return null;
 
-  // Then the best fit to those. In perspective rows get narrower along the side, so there is a third number to it: row = (level + slope * at) / (1 + bend * at).
-  let bend = 0;
+  // Then the best fit to those.
   for (let round = 0; round < 3; round++) {
-    // Normal equations for level, slope and bend, with a little weight against any bend.
-    const m = [0, 0, 0, 0, 0, 0];
-    const v = [0, 0, 0];
-    let count = 0;
+    let sum = 0;
     let first = MAX_ROWS;
     let last = 0;
-    for (const { at, row, weight } of seen) {
-      if (Math.abs((level + slope * at) / (1 + bend * at) - row) > MAX_OFF) {
-        continue;
-      }
-      count++;
+    const mean = { at: 0, row: 0 };
+    const [base, rise] = [level, slope];
+    const near = seen.filter(
+      ({ at, row }) => Math.abs(base + rise * at - row) <= MAX_OFF
+    );
+    for (const { at, row, weight } of near) {
+      sum += weight;
+      mean.at += weight * at;
+      mean.row += weight * row;
       first = Math.min(first, row);
       last = Math.max(last, row);
-      const c = -at * row;
-      m[0] += weight;
-      m[1] += weight * at;
-      m[2] += weight * c;
-      m[3] += weight * at * at;
-      m[4] += weight * at * c;
-      m[5] += weight * c * c;
-      v[0] += weight * row;
-      v[1] += weight * row * at;
-      v[2] += weight * row * c;
     }
-    if (count < 3 || last === first) return null;
-    const [aa, ab, ac, bb, bc] = m;
-    // Few rows say nothing of perspective.
-    const cc = m[5] + (last - first < 6 ? 1e9 : 0.02 * m[0]);
-    const p = bb * cc - bc * bc;
-    const q = ac * bc - ab * cc;
-    const r = ab * bc - ac * bb;
-    const determinant = aa * p + ab * q + ac * r;
-    if (Math.abs(determinant) < 1e-9) return null;
-    level = (v[0] * p + v[1] * q + v[2] * r) / determinant;
-    slope =
-      (v[0] * q + v[1] * (aa * cc - ac * ac) + v[2] * (ab * ac - aa * bc)) /
-      determinant;
-    bend =
-      (v[0] * r + v[1] * (ab * ac - aa * bc) + v[2] * (aa * bb - ab * ab)) /
-      determinant;
+    if (near.length < 3 || last === first) return null;
+    mean.at /= sum;
+    mean.row /= sum;
+    let spread = 0;
+    let shared = 0;
+    for (const { at, row, weight } of near) {
+      spread += weight * (at - mean.at) ** 2;
+      shared += weight * (at - mean.at) * (row - mean.row);
+    }
+    if (spread < 1e-9 * sum || shared === 0) return null;
+    slope = shared / spread;
+    level = mean.row - slope * mean.at;
   }
   return {
-    placeOf: (row) => (row - level) / (slope - bend * row),
-    rowOf: (at) => (level + slope * at) / (1 + bend * at)
+    placeOf: (row) => (row - level) / slope,
+    rowOf: (at) => level + slope * at
   };
 };
 

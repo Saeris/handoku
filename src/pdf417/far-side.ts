@@ -12,8 +12,8 @@ import type { Span } from "./sides.js";
 /** The share of what the best column has that a column needs to be taken for the last. Under grain, the far ones are read only here and there. */
 const MIN_READ = 0.2;
 
-/** How much the rows that were read have to be spread out, as a variance where the height of the symbol is 1, before what they say of the first and the last is believed over all rows being as long as each other. Read evenly from top to bottom they come to 80 times this. */
-const STIFFNESS = 1e-3;
+/** How much the rows that were read have to be spread out, as a variance where the height of the symbol is 1, before what they say of the first and the last is believed over all rows being as long as each other. Read evenly from top to bottom they come to eight times this. */
+const STIFFNESS = 1e-2;
 
 /** Gathers where the codewords of each column end, on the far side of them. */
 export class FarSide {
