@@ -229,3 +229,61 @@ describe(`a repair in a symbol that is read through one guessed grid after anoth
     expect(decodeData(soft, format, { cost: GUESS_COST })).toBeNull();
   });
 });
+
+/** Symbols of version 8 for texts of 140 characters that differ in two, eight rows of one and then eight of the other. */
+const strips = (
+  from: number,
+  others: readonly (readonly [at: number, to: string])[],
+  first: number
+) => {
+  const letters = Array.from(
+    { length: 140 },
+    (_, i) =>
+      `ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-/`[
+        (from + i * 7 + ((i * i) >> 3)) % 38
+      ]
+  );
+  const changed = letters.slice();
+  for (const [at, to] of others) changed[at] = to;
+  const texts = [letters.join(``), changed.join(``)] as const;
+  const [one, other] = texts.map((text) =>
+    encodeQR(text, { version: 8, ecLevel: `M`, mask: 2 })
+  );
+  const matrix = one.map((row, y) =>
+    Math.trunc((y + first) / 8) % 2 === 0 ? row : other[y]
+  );
+  return { matrix, texts };
+};
+
+describe.runIf(isOn)(`strips of two labels on a gentle curve`, () => {
+  it.each([
+    [
+      `aslant`,
+      { way: 0.9, turn: 0.29 },
+      9,
+      [
+        [9, `W`],
+        [113, `K`]
+      ],
+      2
+    ],
+    [
+      `nearly along the rows`,
+      { way: 0.4, turn: 0.32 },
+      16,
+      [
+        [118, `K`],
+        [10, `Y`]
+      ],
+      2
+    ]
+  ] as const)(
+    `are not read as a text that is on neither, which a flat grid hides by making everything look a little wrong: %s`,
+    (_, wrapping, from, others, first) => {
+      const { matrix, texts } = strips(from, others, first);
+      const image = photographWrapped(matrix, { module: 4, ...wrapping });
+      const value = createQrDecoder(PATIENT).decode(image)?.value;
+      expect([undefined, ...texts]).toContain(value);
+    }
+  );
+});

@@ -255,7 +255,13 @@ const readGrid = (
         size,
         repaired,
         isLate,
-        attempts
+        attempts,
+        () => {
+          const grid = outline(isLate);
+          if (grid === settled.grid) return null;
+          const again = softModules(sampleGrid(image, grid), size);
+          return isMirrored ? transpose(again, size) : again;
+        }
       );
       if (reading === null) return null;
 

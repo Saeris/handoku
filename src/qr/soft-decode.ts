@@ -180,13 +180,14 @@ export interface SoftPayload extends QrPayload {
   readonly value: string;
 }
 
-/** Read a symbol from its soft modules, or return `null`. Pass the same `repaired` to every attempt at one symbol to build on the blocks already solved. Once `expired` is true it gives up at the first block it cannot repair, so that a symbol already in hand is still read. */
+/** Read a symbol from its soft modules, or return `null`. Pass the same `repaired` to every attempt at one symbol to build on the blocks already solved. Once `expired` is true it gives up at the first block it cannot repair, so that a symbol already in hand is still read. `lookAgain` gives the same modules through a grid that fits the symbol better, or `null` if there is none. It is asked once all blocks are repaired, before they are believed to belong together. */
 export const decodeSoft = (
   soft: Float32Array,
   size: number,
   repaired: RepairedBlocks = new Map(),
   expired: () => boolean = () => false,
-  attempts?: Attempts
+  attempts?: Attempts,
+  lookAgain: () => Float32Array | null = () => null
 ): SoftPayload | null => {
   const version = (size - 17) / 4;
   // The runner-up is worth a try when damage covers part of the field.
@@ -228,10 +229,23 @@ export const decodeSoft = (
     const whole = repairs.filter((block) => block !== undefined);
     const blocks = whole.map(({ codewords }) => codewords);
     // Not by this reading, if there was a better one. Under a grid that fits badly everything looks wrong everywhere.
-    const closest = closestOf([...solved.readings, read], blocks);
-    solved.readings = [closest];
     const isGuessed = whole.some((block) => block.isGuessed);
-    if (!agree(closest, blocks, plan, isGuessed)) continue;
+    const isOneLabel = (
+      ...readings: ReadonlyArray<readonly Block[]>
+    ): boolean => {
+      const closest = closestOf([...solved.readings, ...readings], blocks);
+      solved.readings = [closest];
+      return agree(closest, blocks, plan, isGuessed);
+    };
+    if (!isOneLabel(read)) continue;
+    // Error correction reads through a flat grid what is not quite flat, and then there can be so much wrong everywhere that two labels do not show in it.
+    const again = lookAgain();
+    if (
+      again !== null &&
+      !isOneLabel(readBlocks(again, size, index & 7, structure))
+    ) {
+      continue;
+    }
     const evidence = whole.reduce((total, { bits }) => total + bits, 0);
     if (evidence < AMPLE_EVIDENCE && score < MIN_FORMAT) continue;
 
