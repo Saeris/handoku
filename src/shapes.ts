@@ -1225,8 +1225,19 @@ const SCOUTS: readonly Round[] = [
   { ways: 8, turn: 28 },
   { ways: 4, turn: 72 }
 ];
-const scoutsFor = ({ columns, rows }: Extent): readonly Round[] =>
-  Math.min(columns, rows) <= LARGE ? SCOUTS : [GENTLE, ...SCOUTS];
+/** The same for a symbol that is more than twice as long as it is wide. Along it, a turn moves its ends by most, so that takes more of them to come near. */
+const NARROW_SCOUTS: readonly Round[] = [
+  ...SCOUTS,
+  { ways: 1, turn: 16 },
+  { ways: 1, turn: 44 },
+  { ways: 1, turn: 56 }
+];
+const scoutsFor = ({ columns, rows }: Extent): readonly Round[] => {
+  const shorter = Math.min(columns, rows);
+  if (Math.max(columns, rows) > NARROW * shorter) return NARROW_SCOUTS;
+  return shorter <= LARGE ? SCOUTS : [GENTLE, ...SCOUTS];
+};
+
 /** How a shape is laid over a symbol that has been read: the places it is laid by and the rounds that takes, the pairs it is settled on and the rounds of that. Quickly at first, only to find out whether any shape shows more than the grid that read, and then with care. */
 interface Pace {
   readonly places: number;
