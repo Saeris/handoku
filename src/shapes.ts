@@ -3,7 +3,7 @@
  *
  * A label on a bottle, a page that lies open or a card that is held in the hand curves one way and stays straight the other. Neither which way nor how tightly is measured. There is a fixed list of surfaces, each with its own way to curve, tightness and depth in units of the symbol, and an entry of it is laid over the whole symbol at once. What the image settles is only the camera: where the surface is, how it is turned, how large it looks and from how close by. That follows from the patterns that are printed on every symbol of its size, all of them together, and so does one figure for how well those show through the grid. The best few by that figure are read, and error correction says whether one of them was right.
  *
- * A grid laid that way has nine numbers to find, whatever the size of the symbol, and eight if it is flat. It cannot follow a crease or a bubble, and what is crumpled stays unread unless error correction makes up for that. In return no part of it can slide off by a module on its own, it never takes data for more than what it is there for, and it costs the same for every guess.
+ * A grid laid that way has nine numbers to find, whatever the size of the symbol, and eight if it is flat, and one more where how high the rows are is up to who prints it, as in PDF417. It cannot follow a crease or a bubble, and what is crumpled stays unread unless error correction makes up for that. In return no part of it can slide off by a module on its own, it never takes data for more than what it is there for, and it costs the same for every guess.
  *
  * All of the shapes are in this file, and {@link SHAPES} turns them off.
  */
@@ -32,6 +32,8 @@ type ImageSize = Pick<GrayImage, "width" | "height">;
 export interface Extent {
   readonly columns: number;
   readonly rows: number;
+  /** Set if a symbol may be printed larger one way than the other by any amount, as the rows of a stacked symbol are as high as one likes. How much is then found with the camera. Which way it curves and how tightly is not. */
+  readonly isStretched?: boolean;
 }
 
 /** Where something is before a camera that has its lens over the middle of the image. The unit is half the longer side of a symbol. */
@@ -48,6 +50,8 @@ interface Pose {
   readonly turned: Float64Array;
   /** How much of a unit of depth one pixel is worth: 1 through the distance from the lens to the image. */
   readonly lens: number;
+  /** How much larger the symbol is the way it stays straight than its size says, or `null` if it is as large as that. */
+  readonly stretch: number | null;
 }
 
 /** A symbol of some size and shape, as a camera sees it. */
@@ -70,6 +74,8 @@ export interface Landmark extends Point {
 const UNKNOWNS = [0, 1, 2, 4, 5, 6, 9, 10] as const;
 /** What there is to find for one that is not: where its middle is, how large it is, how it is turned, how strong the lens is and where its middle is. Its shape is not among that. */
 const MOVES = 9;
+/** Where in that comes how much it is stretched, if that is to be found as well. */
+const STRETCH = MOVES;
 
 /** Scratch space for {@link surfaceAt}, which is called for every module. */
 const POINT = new Float64Array(4);
@@ -171,6 +177,9 @@ const isInSight = (grid: Grid): boolean => {
   return true;
 };
 
+/** The numbers of a camera that say what a step does along which the surface stays straight. */
+const ACROSS_CURVE = [2, 6, 10] as const;
+
 /** The camera for a pose. */
 const cameraOf = ({
   centre,
@@ -178,7 +187,8 @@ const cameraOf = ({
   y,
   scale,
   turned: r,
-  lens
+  lens,
+  stretch
 }: Pose): Float64Array => {
   const camera = new Float64Array(12);
   camera[0] = x;
@@ -190,18 +200,19 @@ const cameraOf = ({
     camera[5 + k] = scale * r[3 + k] + centre.y * depth;
     camera[9 + k] = depth;
   }
+  for (const k of ACROSS_CURVE) camera[k] *= stretch ?? 1;
   return camera;
 };
 
 /** How far, in units of depth, a pixel of a camera as in a telephone is worth across an image so many pixels long, and the most that a lens may do. */
 const LENS = { usual: 0.5, most: 1.25 } as const;
 
-/** What each of the {@link MOVES} does to the twelve numbers of the camera, one row for each. */
+/** What each of the {@link MOVES}, and the {@link STRETCH} if there is one, does to the twelve numbers of the camera, one row for each. */
 const movesOf = (
-  { centre, half, scale, turned: r, lens }: Pose,
+  { centre, half, scale, turned: r, lens, stretch }: Pose,
   camera: Float64Array
 ): Float64Array => {
-  const moves = new Float64Array(MOVES * 12);
+  const moves = new Float64Array((MOVES + 1) * 12);
   moves[0] = 1;
   moves[12 + 4] = 1;
   for (let k = 0; k < 3; k++) {
@@ -219,6 +230,12 @@ const movesOf = (
     moves[7 * 12 + 1 + k] = half * strength * r[6 + k];
     moves[8 * 12 + 5 + k] = half * strength * r[6 + k];
     write(6, 0, 0, (scale / half) * r[6 + k]);
+  }
+  if (stretch !== null) {
+    for (const k of ACROSS_CURVE) {
+      for (let move = 3; move < MOVES; move++) moves[move * 12 + k] *= stretch;
+      moves[STRETCH * 12 + k] = camera[k];
+    }
   }
   return moves;
 };
@@ -264,7 +281,10 @@ const movedBy = (grid: Grid, by: Float64Array): Grid => {
         return value + a * r[3 + k] - b * r[k];
       })
     ),
-    lens: Math.max(0, Math.min(LENS.most / half, pose.lens + stronger / half))
+    lens: Math.max(0, Math.min(LENS.most / half, pose.lens + stronger / half)),
+    stretch:
+      pose.stretch &&
+      pose.stretch * Math.exp(Math.max(-0.5, Math.min(0.5, by[STRETCH])))
   };
   return { ...grid, pose: next, camera: cameraOf(next) };
 };
@@ -281,15 +301,17 @@ const createSlopes = ({
   }
   const moves = movesOf(pose, camera);
   return (slopes, slope) => {
-    for (let k = 0; k < MOVES; k++) {
+    for (let k = 0; k < slope.length; k++) {
       let sum = 0;
       for (let i = 0; i < 12; i++) sum += moves[k * 12 + i] * slopes[i];
       slope[k] = sum;
     }
   };
 };
-const unknownsIn = ({ pose }: Grid): number =>
-  pose === null ? UNKNOWNS.length : MOVES;
+const unknownsIn = ({ pose }: Grid): number => {
+  if (pose === null) return UNKNOWNS.length;
+  return pose.stretch === null ? MOVES : MOVES + 1;
+};
 
 /** How strongly a number that the landmarks do not settle is held at 0. */
 const HOLD = 1e-6;
@@ -364,9 +386,11 @@ const touching = (
   flat: Grid,
   shape: Shape,
   column: number,
-  row: number
+  row: number,
+  isStretched: boolean
 ): Grid | null => {
   const { columns, rows, camera: c } = flat;
+  const { across, down, turn } = shape;
   const centre = { x: width / 2, y: height / 2 };
   const half = Math.max(width, height) / 2;
   const lens = LENS.usual / half;
@@ -403,14 +427,26 @@ const touching = (
     (m11 * alongY - m21 * alongX) / size
   ];
   // A module to the right and one down as it sees them. What is turned away looks shorter one way and as long the other.
-  const [p1, p2] = straight(
-    (c[1] - x * c[9]) / depth,
-    (c[5] - y * c[9]) / depth
-  );
-  const [q1, q2] = straight(
+  let [p1, p2] = straight((c[1] - x * c[9]) / depth, (c[5] - y * c[9]) / depth);
+  let [q1, q2] = straight(
     (c[2] - x * c[10]) / depth,
     (c[6] - y * c[10]) / depth
   );
+  let stretch: number | null = null;
+  if (isStretched) {
+    // It looks longer one way than the other because it is, as far as anyone knows yet, and not because it is turned away.
+    const [a1, a2] = [across * p1 + down * q1, across * p2 + down * q2];
+    const [b1, b2] = [across * q1 - down * p1, across * q2 - down * p2];
+    stretch = Math.hypot(b1, b2) / Math.hypot(a1, a2);
+    [p1, p2] = [
+      across * a1 - (down * b1) / stretch,
+      across * a2 - (down * b2) / stretch
+    ];
+    [q1, q2] = [
+      down * a1 + (across * b1) / stretch,
+      down * a2 + (across * b2) / stretch
+    ];
+  }
   const square = p1 * p1 + p2 * p2 + q1 * q1 + q2 * q2;
   const area = p1 * q2 - p2 * q1;
   const longest = Math.sqrt(
@@ -426,7 +462,6 @@ const touching = (
   );
 
   // The same for the surface itself at that point.
-  const { across, down, turn } = shape;
   const angle = (across * u + down * v) * turn;
   const [sine, cosine] = [Math.sin(angle), Math.cos(angle)];
   const surface = straighten(
@@ -453,7 +488,7 @@ const touching = (
       at -
       unit *
         (turned[3 * i] * POINT[1] +
-          turned[3 * i + 1] * POINT[2] +
+          turned[3 * i + 1] * POINT[2] * (stretch ?? 1) +
           turned[3 * i + 2] * POINT[3])
   );
   if (!(mz > LEAST_DEPTH)) return null;
@@ -464,7 +499,8 @@ const touching = (
     y: centre.y + my / mz / lens,
     scale: longest / mz,
     turned,
-    lens
+    lens,
+    stretch
   };
   return { columns, rows, shape, pose, camera: cameraOf(pose) };
 };
@@ -494,12 +530,20 @@ export const gridThrough = (
     column += landmark.column / landmarks.length;
     row += landmark.row / landmarks.length;
   }
-  let grid = touching(image, flat, shape, column, row);
+  let grid = touching(
+    image,
+    flat,
+    shape,
+    column,
+    row,
+    extent.isStretched === true
+  );
   if (grid === null) return null;
 
-  const width = MOVES + 1;
+  const count = unknownsIn(grid);
+  const width = count + 1;
   const slopes = new Float64Array(12);
-  const slope = new Float64Array(MOVES);
+  const slope = new Float64Array(count);
   let least = Infinity;
   let best = grid;
   let pull = new Float64Array(0);
@@ -507,7 +551,7 @@ export const gridThrough = (
   for (let round = 0; round < rounds; round++) {
     const { camera: c } = grid;
     const slopesFor = createSlopes(grid);
-    const equations = new Float64Array(MOVES * width);
+    const equations = new Float64Array(count * width);
     let sum = 0;
     for (const landmark of landmarks) {
       const at = placeOn(grid, landmark.column, landmark.row);
@@ -522,11 +566,11 @@ export const gridThrough = (
           slopes[8 + k] = (-(isDown ? at.y : at.x) * POINT[k]) / depth;
         }
         slopesFor(slopes, slope);
-        for (let k = 0; k < MOVES; k++) {
-          for (let l = k; l < MOVES; l++) {
+        for (let k = 0; k < count; k++) {
+          for (let l = k; l < count; l++) {
             equations[k * width + l] += slope[k] * slope[l];
           }
-          equations[k * width + MOVES] += slope[k] * off;
+          equations[k * width + count] += slope[k] * off;
         }
       }
     }
@@ -544,7 +588,7 @@ export const gridThrough = (
       if (caution > 10) break;
     }
     const damped = pull.slice();
-    for (let k = 0; k < MOVES; k++) {
+    for (let k = 0; k < count; k++) {
       for (let l = 0; l < k; l++) damped[k * width + l] = damped[l * width + k];
       damped[k * width + k] = damped[k * width + k] * (1 + caution) + 1e-9;
     }
@@ -552,7 +596,7 @@ export const gridThrough = (
       damped[k * width + k] +=
         hold * landmarks.length * (best.pose?.scale ?? 1) ** 2;
     }
-    const by = solve(damped, MOVES);
+    const by = solve(damped, count);
     if (by === null) break;
     grid = movedBy(best, by);
     if (!isInSight(grid)) break;
@@ -561,7 +605,7 @@ export const gridThrough = (
 };
 
 /** Grey level between pixels, whose centres are at whole and a half. */
-const grayAt = (
+export const grayAt = (
   { data, width, height }: GrayImage,
   px: number,
   py: number
