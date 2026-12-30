@@ -343,6 +343,7 @@ export const openSymbol = (
   ): Reading | null => {
     const tried = new Set<string>();
     for (const [lean, widening] of ways) {
+      if (expired()) return null;
       const read = readBy(widening);
       const survey = surveySides(from, lean, read, match, expired);
       if (survey === null) continue;
@@ -429,6 +430,7 @@ export const openSymbol = (
 
   const byGuesses = (): Reading | null => {
     for (const read of leftovers.splice(0)) {
+      if (expired()) return null;
       const reading = read();
       if (reading !== null) return reading;
     }

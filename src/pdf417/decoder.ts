@@ -167,6 +167,7 @@ const readView = (
       }
       // Bent shapes take longer than all that is flat, so every pair is read flat first.
       for (const reader of opened) {
+        if (expired()) return null;
         const reading = reader.byShapes();
         if (reading !== null) return reading;
       }
@@ -176,6 +177,7 @@ const readView = (
     const steps = [`byLooks`, `byGuesses`] as const;
     for (const step of pairs.length > 0 ? steps : steps.toReversed()) {
       for (const reader of readers) {
+        if (expired()) return null;
         const reading = reader[step]();
         if (reading !== null) return reading;
       }

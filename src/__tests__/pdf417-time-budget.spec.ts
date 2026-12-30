@@ -339,7 +339,7 @@ describe(`steps of the PDF417 decoder that take long enough to overrun`, () => {
     expect(all).toBeGreaterThan(1000);
     for (let stopAt = 2; stopAt < all; stopAt += Math.ceil(all / 6)) {
       // A few more looks are callers noticing. Any beyond that is work done after time was up.
-      expect(looksUntil(stopAt) - stopAt).toBeLessThanOrEqual(8);
+      expect(looksUntil(stopAt) - stopAt).toBeLessThanOrEqual(5);
     }
   });
 });
