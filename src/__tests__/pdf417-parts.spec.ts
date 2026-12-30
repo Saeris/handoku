@@ -3,6 +3,7 @@ import { matchCodeword, type Match, type Place } from "../pdf417/codeword.js";
 import { createEdges, type Edges } from "../pdf417/edges.js";
 import { CODEWORDS } from "../pdf417/field.js";
 import { followSide } from "../pdf417/ends.js";
+import { FarSide } from "../pdf417/far-side.js";
 import { findGuards, type Guard } from "../pdf417/finder.js";
 import { ELEMENTS, MODULES, patterns } from "../pdf417/patterns.js";
 import { layoutsOf, type Layout } from "../pdf417/layout.js";
@@ -388,6 +389,18 @@ describe(`laying a symbol`, () => {
     expect(guessesOf({ start, stop: null }, true)).toStrictEqual([]);
   });
 
+  it(`lets rows be as high as they are printed and not as high as the symbol is wide, because corners go wherever a guess has the rows end`, () => {
+    const image = drawAslant(matrix);
+    const sides = { start: sideOf(image, true), stop: sideOf(image, false) };
+    const how = { isBent: false, isBlurred: false };
+    const [{ plan }] = layoutsOf(image, sides, shape, how, never);
+    const [least, most] = plan.extent.stretches ?? [0, Infinity];
+    const inModules = plan.extent.rows / shape.rows;
+    expect(least * inModules).toBeLessThan(2);
+    expect(most * inModules).toBeGreaterThan(12);
+    expect(most * inModules).toBeLessThan(20);
+  });
+
   it.runIf(SHAPES.isOn).each([0.8, 1])(
     `puts every codeword of one round a bottle within a third of a module of where it is, though it goes by the sides alone, turned by %f there`,
     (turn) => {
@@ -720,4 +733,36 @@ describe(`finding the sides`, () => {
       expect(longest.module).toBeLessThan(1.05 * module);
     }
   );
+});
+
+describe(`the side of a symbol that is missing`, () => {
+  it(`ends about as far across at the first row as where a few in the middle were read, because the least error in those would grow on the way there`, () => {
+    const [rows, columns, module] = [30, 2, 4];
+    const across = 100 * module;
+    const side = new FarSide(columns, true);
+    const path = Array.from({ length: columns + 5 }, (_, i) => ({
+      x: (i * across) / (columns + 3),
+      y: 0
+    }));
+    // Three rows, of which the first ends 0.4 modules too soon and the last as much too late.
+    for (const [row, off] of [
+      [14, -0.4],
+      [15, 0],
+      [16, 0.4]
+    ]) {
+      const place = { from: 0, to: 0 };
+      const y = row * 3 * module;
+      const end = { x: across + off * module, y };
+      side.add(columns + 1, row, place, () => end, path);
+    }
+    const spanAt = (row: number): Span => [
+      { x: 0, y: row * 3 * module },
+      { x: across, y: row * 3 * module }
+    ];
+    const edges = side.edges(spanAt, rows);
+    expect(edges).not.toBeNull();
+    for (const [, far] of edges ?? []) {
+      expect(Math.abs(far.x - across)).toBeLessThan(module);
+    }
+  });
 });
