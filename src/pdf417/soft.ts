@@ -23,27 +23,42 @@ export const createStrip = (length: number): Strip => ({
   totals: new Float64Array(length + 1)
 });
 
-/** Average several lines across the symbol into one strip, from `lead` pixels before them to as many after. Each is `length` pixels long. */
+/** Average several lines across the symbol into one strip, from `lead` places before them to as many after. Each line is a path from point to point, and from one of those to the next there are as many places as `places` says. */
 export const readStrip = (
   { data, width, height }: GrayImage,
-  lines: ReadonlyArray<readonly [Point, Point]>,
-  length: number,
+  lines: ReadonlyArray<readonly Point[]>,
+  places: ArrayLike<number>,
   lead: number,
   isInverted: boolean,
   strip: Strip
 ): Strip => {
   const { totals } = strip;
+  const last = places.length - 1;
+  let length = 0;
+  for (let i = 0; i <= last; i++) length += places[i];
   const count = Math.min(totals.length - 1, Math.ceil(length + 2 * lead));
   strip.lead = lead;
   strip.length = count;
   totals.fill(0, 0, count + 1);
   const sign = (isInverted ? 1 : -1) / lines.length;
-  for (const [from, to] of lines) {
-    const dx = (to.x - from.x) / length;
-    const dy = (to.y - from.y) / length;
-    let x = from.x + dx * (0.5 - lead) - 0.5;
-    let y = from.y + dy * (0.5 - lead) - 0.5;
+  for (const line of lines) {
+    let piece = -1;
+    let end = 0;
+    let x = 0;
+    let y = 0;
+    let dx = 0;
+    let dy = 0;
     for (let i = 1; i <= count; i++, x += dx, y += dy) {
+      while (piece < 0 || (piece < last && i - 0.5 - lead > end)) {
+        piece++;
+        const from = line[piece];
+        const to = line[piece + 1];
+        dx = (to.x - from.x) / places[piece];
+        dy = (to.y - from.y) / places[piece];
+        x = from.x + dx * (i - 0.5 - lead - end) - 0.5;
+        y = from.y + dy * (i - 0.5 - lead - end) - 0.5;
+        end += places[piece];
+      }
       const inX = Math.min(width - 1, Math.max(0, x));
       const inY = Math.min(height - 1, Math.max(0, y));
       const column = Math.trunc(inX);

@@ -32,23 +32,40 @@ export interface Guard {
 /** What blur does to an edge between a wide element and a narrow one, in modules: the narrow one does not reach its own grey, so halfway to it is further into the wide one. This is for blur of half to three quarters of a module. */
 const BLUR = 0.35;
 
-/** Where bars start and where they end, in modules from the first, which is the wide one. In both patterns the last start is 17 modules on: in the first it is that of the codeword that follows. Each is here as it is, and as it looks when blurred. */
-const PATTERNS = [0, BLUR].map(
-  (blur) =>
-    [
-      {
-        isStart: true,
-        starts: [0, 9, 11, 13, 17],
-        ends: [8 - blur, 10, 12, 14 + blur]
-      },
-      {
-        isStart: false,
-        starts: [0, 8, 12 - blur, 14, 17 - blur / 2],
-        ends: [7 - blur, 9 + blur, 13, 15 + blur / 2, 18 + blur]
-      }
-    ] as const
-);
-type Pattern = (typeof PATTERNS)[number][number];
+/** How much narrower the modules at one end of a pattern look than those in its middle, and how much wider those at the other, as a share. Round a bottle the ones near the edge of sight are seen more and more from the side. */
+const SKEW = 0.13;
+
+/** Where bars start and where they end, in modules from the first, which is the wide one. In both patterns the last start is 17 modules on: in the first it is that of the codeword that follows. */
+interface Pattern {
+  readonly isStart: boolean;
+  readonly starts: readonly number[];
+  readonly ends: readonly number[];
+}
+
+const patternsWith = (blur: number, skew: number): readonly Pattern[] => {
+  const seen = (module: number): number =>
+    module + (skew * module * (module - MODULES)) / MODULES;
+  return [
+    {
+      isStart: true,
+      starts: [0, 9, 11, 13, 17].map(seen),
+      ends: [8 - blur, 10, 12, 14 + blur].map(seen)
+    },
+    {
+      isStart: false,
+      starts: [0, 8, 12 - blur, 14, 17 - blur / 2].map(seen),
+      ends: [7 - blur, 9 + blur, 13, 15 + blur / 2, 18 + blur].map(seen)
+    }
+  ];
+};
+
+/** Each as it is, as it looks when blurred, and as it looks round a bottle, to be tried in turn. */
+const PATTERNS = /* @__PURE__ */ [
+  [0, 0],
+  [BLUR, 0],
+  [0, SKEW],
+  [0, -SKEW]
+].map(([blur, skew]) => patternsWith(blur, skew));
 
 /** How far, in modules, an edge may be from where it belongs. */
 const MAX_OFF = 0.45;
@@ -87,10 +104,6 @@ const matchAt = (
   const place = (edge: number): number =>
     (at[first + step * edge] - zero) * step;
   const wide = place(1);
-  const rest = place(8) - wide;
-  // Quick, because it is asked at every edge there is.
-  if (wide < rest * (isStart ? 0.6 : 0.45) || wide > rest * 1.4) return null;
-
   const module = place(8) / starts[4];
   const spread = wide / module - ends[0];
   if (Math.abs(spread) > MAX_SPREAD) return null;
@@ -109,6 +122,28 @@ const matchAt = (
     module,
     spread
   };
+};
+
+/** The same for one of the patterns in any of the ways that it can look. */
+const matchAny = (
+  edges: Edges,
+  first: number,
+  step: 1 | -1,
+  which: 0 | 1,
+  line: number
+): Sight | null => {
+  const { at } = edges;
+  const wide = Math.abs(at[first + step] - at[first]);
+  const rest = Math.abs(at[first + step * 8] - at[first]) - wide;
+  // Quick, because it is asked at every edge there is.
+  if (wide < rest * (which === 0 ? 0.55 : 0.4) || wide > rest * 1.5) {
+    return null;
+  }
+  for (const looks of PATTERNS) {
+    const sight = matchAt(edges, first, step, looks[which], line);
+    if (sight !== null) return sight;
+  }
+  return null;
 };
 
 /** The least pixels to a wide bar to go by what a side looks like, below which anything looks like anything. */
@@ -253,9 +288,12 @@ export interface Search {
 /** Trails to look through for pieces of the same pattern. More than that is not what a symbol leaves. */
 const MAX_TRAILS = 64;
 
-/** Put together the trails that are one pattern with a gap in it, where something covers it. */
+/** Put together the trails that are one pattern with a gap in it, where something covers it. The pieces are returned as well, because two symbols of which one is printed right below the other look the same. */
 const joinTrails = (trails: readonly Trail[]): Trail[] => {
   const joined: Trail[] = [];
+  const pieces = new Set<Trail>();
+  // The outer edge of each of those.
+  const edges: EdgeLine[] = [];
   const longest = trails
     .filter(({ sights }) => sights.length >= MIN_SIGHTS)
     .toSorted((a, b) => b.sights.length - a.sights.length)
@@ -263,25 +301,29 @@ const joinTrails = (trails: readonly Trail[]): Trail[] => {
   for (const trail of longest) {
     const { kind, sights, last } = trail;
     const middle = sights[sights.length >> 1];
-    const same = joined.findIndex((other) => {
+    const same = joined.findIndex((other, i) => {
       if (other.kind !== kind) return false;
       const near = other.sights[other.sights.length >> 1];
       if (Math.abs(near.module / middle.module - 1) > 0.2) return false;
       // The line through the longer one has to pass through this one.
       return (
-        Math.abs(fitEdge(other.sights, `outer`)(middle.line) - middle.outer) <
-        1.5 * middle.module
+        Math.abs(edges[i](middle.line) - middle.outer) < 1.5 * middle.module
       );
     });
     if (same < 0) {
       joined.push(trail);
+      edges.push(fitEdge(sights, `outer`));
     } else {
-      const all = [...joined[same].sights, ...sights];
+      const before = joined[same];
+      const all = [...before.sights, ...sights];
       all.sort((a, b) => a.line - b.line);
+      if (longest.includes(before)) pieces.add(before);
+      pieces.add(trail);
       joined[same] = { kind, sights: all, last: all.at(-1) ?? last };
+      edges[same] = fitEdge(all, `outer`);
     }
   }
-  return joined;
+  return [...joined, ...pieces];
 };
 
 /** How many edges and trails to go through before the clock is looked at again, on a line that has more. No photograph comes near it. An image that is one line of a million pixels does, and there every pattern would be compared with every trail. */
@@ -344,8 +386,7 @@ const search = (
           const isInverted = isFall !== step_ > 0;
           const sight = isBlurred
             ? lookAt(strip, edges, edge, step_, which, line, isInverted)
-            : (matchAt(edges, edge, step_, PATTERNS[0][which], line) ??
-              matchAt(edges, edge, step_, PATTERNS[1][which], line));
+            : matchAny(edges, edge, step_, which, line);
           if (sight === null) continue;
           const kind = (step_ > 0 ? 0 : 1) + 2 * which + (isInverted ? 4 : 0);
           let best: Trail | undefined;

@@ -4,30 +4,29 @@
  * There are two ways to. One goes by where bars start and end, which is quick, and is all that most symbols take. The other goes by what each codeword looks like as a whole, and takes blur and grain that have left no edges.
  */
 
+import { placeOn } from "../shapes.js";
 import type { GrayImage, Point } from "../types.js";
-import type { Place } from "./codeword.js";
 import { checksOf, type Pdf417DecodeResult } from "./decode-codewords.js";
 import { createEdges, lengthOf } from "./edges.js";
 import { FarSide } from "./far-side.js";
 import { CODEWORDS } from "./field.js";
 import type { Guard } from "./finder.js";
-import { MODULES } from "./patterns.js";
+import { ROW, columnsOf, layoutsOf, lineOn, type Layout } from "./layout.js";
+import { CLUSTERS, MODULES } from "./patterns.js";
 import {
-  Traces,
   edgeReader,
-  flatLayout,
-  followRow,
+  openByEdges,
+  openByLooks,
+  pointAlong,
   readEdges,
-  softReader,
+  rowOf,
   type Buffers,
-  type Layout,
-  type Reader
+  type Line
 } from "./rows.js";
 import {
-  aheadOf,
+  WIDENINGS,
   indicatorAt,
   linesFrom,
-  moduleAlong,
   settleGuard,
   surveySides,
   type LineReader,
@@ -42,7 +41,13 @@ import {
   matchSoft,
   readStrip
 } from "./soft.js";
-import { between, indicatorOf, type Survey } from "./survey.js";
+import {
+  indicatorOf,
+  mapRows,
+  type RowMap,
+  type Shape,
+  type Sighting
+} from "./survey.js";
 import { Votes, decodeVotes } from "./votes.js";
 
 /** What a symbol says, and where in the image it is. */
@@ -56,77 +61,35 @@ export interface Reading {
 
 /** How far rows may lean from straight across, as a slope, in the first look at a symbol of which one side is known. One codeword is so near that a few will do. */
 const LEANS = [0, 0.15, -0.15, 0.3, -0.3];
-/** And how many ways to try once it is known how long they are. Each is a module and a half on from the one before. */
-const FINE_LEANS = 41;
-/** Modules from a side to the middle of the codeword that says which row it is. */
-const TO_INDICATOR = 1.5 * MODULES;
-
-/** Where every row runs. */
-type Spans = (row: number) => Span;
-
-/** Every way that rows could run. Two sides settle it, and one leaves it open how far they lean, near to what it was surveyed at. */
-const spansOf = (
-  { start, stop }: Sides,
-  { shape: { columns }, startRows, stopRows }: Survey,
-  surveyed: number
-): readonly Spans[] => {
-  if (start && stop && startRows && stopRows) {
-    return [
-      (row) => [
-        between(start.outer, startRows.placeOf(row)),
-        between(stop.outer, stopRows.placeOf(row))
-      ]
-    ];
-  }
-  const side = startRows ? start : stop;
-  const rows = startRows ?? stopRows;
-  if (side === null || rows === null) return [];
-  const [a, b] = side.outer;
-  const height = Math.hypot(b.x - a.x, b.y - a.y);
-  // Room for modules to be larger further on.
-  const modules = 1.2 * MODULES * (columns + 4);
-  return Array.from({ length: FINE_LEANS }, (_, i) => {
-    const off = ((i % 2 === 0 ? 1 : -1) * Math.ceil(i / 2) * 1.5) / modules;
-    // It was the codeword next to the side whose row was read, so that is what the line turns about.
-    const shift = (off * TO_INDICATOR * side.module) / height;
-    return (row: number) =>
-      aheadOf(
-        side,
-        rows.placeOf(row) - shift,
-        modules * side.module,
-        surveyed + off
-      );
-  });
-};
 
 /** Where in a row to read lines, from its middle. A line that is a quarter off still is in it if the row is not quite where it should be. */
 const EDGE_LINES = [0, -0.25, 0.25];
 /** Where to read the lines that are averaged into one, as many of them as the row is pixels high. */
 const SOFT_LINES = [0, -0.12, 0.12, -0.24, 0.24, -0.36, 0.36];
 
-/** What a survey came to, and how it was made. */
-interface Found {
-  readonly sides: Sides;
-  readonly survey: Survey;
-  readonly lean: number;
-}
+/** How many lines to read the codewords next to the sides on, for every row, and at the least and the most. */
+const SURVEYED = { each: 4, least: 12, most: 72 } as const;
 
-/** What a reading leaves for another to go on. */
-interface Findings {
-  readonly votes: Votes;
-  readonly layout: Layout;
-  readonly spans: Spans;
-  /** Where rows end on the side that is missing, if one is. */
-  readonly farSide: FarSide | null;
-}
+/** The least places to a module to read a line for its looks at. */
+const MIN_DENSITY = 3;
+
+/** Ways that a symbol can lie to try before anything else is, which only one with a single side has more of. By looks there is no more than that, because what is not laid well enough for the first few is nearly always read by its edges, if at all. */
+const LIKELY = 12;
 
 /** A symbol to be read, one way or the other. */
 export interface SymbolReader {
   /** By where bars start and end. */
   readonly byEdges: () => Reading | null;
+  /** The same, laid over the shapes that a label can be bent into. */
+  readonly byShapes: () => Reading | null;
   /** By what codewords look like. Several times slower. */
   readonly byLooks: () => Reading | null;
+  /** Through what is left of the ways that it can lie, once there is nothing likelier to try. */
+  readonly byGuesses: () => Reading | null;
 }
+
+const distance = (a: Point, b: Point): number =>
+  Math.hypot(b.x - a.x, b.y - a.y);
 
 /** Take on the symbol between two sides. */
 export const openSymbol = (
@@ -146,148 +109,172 @@ export const openSymbol = (
   const buffers: Buffers = {
     profile: { length: 0, first: 0, values: new Float32Array(size) },
     edges: createEdges(size),
-    strip: createStrip(size),
+    strip: createStrip(2 * size),
     match: { pattern: 0, weight: 0 }
   };
   const { match, strip } = buffers;
 
-  /** Read all rows, by looks if it is given any. */
-  const readRows = (
-    { sides: { start, stop }, survey, lean }: Found,
+  /** Read a symbol as it is laid, by looks if it is given any. `mapped` has where the rows are for each lean, once that was seen. */
+  const readThrough = (
+    { plan, grid, cost, lean }: Layout,
     looks: Float32Array | null,
-    learned: Layout | null
-  ): Findings | null => {
-    const {
-      shape: { rows, columns },
-      startRows,
-      stopRows
-    } = survey;
-    const ways = spansOf({ start, stop }, survey, lean);
-    const layout =
-      learned ??
-      flatLayout(
-        columns,
-        start && stop && ways.length === 1 ? start.module / stop.module : 1
-      );
+    mapped: Map<number, RowMap | null>
+  ): Reading | null => {
+    const { shape, ends, extent } = plan;
+    const { rows, columns, level } = shape;
+    const starts = columnsOf(plan);
+    const widths = starts.slice(1).map((start, i) => start - starts[i]);
+    const middle = lineOn(grid, starts, extent.rows / 2);
+    const length = distance(middle[0], middle.at(-1) ?? middle[0]);
+    // What looks no longer than a codeword or so in all has no codewords to read.
+    if (!(length > MODULES * (columns + 2))) return null;
+    const density = Math.max(MIN_DENSITY, Math.ceil(length / extent.columns));
+    const high = distance(
+      placeOn(grid, extent.columns / 2, extent.rows / 2),
+      placeOn(grid, extent.columns / 2, extent.rows / 2 + ROW)
+    );
+    const thickness = Math.max(1, Math.round(high));
 
-    const readRow = (
-      spans: Spans,
+    /** Open a line, or a piece of it from one of its columns to another. */
+    const open = (
       row: number,
-      off: number,
-      give: (column: number, place: Place, at: number, length: number) => void
-    ): void => {
-      const span = spans(row + off);
-      const length = lengthOf(...span);
-      if (!(length > MODULES * columns)) return;
-      const modules = [
-        start && startRows
-          ? moduleAlong(start, startRows.placeOf(row), span)
-          : 0,
-        stop && stopRows ? moduleAlong(stop, stopRows.placeOf(row), span) : 0
-      ] as const;
-      const margin = 3 * Math.max(...modules);
-      let read: Reader;
+      first = 0,
+      last = starts.length - 1
+    ): Line | null => {
+      const some = starts.slice(first, last + 1);
+      const path = lineOn(grid, some, row);
       if (looks === null) {
-        const edges = readEdges(image, span, margin, isInverted, buffers);
-        if (edges === null) return;
-        read = edgeReader(edges, spread, match);
-      } else {
-        const [a] = spans(row);
-        const [b] = spans(row + 1);
-        const height = Math.round(Math.hypot(b.x - a.x, b.y - a.y));
-        readStrip(
-          image,
-          SOFT_LINES.slice(0, Math.max(1, height)).map((by) => spans(row + by)),
-          length,
-          margin,
-          isInverted,
-          strip
-        );
-        read = softReader(strip, looks, match);
+        return openByEdges(image, path, isInverted, spread, buffers);
       }
-      followRow(
-        layout,
-        learned !== null,
-        modules,
-        length,
-        row,
-        read,
-        match,
-        (column, place, at) => {
-          give(column, place, at, length);
-        }
+      const paths = SOFT_LINES.slice(0, thickness).map((by) =>
+        by === 0 ? path : lineOn(grid, some, row + by * ROW)
+      );
+      return openByLooks(
+        image,
+        paths,
+        widths.slice(first, last),
+        density,
+        isInverted,
+        looks,
+        buffers
       );
     };
 
-    // Rows run the way that has the most codewords where they belong.
-    let spans = ways.at(0);
-    if (spans === undefined) return null;
-    let most = 0;
-    const scoreOf = (way: Spans): number => {
-      const seen = { weight: 0 };
-      const count = (row: number, _: number, __: Place, at: number): void => {
-        if (at === row) seen.weight += match.weight;
-      };
-      for (let row = 0; row < rows; row += Math.ceil(rows / 10)) {
-        if (expired()) break;
-        readRow(way, row, 0, count.bind(null, row));
+    // Which row each line is in, by the codewords next to the sides.
+    const lines = Math.min(
+      SURVEYED.most,
+      Math.max(SURVEYED.least, SURVEYED.each * rows)
+    );
+    const surveyed = (isFirst: boolean): RowMap | null => {
+      const before = mapped.get(lean);
+      if (before !== undefined && ends !== `both`) return before;
+      const sightings: Sighting[] = [];
+      const from = isFirst ? 0 : starts.length - 3;
+      for (let i = 0; i < lines; i++) {
+        if (expired()) return null;
+        const at = (i + 0.5) / lines;
+        const line = open(at * extent.rows, from, from + 2);
+        if (line === null) continue;
+        const { places, read } = line;
+        const place = isFirst
+          ? { from: places[1], to: places[2] }
+          : { from: places[0], to: places[1] };
+        if (read(place, -1)) {
+          sightings.push({ at, pattern: match.pattern, weight: match.weight });
+        }
       }
-      return seen.weight;
+      const map = mapRows(sightings);
+      mapped.set(lean, map);
+      return map;
     };
-    for (const way of ways.length > 1 ? ways : []) {
-      if (expired()) return null;
-      const score = scoreOf(way);
-      if (score > most) {
-        most = score;
-        spans = way;
-      }
-    }
+    const startRows = ends === `stop` ? null : surveyed(true);
+    const stopRows = ends === `start` ? null : surveyed(false);
+    // One side can do for both.
+    const [firstRows, lastRows] = [
+      startRows ?? stopRows,
+      stopRows ?? startRows
+    ];
+    if (firstRows === null || lastRows === null) return null;
+    // In a mirrored symbol the last row comes first.
+    const isDown = firstRows.rowOf(0) < firstRows.rowOf(1);
 
     const farSide =
-      ways.length > 1 ? new FarSide(columns, startRows !== null) : null;
+      ends === `both` ? null : new FarSide(columns, ends === `start`);
     const votes = new Votes(rows * columns);
-    const traces = new Traces(columns);
-    for (let row = -1; row <= rows; row++) {
+    const spare = checksOf(level) - 2;
+    let unread = 0;
+    let done = 0;
+    /** Where a line is, from 0 to 1. There is one to every row that there should be, as evenly apart as rows are, whether or not that is where they turn out to be. */
+    const placeOf = (line: number): number =>
+      (isDown ? line + 0.5 : rows - line - 0.5) / rows;
+    const rowsAt = (line: number): readonly [least: number, most: number] => {
+      const at = placeOf(line);
+      const [first, last] = [firstRows.rowOf(at), lastRows.rowOf(at)];
+      return [Math.min(first, last), Math.max(first, last)];
+    };
+    // Where an end of a side is covered, there are more rows past what shows of it.
+    let from = -1;
+    while (from > -rows && rowsAt(from)[1] > 0) from--;
+    let to = rows;
+    while (to < 2 * rows && rowsAt(to)[0] < rows - 1) to++;
+    for (let line = from; line <= to; line++) {
       for (const off of looks === null ? EDGE_LINES : [0]) {
         if (expired()) return null;
-        readRow(spans, row, off, (column, { from, to }, at, length) => {
-          if (off === 0) {
-            traces.add(column, from / length);
-            traces.add(column + 1, to / length);
-          }
-          if (at < 0 || at >= rows) return;
+        const at = placeOf(line + off);
+        const opened = open(at * extent.rows);
+        if (opened === null) continue;
+        const { places, read, path } = opened;
+        const [first, last] = [firstRows.rowOf(at), lastRows.rowOf(at)];
+        for (let column = 0; column < starts.length - 2; column++) {
+          const place = { from: places[column + 1], to: places[column + 2] };
+          const expected =
+            first + ((last - first) * column) / Math.max(1, starts.length - 3);
+          const cluster = (Math.round(expected) + 2 * CLUSTERS) % CLUSTERS;
+          if (!read(place, cluster)) continue;
+          const own = rowOf(match, expected);
+          if (own < 0 || own >= rows) continue;
           const isIndicator = column === 0 || column > columns;
           if (
+            farSide &&
             off === 0 &&
+            column <= columns + 1 &&
             (!isIndicator ||
-              match.pattern === indicatorOf(survey.shape, at, column === 0))
+              match.pattern === indicatorOf(shape, own, column === 0))
           ) {
-            farSide?.add(column, at, { from, to }, spans(row), length);
+            farSide.add(
+              column,
+              own,
+              place,
+              (along) => pointAlong(opened, along),
+              path
+            );
           }
-          if (isIndicator) return;
+          if (isIndicator) continue;
           votes.add(
-            at * columns + column - 1,
+            own * columns + column - 1,
             match.pattern % CODEWORDS,
             match.weight
           );
-        });
+        }
       }
+      // Nothing more is read of the rows that the lines have left behind.
+      const behind = Math.min(rows, Math.floor(rowsAt(line)[0]) - 1);
+      if (behind <= done) continue;
+      unread += votes.unread(done * columns, behind * columns);
+      done = behind;
+      if (unread > spare) return null;
     }
-    return { votes, layout: traces.correct(layout), spans, farSide };
-  };
 
-  /** What was read, if it decodes. */
-  const settle = (
-    { survey: { shape } }: Found,
-    { votes, spans, farSide }: Findings
-  ): Reading | null => {
-    const { rows, columns, level } = shape;
-    const payload = decodeVotes(votes, rows * columns, level, expired);
+    const payload = decodeVotes(votes, rows * columns, level, expired, cost);
     if (payload === null) return null;
+    const spanAt = (row: number): Span => [
+      placeOn(grid, 0, firstRows.placeOf(row) * extent.rows),
+      placeOn(grid, extent.columns, lastRows.placeOf(row) * extent.rows)
+    ];
     const [[topLeft, topRight], [bottomLeft, bottomRight]] = farSide?.edges(
-      spans,
+      spanAt,
       rows
-    ) ?? [spans(-0.5), spans(rows - 0.5)];
+    ) ?? [spanAt(-0.5), spanAt(rows - 0.5)];
     return {
       payload,
       rows,
@@ -296,27 +283,78 @@ export const openSymbol = (
     };
   };
 
-  /** What reading by edges found, for reading by looks to start from. */
-  let sharp: Found | null = null;
-  let findings: Findings | null = null;
+  /** What the codewords next to the sides say, if that is something and the symbol does not read flat. */
+  let bent: Shape | null = null;
 
-  const readIndicator: LineReader = (span, module, isStart) => {
-    const edges = readEdges(image, span, 2 * module, isInverted, buffers);
-    if (edges === null) return false;
-    const place = indicatorAt(span, module, isStart);
-    return edgeReader(edges, spread, match)(place, isStart, 0);
+  /** What is left to try once nothing likelier has read the symbol. */
+  const leftovers: Array<() => Reading | null> = [];
+
+  /** Read a symbol through the likeliest ways that it can lie, and leave the others for later. */
+  const readAny = (
+    from: Sides,
+    shape: Shape,
+    isBent: boolean,
+    looks: Float32Array | null
+  ): Reading | null => {
+    const mapped = new Map<number, RowMap | null>();
+    const how = { isBent, isBlurred: looks !== null };
+    const layouts = layoutsOf(image, from, shape, how, expired);
+    const readNext = (most: number): Reading | null => {
+      for (let i = 0; i < most; i++) {
+        const { value: layout, done } = layouts.next();
+        if (done === true || expired()) return null;
+        const reading = readThrough(layout, looks, mapped);
+        if (reading !== null) return reading;
+      }
+      if (looks === null) leftovers.push(() => readNext(Infinity));
+      return null;
+    };
+    return readNext(LIKELY);
   };
 
-  const byEdges = (): Reading | null => {
-    for (const lean of isPair ? [0] : LEANS) {
-      const survey = surveySides(sides, lean, readIndicator, match, expired);
+  /** How the codewords next to the sides may lie, the likeliest first. With one side, that is how far the rows lean, and with both, how much wider they look than the patterns do. */
+  const ways: ReadonlyArray<readonly [lean: number, widening: number]> = isPair
+    ? WIDENINGS.map((widening) => [0, widening])
+    : LEANS.map((lean) => [lean, 1]);
+
+  /** Survey the codewords next to the sides, and read a symbol of the shape that they say it has. One side alone can say different things for different ways to lean, of which one is right. */
+  const readShapes = (
+    from: Sides,
+    readBy: (widening: number) => LineReader,
+    readShape: (shape: Shape) => Reading | null
+  ): Reading | null => {
+    const tried = new Set<string>();
+    for (const [lean, widening] of ways) {
+      const read = readBy(widening);
+      const survey = surveySides(from, lean, read, match, expired);
       if (survey === null) continue;
-      sharp = { sides, survey, lean };
-      findings = readRows(sharp, null, null);
-      return findings && settle(sharp, findings);
+      const { rows, columns, level } = survey.shape;
+      const key = [rows, columns, level].join(` `);
+      if (tried.has(key)) continue;
+      tried.add(key);
+      const reading = readShape(survey.shape);
+      if (reading !== null || isPair) return reading;
     }
     return null;
   };
+
+  const byEdges = (): Reading | null =>
+    readShapes(
+      sides,
+      (widening) => (span, module, isStart) => {
+        const edges = readEdges(image, span, 2 * module, isInverted, buffers);
+        if (edges === null) return false;
+        const place = indicatorAt(span, module, isStart, widening);
+        return edgeReader(edges, spread, match)(place, 0);
+      },
+      (shape) => {
+        bent ??= shape;
+        return readAny(sides, shape, false, null);
+      }
+    );
+
+  const byShapes = (): Reading | null =>
+    bent && readAny(sides, bent, true, null);
 
   /** Read a line and those to either side of it, for as far as they are likely to be in the same row, into the strip. */
   const readBeside = (span: Span, module: number): void => {
@@ -332,7 +370,7 @@ export const openSymbol = (
         { x: to.x + x * by, y: to.y + y * by }
       ];
     });
-    readStrip(image, lines, length, 2 * module, isInverted, strip);
+    readStrip(image, lines, [length], 2 * module, isInverted, strip);
   };
 
   const byLooks = (): Reading | null => {
@@ -358,40 +396,26 @@ export const openSymbol = (
     if (best <= 0 || expired()) return null;
     const looks = blurPatterns(startLooks.looks[scores.indexOf(best)][0]);
 
-    for (const lean of isPair ? [0] : LEANS) {
-      // And once more for the codewords next to them.
-      const survey = surveySides(
-        { start, stop },
-        lean,
-        (span, module, isStart) => {
-          readBeside(span, module);
-          const place = indicatorAt(span, module, isStart);
-          return matchSoft(strip, place, looks, -1, match);
-        },
-        match,
-        expired
-      );
-      const found = survey && { sides: { start, stop }, survey, lean };
-      for (const one of [sharp, found]) {
-        if (one === null) continue;
-        const { rows, columns, level } = one.survey.shape;
-        const learned =
-          sharp?.survey.shape.columns === columns ? findings?.layout : null;
-        let layout = learned ?? null;
-        for (const isLast of [false, true]) {
-          const soft = readRows(one, looks, layout);
-          const reading = soft && settle(one, soft);
-          if (reading !== null) return reading;
-          // Once most codewords were read, they tell better where they all are than what this went by.
-          const unread = soft?.votes.unread(rows * columns) ?? Infinity;
-          if (isLast || unread > checksOf(level) / 4) break;
-          layout = soft?.layout ?? null;
-        }
-      }
-      if (found !== null) return null;
+    // And once more for the codewords next to them.
+    return readShapes(
+      { start, stop },
+      (widening) => (span, module, isStart) => {
+        readBeside(span, module);
+        const place = indicatorAt(span, module, isStart, widening);
+        return matchSoft(strip, place, looks, -1, match);
+      },
+      // A bent symbol takes long this way, and as good as none was read by it that was not by its edges.
+      (shape) => readAny({ start, stop }, shape, false, looks)
+    );
+  };
+
+  const byGuesses = (): Reading | null => {
+    for (const read of leftovers.splice(0)) {
+      const reading = read();
+      if (reading !== null) return reading;
     }
     return null;
   };
 
-  return { byEdges, byLooks };
+  return { byEdges, byShapes, byLooks, byGuesses };
 };

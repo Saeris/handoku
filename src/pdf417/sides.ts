@@ -6,7 +6,7 @@ import type { Point } from "../types.js";
 import type { Match, Place } from "./codeword.js";
 import { lengthOf } from "./edges.js";
 import type { Guard } from "./finder.js";
-import { MODULES } from "./patterns.js";
+import { MODULES, STOP_MODULES } from "./patterns.js";
 import {
   between,
   moduleAt,
@@ -18,9 +18,6 @@ import {
 
 /** A line across the symbol, from the side that rows start on. */
 export type Span = readonly [from: Point, to: Point];
-
-/** Modules in the pattern that rows end with. */
-export const STOP_MODULES = MODULES + 1;
 
 /** The sides of a symbol. One can be missing: compact symbols have no second one, and either may be torn off or covered. */
 export interface Sides {
@@ -62,14 +59,21 @@ export const moduleAlong = (
   return moduleAt(guard, at) / Math.max(0.1, across);
 };
 
-/** Where the codeword next to a side should be on a line from it. */
+/** How much wider than the pattern of the side the codeword next to it may look: as wide on what is flat, and wider or narrower on what is bent. How it is bent is not known before the codewords there have said how many there are to a row. */
+export const WIDENINGS = [1, 1.13, 0.9, 1.26] as const;
+
+/** Where the codeword next to a side should be on a line from it, if it looks so much wider. */
 export const indicatorAt = (
   span: Span,
   module: number,
-  isStart: boolean
+  isStart: boolean,
+  widening = 1
 ): Place => {
-  const width = MODULES * module;
-  if (isStart) return { from: width, to: 2 * width };
+  const width = MODULES * module * widening;
+  if (isStart) {
+    const from = MODULES * module;
+    return { from, to: from + width };
+  }
   const to = lengthOf(...span) - STOP_MODULES * module;
   return { from: to - width, to };
 };

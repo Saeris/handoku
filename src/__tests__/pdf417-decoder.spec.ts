@@ -5,6 +5,7 @@ import {
   type Pdf417DecoderOptions
 } from "../pdf417/index.js";
 import type { BitMatrix, GrayImage, Point } from "../types.js";
+import { SHAPES } from "../shapes.js";
 import { serveDecoder } from "../worker.js";
 import { randoms } from "./helpers/linear.js";
 import { encodeWithBwip, withRowsOf, writtenIn } from "./helpers/pdf417.js";
@@ -381,6 +382,35 @@ describe(`symbols with only one side`, () => {
     expect(cornerError(symbol?.cornerPoints, corners)).toBeLessThan(12);
   });
 
+  it(`reads a compact one photographed from a corner, though that takes more ways for its rows to run than are tried at first, and says where it ends`, () => {
+    // WHY: the far codewords read no more here, so the corners there are worked out from the last that did.
+    const { image, corners } = place(
+      encode({ compact: true }),
+      4,
+      3,
+      [0, 0, 0.4, 0]
+    );
+    const symbol = decoder.decode(image);
+    expect(symbol?.value).toBe(TEXT);
+    expect(cornerError(symbol?.cornerPoints, corners)).toBeLessThan(16);
+  });
+
+  it.each<[string, readonly [number, number, number, number]]>([
+    [`with its side near by`, [0.2, -0.2, -0.2, 0.2]],
+    [`with its side far off`, [-0.2, 0.2, 0.2, -0.2]]
+  ])(
+    `reads a compact one at a steep slant, whose first row and last would meet not two lengths of it away, %s`,
+    (_, push) => {
+      const { image } = place(
+        encode({ compact: true, columns: 6 }),
+        4,
+        3,
+        push
+      );
+      expect(decoder.decode(image)?.value).toBe(TEXT);
+    }
+  );
+
   it(`reads one whose first pattern is torn off, and the codewords next to it`, () => {
     const matrix = encode();
     const { image } = place(cut(matrix, 30, matrix.width), 3, 3);
@@ -523,10 +553,13 @@ describe(`pictures that are not what was printed`, () => {
     expect(decoder.decode(blot(placed, 15, 5))?.value).toBe(TEXT);
   });
 
-  it(`reads a small one round a bottle by what the first try found of where its codewords are`, () => {
-    const placed = place(encode({ columns: 9, eclevel: 4 }), 2);
-    expect(decoder.decode(wrap(placed, 0.66))?.value).toBe(TEXT);
-  });
+  it.runIf(SHAPES.isOn)(
+    `reads a small one round a bottle, which does not read through any flat grid`,
+    () => {
+      const placed = place(encode({ columns: 9, eclevel: 4 }), 2);
+      expect(decoder.decode(wrap(placed, 0.66))?.value).toBe(TEXT);
+    }
+  );
 
   it(`reads a small one that is bent, along more than one line to a row`, () => {
     const { image } = place(
@@ -539,19 +572,41 @@ describe(`pictures that are not what was printed`, () => {
     expect(decoder.decode(image)?.value).toBe(TEXT);
   });
 
-  it.each([0.5, 0.8])(
-    `reads one round a bottle, turned by %f at its sides, by following each row from codeword to codeword`,
+  it.runIf(SHAPES.isOn).each([0.5, 0.7, 0.9, 1])(
+    `reads one round a bottle, turned by %f at its sides, by laying it over a bent shape`,
     (turn) => {
       const placed = place(encode({ columns: 6 }), 4);
       expect(decoder.decode(wrap(placed, turn))?.value).toBe(TEXT);
     }
   );
 
-  it(`reads one whose rows bow by several of themselves, by noticing when it strays into another`, () => {
-    // WHY: a line from one side to the other then crosses rows. Each cluster of patterns is used in every third, so a codeword from the row above or below gives itself away.
-    const { image } = place(encode({ columns: 6 }), 4, 0, [0, 0, 0, 0], 40);
-    expect(decoder.decode(image)?.value).toBe(TEXT);
-  });
+  it.runIf(SHAPES.isOn)(
+    `reads one round a bottle that is light on dark, whose sides are the other way round for whatever settles a shape on them`,
+    () => {
+      const placed = place(encode({ columns: 6 }), 4);
+      expect(decoder.decode(invertGray(wrap(placed, 0.9)))?.value).toBe(TEXT);
+    }
+  );
+
+  it.runIf(SHAPES.isOn)(
+    `reads one round a bottle whose rows are much higher than they have to be, because nothing says how high they are but the symbol itself`,
+    () => {
+      const tall = withRowsOf(
+        6,
+        encodeWithBwip(TEXT, { eclevel: 3, columns: 4 })
+      );
+      expect(decoder.decode(wrap(place(tall, 4), 0.9))?.value).toBe(TEXT);
+    }
+  );
+
+  it.runIf(SHAPES.isOn)(
+    `reads one whose rows bow by several of themselves, by laying it over a bent shape`,
+    () => {
+      // WHY: a line straight from one side to the other then crosses rows.
+      const { image } = place(encode({ columns: 6 }), 4, 0, [0, 0, 0, 0], 40);
+      expect(decoder.decode(image)?.value).toBe(TEXT);
+    }
+  );
 
   it(`reads one with a sticker over part of it, by the check codewords that are for that`, () => {
     const { image, corners } = place(encode({ eclevel: 5, columns: 6 }), 3);
@@ -573,6 +628,52 @@ describe(`pictures that are not what was printed`, () => {
     const symbol = decoder.decode(covered);
     expect(symbol?.value).toBe(TEXT);
     expect(cornerError(symbol?.cornerPoints, corners)).toBeLessThan(4);
+  });
+
+  it(`reads one of whose only side the ends are covered, by going on past them for as many rows as it says there are`, () => {
+    // WHY: a layout goes by what shows of a side, and there are rows above and below that.
+    const { image, corners } = place(
+      encode({ compact: true, columns: 1, eclevel: 1, fixedeclevel: true }),
+      4
+    );
+    const [topLeft, , , bottomLeft] = corners;
+    const [x, top, bottom] = [topLeft.x, topLeft.y, bottomLeft.y].map((value) =>
+      Math.round(value)
+    );
+    const quarter = Math.round((bottom - top) / 4);
+    const right = x + 17 * 4;
+    const covered = cover(
+      cover(image, [x, top, right, top + quarter], 255),
+      [x, bottom - quarter, right, bottom],
+      255
+    );
+    expect(decoder.decode(covered)?.value).toBe(TEXT);
+  });
+
+  it(`reads one of four that are printed in two columns, though sides that are one below the other pass for one long one`, () => {
+    // WHY: a page of several symbols that hold a message in parts looks like this. Nothing reads between the long sides, because half of what is beside them says one thing and half another.
+    const texts = [`FIRST OF 4`, `SECOND OF 4`, `THIRD OF 4`, `FOURTH OF 4`];
+    const [one, ...others] = texts.map(
+      (text) =>
+        place(
+          encode(
+            { columns: 3, eclevel: 1, fixedeclevel: true, rows: 40 },
+            text
+          ),
+          2
+        ).image
+    );
+    const [width, height] = [2 * one.width, 2 * one.height];
+    const data = new Uint8ClampedArray(width * height);
+    for (const [i, image] of [one, ...others].entries()) {
+      const left = (i % 2) * one.width;
+      const top = Math.trunc(i / 2) * one.height;
+      for (let y = 0; y < one.height; y++) {
+        const row = image.data.subarray(y * one.width, (y + 1) * one.width);
+        data.set(row, (top + y) * width + left);
+      }
+    }
+    expect(texts).toContain(decoder.decode({ data, width, height })?.value);
   });
 
   it(`reads the one that can be read of several, however much larger the spoilt one is`, () => {
@@ -643,6 +744,46 @@ describe(`what is not to be read`, () => {
       const symbol = decoder.decode(place({ ...matrix, bits }, 3).image);
       expect([undefined, TEXT]).toContain(symbol?.value);
     }
+  });
+});
+
+describe(`with shapes turned off`, () => {
+  const { isOn } = SHAPES;
+  afterEach(() => {
+    Object.assign(SHAPES, { isOn });
+  });
+
+  it(`codewords that stray from where the flat layout has them are not followed there`, () => {
+    // WHY: where a codeword is comes from the patterns at the sides alone. Going on from one to the next would read this, and would slide off where there is a scratch.
+    const { image, corners } = place(encode({ columns: 10, eclevel: 2 }), 5);
+    const { data, width } = image;
+    const [from, to] = [corners[0].x, corners[1].x];
+    /** Push what is between the sides to the right and then to the left, by up to so many modules. */
+    const strayed = (modules: number): GrayImage => ({
+      ...image,
+      data: data.map((_, i) => {
+        const x = i % width;
+        const share = Math.max(0, Math.min(1, (x - from) / (to - from)));
+        const off = 5 * modules * Math.sin(2 * Math.PI * share);
+        return data[i - x + Math.round(x - off)];
+      })
+    });
+    Object.assign(SHAPES, { isOn: false });
+    expect(decoder.decode(strayed(0.7))?.value).toBe(TEXT);
+    expect(decoder.decode(strayed(3))).toBeNull();
+  });
+
+  it(`a symbol is laid flat and in no other way, so that one switch leaves the reader with the flat layout alone`, () => {
+    const placed = place(encode({ columns: 6 }), 4);
+    const bent = wrap(placed, 1);
+    const flat = place(encode(), 3, 5, [0, 0.1, 0.1, 0]).image;
+    const compact = place(encode({ compact: true }), 3, 5).image;
+    const readAll = (): (string | undefined)[] =>
+      [flat, compact, bent].map((image) => decoder.decode(image)?.value);
+    Object.assign(SHAPES, { isOn: false });
+    expect(readAll()).toStrictEqual([TEXT, TEXT, undefined]);
+    Object.assign(SHAPES, { isOn: true });
+    expect(readAll()).toStrictEqual([TEXT, TEXT, TEXT]);
   });
 });
 

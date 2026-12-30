@@ -29,19 +29,12 @@ export interface Pdf417DecodeResult extends Pdf417Payload {
 
 const never = (): boolean => false;
 
-/**
- * Decode the codewords of a symbol into what it says.
- *
- * `codewords` are all of them, row by row and without the row indicators: the length, the data, and the check codewords. Put -1 for one that could not be read. Whatever else is not a whole number from 0 to 928 counts as that too. Knowing where the gaps are lets a symbol repair up to twice as many of them, short of the two check codewords that are kept to vouch for the result.
- *
- * The first codeword says how many are not check codewords, and so does the level, and the two have to agree. A level that was misread shows itself there. If it is lower than the true one, nothing else would: what satisfies all the check codewords satisfies the first few of them as well, and the rest would come out as text.
- *
- * Returns `null` for anything unreadable, for symbols that hold settings for a scanner instead of text, and for the ones that are printed along with a linear GS1 barcode. It does so too when `expired` turns true on the way.
- */
-export const decodePdf417 = (
+/** The same as {@link decodePdf417}, for a symbol that may have been read in many ways: what a repair has to leave over is then more by `cost`, in bits. */
+export const decodeCodewords = (
   codewords: ArrayLike<number>,
   errorCorrectionLevel: number,
-  expired: () => boolean = never
+  expired: () => boolean,
+  cost: number
 ): Pdf417DecodeResult | null => {
   const { length } = codewords;
   if (!Number.isInteger(errorCorrectionLevel) || errorCorrectionLevel < 0) {
@@ -64,7 +57,7 @@ export const decodePdf417 = (
   const errors = repairBlock(block, checks, erasures, 0, PDF417_FIELD, expired);
   if (errors < 0) return null;
   const bits = certainty(length, checks, erasures.length, errors, PDF417_FIELD);
-  if (bits < MIN_CERTAINTY || block[0] !== dataLength) return null;
+  if (bits < MIN_CERTAINTY + cost || block[0] !== dataLength) return null;
 
   const payload = readMessage(block, 1, dataLength);
   return (
@@ -75,3 +68,19 @@ export const decodePdf417 = (
     }
   );
 };
+
+/**
+ * Decode the codewords of a symbol into what it says.
+ *
+ * `codewords` are all of them, row by row and without the row indicators: the length, the data, and the check codewords. Put -1 for one that could not be read. Whatever else is not a whole number from 0 to 928 counts as that too. Knowing where the gaps are lets a symbol repair up to twice as many of them, short of the two check codewords that are kept to vouch for the result.
+ *
+ * The first codeword says how many are not check codewords, and so does the level, and the two have to agree. A level that was misread shows itself there. If it is lower than the true one, nothing else would: what satisfies all the check codewords satisfies the first few of them as well, and the rest would come out as text.
+ *
+ * Returns `null` for anything unreadable, for symbols that hold settings for a scanner instead of text, and for the ones that are printed along with a linear GS1 barcode. It does so too when `expired` turns true on the way.
+ */
+export const decodePdf417 = (
+  codewords: ArrayLike<number>,
+  errorCorrectionLevel: number,
+  expired: () => boolean = never
+): Pdf417DecodeResult | null =>
+  decodeCodewords(codewords, errorCorrectionLevel, expired, 0);

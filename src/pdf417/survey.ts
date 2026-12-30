@@ -98,7 +98,7 @@ const PAIRED = 48;
 const MAX_OFF = 0.8;
 
 /** Find where the rows are, from what was read of some of them, some of it wrongly. */
-const mapRows = (sightings: readonly Sighting[]): RowMap | null => {
+export const mapRows = (sightings: readonly Sighting[]): RowMap | null => {
   const seen = sightings
     .map(({ at, pattern, weight }) => ({
       at,

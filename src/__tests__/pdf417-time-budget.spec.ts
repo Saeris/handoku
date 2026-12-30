@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { blur } from "../binarize.js";
+import { followSide } from "../pdf417/ends.js";
 import { PDF417_FIELD } from "../pdf417/field.js";
 import { findGuards, type Guard } from "../pdf417/finder.js";
 import { createPdf417Decoder } from "../pdf417/index.js";
@@ -7,6 +8,7 @@ import type { Sides } from "../pdf417/sides.js";
 import { openSymbol } from "../pdf417/symbol.js";
 import { Votes, decodeVotes } from "../pdf417/votes.js";
 import { repairBlock } from "../qr/reed-solomon.js";
+import { SHAPES } from "../shapes.js";
 import type { BitMatrix, GrayImage } from "../types.js";
 import { randoms } from "./helpers/linear.js";
 import { encodeWithBwip, withRowsOf } from "./helpers/pdf417.js";
@@ -200,6 +202,18 @@ const looksWithinLines = (
   return read().looks - width - height;
 };
 
+/** The pattern that rows start with and the bar after it, all the way down an image. */
+const firstBars = (height: number): GrayImage =>
+  picture(80, height, (x) => x >= 20 && x < 58 && isBar((x - 20) >> 1));
+
+/** How often the clock is looked at while a symbol that does not read is read by its edges. */
+const looksByEdges = (image: GrayImage): number => {
+  const { expired, read } = makeMeter();
+  const reader = openSymbol(image, sidesOf(image), expired);
+  expect(reader?.byEdges()).toBeNull();
+  return read().looks;
+};
+
 /**
  * A viewfinder calls the decoder between frames, so running over its budget is a frozen preview.
  *
@@ -223,11 +237,21 @@ describe(`steps of the PDF417 decoder that take long enough to overrun`, () => {
           expired
         )
     ],
+    // The largest share is to settle a layout on the patterns at the sides, which is a fraction of a millisecond.
     [
-      `reading a symbol by its edges, for each line of it`,
-      1 / 40,
+      `reading a symbol by its edges, for each line of it and each way to lay it flat`,
+      1 / 4,
       ({ watch, expired }) =>
         openSymbol(watch(SPOILT), SIDES, expired)?.byEdges()
+    ],
+    [
+      `reading it over bent shapes, for each of them that is laid`,
+      SHAPES.isOn ? 1 / 20 : 1 / 4,
+      ({ watch, expired }) => {
+        const reader = openSymbol(watch(SPOILT), SIDES, expired);
+        reader?.byEdges();
+        reader?.byShapes();
+      }
     ],
     [
       `reading a symbol by what it looks like, for each row of it`,
@@ -235,9 +259,10 @@ describe(`steps of the PDF417 decoder that take long enough to overrun`, () => {
       ({ watch, expired }) =>
         openSymbol(watch(SPOILT), SIDES, expired)?.byLooks()
     ],
+    // The same, for the pattern of the one side. There is less to read after it, so it is more of the whole.
     [
       `looking for how the rows lean when there is one side to go by`,
-      1 / 50,
+      1 / 4,
       ({ watch, expired }) =>
         openSymbol(watch(SPOILT), { ...SIDES, stop: null }, expired)?.byEdges()
     ],
@@ -271,6 +296,19 @@ describe(`steps of the PDF417 decoder that take long enough to overrun`, () => {
     expect(looksWithinLines(100_000, 1, isBar)).toBeLessThan(5);
   });
 
+  it(`following a side to its end, which can be the length of an image`, () => {
+    const [side] =
+      findGuards(firstBars(400), { swing: 24, thickness: 1 }, never) ?? [];
+    const image = firstBars(60_000);
+    const { expired, read } = makeMeter();
+    const edge = followSide(image, side, expired);
+    expect(edge?.ends[1].at.y).toBeGreaterThan(59_990);
+    expect(read().looks).toBeGreaterThan(100);
+    // And it goes no further than it had come when time was up.
+    const hurried = followSide(image, side, makeMeter(1).expired);
+    expect(hurried?.ends[1].at.y).toBeLessThan(1000);
+  });
+
   it.each([`both sides`, `one side`])(
     `reading a symbol by what it looks like, which stops wherever it is when time is up, with %s`,
     (which) => {
@@ -285,9 +323,9 @@ describe(`steps of the PDF417 decoder that take long enough to overrun`, () => {
       expect(all).toBeGreaterThan(200);
       // While the sides are looked for again, which is before the slowest step of all: working out what every codeword looks like.
       expect(looksFor(45) - 45).toBeLessThanOrEqual(2);
-      // And from first to last. A few more looks are for ways to lean that are not gone into.
+      // And from first to last. A few more looks are callers noticing, and ways to lean that are not gone into.
       for (let stopAt = 1; stopAt < all; stopAt += Math.ceil(all / 12)) {
-        expect(looksFor(stopAt) - stopAt).toBeLessThanOrEqual(4);
+        expect(looksFor(stopAt) - stopAt).toBeLessThanOrEqual(6);
       }
     }
   );
@@ -324,6 +362,42 @@ describe(`work that is not worth starting`, () => {
       expect(patient.decode(image)).toBeNull();
     });
     expect(read().total).toBe(0);
+  });
+
+  it(`is reading between sides that are too close together for what they say is between them`, () => {
+    const claims = withRowsOf(
+      3,
+      encodeWithBwip(`HI`, { eclevel: 4, columns: 30, rows: 12 })
+    );
+    /** The same without most of its codewords, but not without what says how many there are. */
+    const short = (codewords: number): GrayImage => {
+      const [from, to] = [34 + 17 * codewords, claims.width - 35];
+      const isKept = (x: number): boolean => x < from || x >= to;
+      return draw({
+        ...claims,
+        bits: claims.bits.filter((_, i) => isKept(i % claims.width)),
+        width: claims.width - to + from
+      });
+    };
+    expect(looksByEdges(short(20))).toBeGreaterThan(400);
+    expect(looksByEdges(short(0))).toBeLessThan(200);
+  });
+
+  it(`is reading the rest of a symbol once more is missing than error correction can do without, which with one side is so for each of the dozens of ways that it could lie`, () => {
+    const tall = withRowsOf(
+      3,
+      encodeWithBwip(`HI`, {
+        eclevel: 2,
+        fixedeclevel: true,
+        columns: 4,
+        rows: 30
+      })
+    );
+    // One side of it that says what it is, and nothing after but the bar that the next codeword starts with.
+    const bits = tall.bits.filter((_, i) => i % tall.width < 35);
+    const image = draw({ ...tall, bits, width: 35 });
+    // Reading all of it each time takes 1,813.
+    expect(looksByEdges(image)).toBeLessThan(1200);
   });
 
   it(`is reading between sides that are only there by chance, of which there are dozens in any blurred picture of squares or bars`, () => {
