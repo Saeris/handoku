@@ -516,13 +516,18 @@ const searchAlong = (
         const module = Math.abs(before.end - before.start) / ADDRESS_MODULES;
         const most = sights.length > 2 ? MOST_HIDDEN : 3;
         if (line - before.line > Math.max(3 * step, most * module)) {
+          if (expired()) return null;
           close(kind, trails.removeAt(i));
         }
       }
     }
   }
   for (const [kind, trails] of open.entries()) {
-    for (const trail of trails.all) close(kind, trail);
+    for (const trail of trails.all) {
+      // A thousand may be open at the end, and each can take a tenth of a millisecond and more.
+      if (expired()) return null;
+      close(kind, trail);
+    }
   }
   return found;
 };
