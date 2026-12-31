@@ -1,7 +1,7 @@
 {
   "name": "@saeris/handoku",
   "version": "0.2.0",
-  "description": "Zero-dependency QR code, Micro QR, rMQR, Data Matrix, Aztec, MaxiCode, PDF417 and linear barcode (UPC/EAN, Code 128, ITF, Code 39 and more) reader for the browser, workers, and Node.js",
+  "description": "Zero-dependency QR code, Micro QR, rMQR, Data Matrix, Aztec, MaxiCode, PDF417, MicroPDF417 and linear barcode (UPC/EAN, Code 128, ITF, Code 39 and more) reader for the browser, workers, and Node.js",
   "keywords": [
     "qr-code",
     "qrcode",
@@ -14,6 +14,7 @@
     "data-matrix",
     "datamatrix",
     "maxicode",
+    "micropdf417",
     "pdf417",
     "barcode",
     "barcode-reader",
@@ -82,6 +83,13 @@
         "@saeris/handoku-source": "./src/maxicode/index.ts",
         "types": "./dist/maxicode/index.d.mts",
         "default": "./dist/maxicode/index.mjs"
+      }
+    },
+    "./micropdf417": {
+      "import": {
+        "@saeris/handoku-source": "./src/micropdf417/index.ts",
+        "types": "./dist/micropdf417/index.d.mts",
+        "default": "./dist/micropdf417/index.mjs"
       }
     },
     "./microqr": {

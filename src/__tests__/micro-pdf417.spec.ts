@@ -1,0 +1,374 @@
+import { describe, expect, it } from "vite-plus/test";
+import { decodeMicroPdf417 } from "../micropdf417/index.js";
+import { decodeSized } from "../micropdf417/decode-codewords.js";
+import {
+  ADDRESS_PATTERNS,
+  SIZES,
+  addressIn,
+  sizeOf,
+  type Size
+} from "../micropdf417/sizes.js";
+import { randoms } from "./helpers/linear.js";
+import {
+  encodeWithBwip,
+  encodeWithEtiket,
+  sizeIn,
+  symbolOf,
+  withChecks,
+  wordsIn
+} from "./helpers/micro-pdf417.js";
+
+/**
+ * Verified by round trip against two encoders that share no code, bwip-js and etiket.
+ *
+ * One would not do: an encoder and a decoder that misread the standard in the same way agree with each other perfectly.
+ */
+
+const never = (): boolean => false;
+const nameOf = ({ rows, columns }: Size): string => `${rows}x${columns}`;
+const NAMED = SIZES.map((size) => [nameOf(size), size] as const);
+const sizeNamed = (name: string): Size => {
+  const found = SIZES.find((size) => nameOf(size) === name);
+  if (found === undefined) throw new Error(`There is no ${name}`);
+  return found;
+};
+
+const TEXT_MODE = 900;
+const BYTES = 901;
+const DIGITS = 902;
+/** `AB`, as text. */
+const AB = 1;
+
+/** What a symbol says whose data codewords are these, filled up the way encoders do it. */
+const payloadOf = (
+  ...data: readonly number[]
+): ReturnType<typeof decodeMicroPdf417> => {
+  const { rows, columns, checks } = sizeNamed(`26x3`);
+  const filled = [...data];
+  while (filled.length < rows * columns - checks) filled.push(TEXT_MODE);
+  return decodeMicroPdf417(withChecks(filled, checks), columns);
+};
+
+/** Full symbols of a size, each with other letters. */
+const lettersFor = (
+  { rows, columns, checks }: Size,
+  random: () => number
+): number[] => {
+  const count = rows * columns - checks - 1;
+  const words = Array.from(
+    { length: count },
+    () => 30 * Math.floor(26 * random()) + Math.floor(26 * random())
+  );
+  return withChecks([TEXT_MODE, ...words], checks);
+};
+
+/** Change so many codewords to something else, or leave them out. */
+const damage = (
+  codewords: readonly number[],
+  count: number,
+  random: () => number,
+  isGap = false
+): number[] => {
+  const damaged = [...codewords];
+  const places = new Set<number>();
+  while (places.size < count) {
+    places.add(Math.floor(random() * damaged.length));
+  }
+  for (const at of places) {
+    damaged[at] = isGap
+      ? -1
+      : (damaged[at] + 1 + Math.floor(random() * 928)) % 929;
+  }
+  return damaged;
+};
+
+/** Where a pattern changes from dark to light or back. */
+const edgesOf = (modules: readonly number[]): number[] =>
+  modules.flatMap((module, i) =>
+    i > 0 && module !== modules[i - 1] ? [i] : []
+  );
+
+describe(`the sizes of a MicroPDF417 symbol`, () => {
+  it.each(NAMED)(
+    `reads %s as an encoder drew it, down to the last module of its address patterns`,
+    (name, size) => {
+      const matrix = encodeWithBwip(`HI`, { version: name });
+      const words = wordsIn(matrix);
+      expect(decodeMicroPdf417(words, size.columns)?.value).toBe(`HI`);
+      // The helper draws from the tables of the decoder, so this holds the two against each other.
+      expect(symbolOf(words, size)).toStrictEqual(matrix);
+    }
+  );
+
+  it(`reads as many codewords as each size has and no other number, because the number of check codewords follows from it alone`, () => {
+    for (let columns = 0; columns <= 5; columns++) {
+      const known = SIZES.filter((size) => size.columns === columns).map(
+        ({ rows }) => rows * columns
+      );
+      for (let count = 0; count <= 200; count++) {
+        const size = sizeOf(count, columns);
+        expect(size !== undefined).toBe(known.includes(count));
+      }
+    }
+    const { columns, checks } = sizeNamed(`14x2`);
+    const words = lettersFor(sizeNamed(`14x2`), randoms(1));
+    expect(checks).toBe(9);
+    expect(decodeMicroPdf417(words, columns)).not.toBeNull();
+    expect(decodeMicroPdf417(words.slice(0, -1), columns)).toBeNull();
+    // There is a size of one column with as many codewords, but none of three.
+    expect(decodeMicroPdf417(words, 3)).toBeNull();
+  });
+
+  it(`has no size whose rows are all among those of another by their address patterns, because the codewords of a small symbol with nothing after them are sound in a large one with as many to check them, and make other text`, () => {
+    const roles = [`left`, `middle`, `right`] as const;
+    /** Which row of one size the first row of another has the patterns of, if all three say the same. */
+    const rowIn = (one: Size, other: Size): number | null => {
+      const rows = roles.map(
+        (role) => (other.first[role] - one.first[role] + 52) % 52
+      );
+      return new Set(rows).size === 1 ? rows[0] : null;
+    };
+    let shared = 0;
+    for (const size of SIZES) {
+      const words = lettersFor(size, randoms(size.rows));
+      for (const other of SIZES) {
+        if (other === size || other.columns !== size.columns) continue;
+        const from = rowIn(other, size);
+        if (from === null) continue;
+        shared++;
+        expect(from + size.rows).toBeGreaterThan(other.rows);
+        // What a grid of the wrong size would read, with the rows where the patterns say they are.
+        const seen = Array.from(
+          { length: other.rows * other.columns },
+          (_, i) => words[i - from * size.columns] ?? -1
+        );
+        expect(decodeMicroPdf417(seen, other.columns)).toBeNull();
+      }
+    }
+    expect(shared).toBeGreaterThan(20);
+    // This is what would happen.
+    const [small, large] = [sizeNamed(`11x1`), sizeNamed(`14x1`)];
+    expect(small.checks).toBe(large.checks);
+    const words = lettersFor(small, randoms(1));
+    const longer = [...words, -1, -1, -1];
+    expect(decodeSized(longer, large, never, 0)?.value).not.toBe(
+      decodeMicroPdf417(words, 1)?.value
+    );
+  });
+
+  it(`has address patterns of which neighbours differ by one edge that moves one module, because a line that runs from one row into the next must see one of the two`, () => {
+    for (const table of Object.values(ADDRESS_PATTERNS)) {
+      for (const [i, modules] of table.entries()) {
+        const edges = edgesOf(modules);
+        const next = edgesOf(table[(i + 1) % table.length]);
+        expect(edges).toHaveLength(5);
+        const moved = edges.map((edge, at) => Math.abs(edge - next[at]));
+        expect(moved.toSorted((a, b) => a - b)).toStrictEqual([0, 0, 0, 0, 1]);
+      }
+    }
+  });
+
+  it(`never have the patterns of another size of as many columns at both sides of a first row`, () => {
+    for (const columns of [1, 2, 3, 4]) {
+      const starts = SIZES.filter((size) => size.columns === columns).map(
+        (size) =>
+          ([`left`, `right`] as const)
+            .map((role) => addressIn(size, role, 0).join(``))
+            .join(` `)
+      );
+      expect(new Set(starts).size).toBe(starts.length);
+    }
+  });
+});
+
+describe(`what a MicroPDF417 symbol says`, () => {
+  const TEXTS = [
+    `A`,
+    `Hello, World 1234567890123`,
+    `lower UPPER 12;34 "x" {y}`,
+    `0012345678901234567890123456789012345678901234567890123456789`,
+    `Straße é £`
+  ];
+
+  it.each(TEXTS)(`is the same as both encoders were given: %s`, (text) => {
+    for (const matrix of [encodeWithBwip(text), encodeWithEtiket(text)]) {
+      const { columns } = sizeIn(matrix);
+      expect(decodeMicroPdf417(wordsIn(matrix), columns)).toMatchObject({
+        value: text,
+        textComplete: true,
+        isLinked: false,
+        symbologyIdentifier: `]L2`
+      });
+    }
+  });
+
+  it(`is refused where the data does not say how it is packed, because encoders and readers do not agree on what it starts as`, () => {
+    expect(payloadOf(AB, AB)).toBeNull();
+    expect(payloadOf(TEXT_MODE, AB, AB)?.value).toBe(`ABAB`);
+    expect(payloadOf(BYTES, 65, 66)?.value).toBe(`AB`);
+  });
+
+  it(`takes the character set that is declared, before a way of packing or after it`, () => {
+    // 927 and then 7 is Cyrillic.
+    expect(payloadOf(927, 7, BYTES, 0xb0, 0xb1)?.value).toBe(`АБ`);
+    expect(payloadOf(BYTES, 927, 7, 0xb0, 0xb1)?.value).toBe(`АБ`);
+  });
+
+  it(`says which part of a message it is, which PDF417 has the same codewords for`, () => {
+    expect(payloadOf(TEXT_MODE, AB, 928, 111, 100, 17, 53, 922)).toMatchObject({
+      value: `AB`,
+      structuredAppend: { index: 0, isLast: true }
+    });
+  });
+
+  // The digits 1 and 2 with a 1 in front of them, which is how numbers are written.
+  const TWELVE = 112;
+  it.each([
+    [903, [AB], `AB`, `]L3`, { position: 1 }, false],
+    [904, [TWELVE], `12`, `]L3`, { position: 1 }, false],
+    [906, [AB], `AB`, `]L3`, { position: 1 }, true],
+    [907, [TWELVE], `12`, `]L3`, { position: 1 }, true],
+    [908, [AB], `AB`, `]L4`, { position: 2, applicationIndicator: `A` }, false],
+    [
+      909,
+      [TWELVE],
+      `12`,
+      `]L4`,
+      { position: 2, applicationIndicator: `12` },
+      false
+    ],
+    [910, [AB], `AB`, `]L5`, undefined, false],
+    [911, [TWELVE], `12`, `]L5`, undefined, false]
+  ] as const)(
+    `stands in for a linear barcode if it starts with %i, and says for which kind, because a scanner has to announce it as that`,
+    (first, data, value, symbologyIdentifier, fnc1, isLinked) => {
+      const payload = payloadOf(first, ...data);
+      expect(payload).toMatchObject({ value, symbologyIdentifier, isLinked });
+      expect(payload?.fnc1).toStrictEqual(fnc1);
+    }
+  );
+
+  it(`is refused if FNC1 is to be in the second position and neither a letter nor two digits come before it`, () => {
+    expect(payloadOf(909, 11)).toBeNull();
+    // A semicolon, which is in the set for punctuation.
+    expect(payloadOf(908, 28 * 30 + 25, 0)).toBeNull();
+  });
+
+  it(`has the header and the end put back that 916 and 917 stand for, because software looks for them`, () => {
+    const five = payloadOf(916, TWELVE);
+    expect(five?.value).toBe(`[)>\u001E05\u001D12\u001E\u0004`);
+    expect(new TextDecoder().decode(five?.bytes)).toBe(five?.value);
+    // They are in the text and in the bytes, and in no segment, because the symbol does not hold them.
+    expect(five?.segments).toMatchObject([
+      { mode: `numeric`, bytes: Uint8Array.of(49, 50) }
+    ]);
+    // Codes for digits, because it starts in the set that has them.
+    const six = payloadOf(917, 1 * 30 + 2, 903, 3 * 30 + 4);
+    expect(six?.value).toBe(`[)>\u001E06\u001D12\u001D34\u001E\u0004`);
+    expect(six?.symbologyIdentifier).toBe(`]L2`);
+  });
+
+  it.each([905, 912, 914, 915, 918, 920, 921])(
+    `is refused if it starts with %i, whose data is packed in a way that would come out as other text`,
+    (first) => {
+      expect(payloadOf(first, AB, AB)).toBeNull();
+      expect(payloadOf(first, TEXT_MODE, AB)).toBeNull();
+      expect(payloadOf(first, DIGITS, TWELVE)).toBeNull();
+    }
+  );
+
+  it(`leaves GS1 separators alone outside of format 06, where 903 in the middle means nothing`, () => {
+    expect(payloadOf(TEXT_MODE, AB, 903, AB)).toBeNull();
+  });
+});
+
+describe(`error correction in a MicroPDF417 symbol`, () => {
+  it.each(NAMED)(
+    `repairs half as many wrong codewords in %s as it has to check them, and all but two of them if they are only missing`,
+    (_, size) => {
+      const random = randoms(size.rows * size.columns);
+      const { columns, checks } = size;
+      const words = lettersFor(size, random);
+      const text = decodeMicroPdf417(words, columns)?.value;
+      expect(text).toBeDefined();
+      const wrong = damage(words, checks >> 1, random);
+      expect(decodeMicroPdf417(wrong, columns)?.value).toBe(text);
+      const torn = damage(words, checks - 2, random, true);
+      expect(decodeMicroPdf417(torn, columns)?.value).toBe(text);
+      // One more, and random codewords would pass once in 929 tries.
+      const more = damage(words, checks - 1, random, true);
+      expect(decodeMicroPdf417(more, columns)).toBeNull();
+    }
+  );
+
+  it(`has to leave over what a guess costs on top of that, in every size, and none is so small that a guess cannot be read`, () => {
+    for (const size of SIZES) {
+      const random = randoms(size.rows);
+      const words = lettersFor(size, random);
+      const readWith = (gaps: number, cost: number): boolean =>
+        decodeSized(damage(words, gaps, random, true), size, never, cost) !==
+        null;
+      const { checks } = size;
+      expect(readWith(checks - 2, 0)).toBe(true);
+      expect(readWith(checks - 2, 6)).toBe(false);
+      expect(readWith(checks - 3, 6)).toBe(true);
+      expect(readWith(checks - 3, 12)).toBe(false);
+    }
+  });
+
+  it(`gives no text for random codewords, nor other text for what is damaged past repair`, () => {
+    const random = randoms(9);
+    for (let i = 0; i < 6000; i++) {
+      const size = SIZES[i % SIZES.length];
+      const { rows, columns, checks } = size;
+      const noise = Array.from({ length: rows * columns }, () =>
+        Math.floor(929 * random())
+      );
+      expect(decodeMicroPdf417(noise, columns)).toBeNull();
+      const words = lettersFor(size, random);
+      const spoilt = damage(words, (checks >> 1) + 1, random);
+      expect(decodeMicroPdf417(spoilt, columns)).toBeNull();
+    }
+  });
+
+  it(`cannot make one text of two symbols that lie over each other, because all codewords of a symbol check each other`, () => {
+    const random = randoms(12);
+    for (const size of SIZES) {
+      const { rows, columns } = size;
+      const [one, other] = [lettersFor(size, random), lettersFor(size, random)];
+      const texts = [one, other].map(
+        (words) => decodeMicroPdf417(words, columns)?.value
+      );
+      for (let from = 1; from < rows; from++) {
+        const mixed = [
+          ...one.slice(0, from * columns),
+          ...other.slice(from * columns)
+        ];
+        const value = decodeMicroPdf417(mixed, columns)?.value;
+        expect([...texts, undefined]).toContain(value);
+      }
+    }
+  });
+
+  it.each([929, 1e6, 3.7, Number.NaN])(
+    `takes %d for a codeword that was not read, because as a wrong one it would use up two check codewords`,
+    (codeword) => {
+      const size = sizeNamed(`14x2`);
+      const words = lettersFor(size, randoms(3));
+      const spoilt = words.map((one, i) =>
+        i < size.checks - 2 ? codeword : one
+      );
+      expect(decodeMicroPdf417(spoilt, 2)).toStrictEqual(
+        decodeMicroPdf417(words, 2)
+      );
+    }
+  );
+
+  it(`stops when it is told that time is up`, () => {
+    const size = sizeNamed(`44x4`);
+    const random = randoms(2);
+    const spoilt = damage(lettersFor(size, random), 20, random);
+    expect(decodeMicroPdf417(spoilt, 4)).not.toBeNull();
+    expect(decodeMicroPdf417(spoilt, 4, () => true)).toBeNull();
+  });
+});

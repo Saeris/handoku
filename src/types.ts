@@ -53,7 +53,7 @@ export interface Point {
  * lookup against a product database wants to know it has a GTIN-12 rather than
  * a GTIN-13.
  *
- * The three `databar` names are this package's own, because the BarcodeDetector specification has none for them. There are no others for the stacked kinds: a symbol printed on several rows has the name of the same symbol on one. `micro_qr_code`, `rm_qr_code` and `maxi_code` are not in the specification either, and are what the ZXing-based polyfills of that API use.
+ * The three `databar` names are this package's own, because the BarcodeDetector specification has none for them. There are no others for the stacked kinds: a symbol printed on several rows has the name of the same symbol on one. `micro_qr_code`, `rm_qr_code` and `maxi_code` are not in the specification either, and are what the ZXing-based polyfills of that API use. `micro_pdf417` is not in it either, and is spelled like those.
  */
 export type BarcodeFormat =
   | `qr_code`
@@ -62,6 +62,7 @@ export type BarcodeFormat =
   | `data_matrix`
   | `aztec`
   | `pdf417`
+  | `micro_pdf417`
   | `maxi_code`
   | `ean_13`
   | `ean_8`
@@ -315,6 +316,14 @@ export interface Pdf417Payload {
   readonly structuredAppend?: Pdf417StructuredAppend;
 }
 
+/** What a MicroPDF417 symbol says. The counterpart of {@link Pdf417Payload}, whose ways of packing and of splitting a message it shares. */
+export interface MicroPdf417Payload extends Pdf417Payload {
+  /** Set if the symbol says that it stands in for a GS1-128 barcode, or for a Code 128 with FNC1 in the second position. */
+  readonly fnc1?: QrFnc1;
+  /** Whether the symbol says that it goes with a linear barcode next to it, which holds the rest of the message. */
+  readonly isLinked: boolean;
+}
+
 /** A symbol's place in a message split across up to 8 symbols. */
 export interface MaxiCodeStructuredAppend {
   /** Zero-based position of this symbol. */
@@ -384,7 +393,7 @@ export interface DecodedSymbol extends Partial<
   /**
    * Where the symbol is, in pixels of the image passed in.
    *
-   * For a QR symbol, the four outer corners of its outline, without the quiet zone. They run clockwise as seen in the image and start at the symbol's own top-left, the corner between its other two finders, so a symbol that is upside down starts at the bottom right of the image. A Data Matrix is the same, with the top-left the end of its solid left edge that is not the corner of the two. So is an Aztec symbol, with the top-left the corner nearest the one of its orientation marks that is dark all through, and a Micro QR or an rMQR, with the top-left the corner that has the finder. And so is a PDF417 symbol, with the top-left where its first row starts. A MaxiCode symbol's are the corners of its rows and columns, from the one before its first module.
+   * For a QR symbol, the four outer corners of its outline, without the quiet zone. They run clockwise as seen in the image and start at the symbol's own top-left, the corner between its other two finders, so a symbol that is upside down starts at the bottom right of the image. A Data Matrix is the same, with the top-left the end of its solid left edge that is not the corner of the two. So is an Aztec symbol, with the top-left the corner nearest the one of its orientation marks that is dark all through, and a Micro QR or an rMQR, with the top-left the corner that has the finder. And so are a PDF417 and a MicroPDF417 symbol, with the top-left where the first row starts. A MaxiCode symbol's are the corners of its rows and columns, from the one before its first module.
    *
    * A linear symbol's run clockwise too, but start from the corner nearest the image's top left, whichever way up the symbol is.
    */
