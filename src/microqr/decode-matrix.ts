@@ -163,6 +163,8 @@ interface Aid {
   readonly unreliable?: Float32Array;
   /** To try them as if something lay over the symbol. */
   readonly attempts?: Attempts;
+  /** What a repair has to leave over beyond {@link MIN_CERTAINTY}, in bits, if this is one of many ways to read the symbol. */
+  readonly cost?: number;
 }
 
 const never = (): boolean => false;
@@ -205,7 +207,7 @@ const readBlock = (
 export const decodeData = (
   soft: Float32Array,
   format: Format,
-  { unreliable, attempts }: Aid = {},
+  { unreliable, attempts, cost = 0 }: Aid = {},
   expired: () => boolean = never
 ): MicroQrDecodeResult | null => {
   const { shape, mask } = format;
@@ -229,7 +231,9 @@ export const decodeData = (
     const errors = repairBlock(block, checks, erasures, reserved);
     if (errors < 0) continue;
     const bits = certainty(words.length, checks, erasures.length, errors);
-    if (bits < MIN_CERTAINTY && version !== `M1`) continue;
+    // An M1 can only be read whole and has 16 bits even then, which is let pass once and not for one guess after another.
+    const isWholeM1 = version === `M1` && cost === 0;
+    if (bits < MIN_CERTAINTY + cost && !isWholeM1) continue;
     const result = readBlock(block, format);
     if (result !== null) return result;
   }

@@ -81,7 +81,8 @@ const planOf = keepPlans((size: SymbolSize, deal: number) => {
 const repair = (
   block: Uint8Array,
   checks: number,
-  doubtful: readonly number[]
+  doubtful: readonly number[],
+  least: number
 ): Repair | undefined => {
   // Without the erasures first. They are guesses, and a block that can do without them has more left to vouch for it.
   for (const erasures of doubtful.length === 0 ? [[]] : [[], doubtful]) {
@@ -102,7 +103,7 @@ const repair = (
       errors,
       DATA_MATRIX_FIELD
     );
-    if (bits >= MIN_CERTAINTY) return { codewords, bits };
+    if (bits >= least) return { codewords, bits };
   }
   return undefined;
 };
@@ -113,6 +114,8 @@ interface Aid {
   readonly unreliable?: Uint8Array;
   /** To try them as if something lay over the symbol. */
   readonly attempts?: Attempts;
+  /** What a repair has to leave over beyond {@link MIN_CERTAINTY}, in bits, if this is one of many ways to read the symbol. */
+  readonly cost?: number;
   readonly expired?: () => boolean;
 }
 
@@ -122,7 +125,7 @@ const never = (): boolean => false;
 export const decodeModules = (
   bits: Uint8Array,
   size: SymbolSize,
-  { unreliable, attempts, expired = never }: Aid
+  { unreliable, attempts, cost = 0, expired = never }: Aid
 ): DataMatrixDecodeResult | null => {
   const modules = placement(size);
   const codewords = new Uint8Array(modules.length / 8);
@@ -135,6 +138,7 @@ export const decodeModules = (
 
   const { dataCodewords, blocks: count } = size;
   const checks = size.checkCodewords / count;
+  const least = MIN_CERTAINTY + cost;
   for (const [deal, blockOf] of interleavings(size).entries()) {
     const members = Array.from({ length: count }, (): number[] => []);
     for (let i = 0; i < codewords.length; i++) members[blockOf(i)].push(i);
@@ -146,12 +150,12 @@ export const decodeModules = (
       const doubtful = Array.from(positions.keys()).filter(
         (at) => isDoubtful[positions[at]] === 1
       );
-      repairs[i] = repair(blocks[i], checks, doubtful);
+      repairs[i] = repair(blocks[i], checks, doubtful, least);
     }
     const plan = planOf(size, deal);
     const means = { checks, field: DATA_MATRIX_FIELD, least: MIN_CERTAINTY };
     const isRepaired =
-      repairBeside(blocks, repairs, plan, means, expired) ||
+      repairBeside(blocks, repairs, plan, { ...means, least }, expired) ||
       (attempts !== undefined &&
         repairCovered(blocks, repairs, plan, means, attempts, expired));
     if (!isRepaired) continue;

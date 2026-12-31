@@ -287,32 +287,6 @@ export const refineFinder = (
   start: Omit<Pose, "score">
 ): Pose => climb(image, FINDER, FINDER_FLOOR, start, FINDER_SEARCH);
 
-/** Move the pose of a square of modules to where the image shows what is printed on them: 1 for dark, -1 for light and 0 for unknown. The square may be up to ten modules a side, and the pose is that of its middle. */
-export const refineModules = (
-  image: GrayImage,
-  start: Omit<Pose, "score">,
-  side: number,
-  printed: (column: number, row: number) => number
-): Pose => {
-  const offsets = [-0.25, 0.25];
-  const samples = Array.from({ length: side * side }, (_, i) => ({
-    column: i % side,
-    row: Math.trunc(i / side)
-  }))
-    .filter(({ column, row }) => printed(column, row) !== 0)
-    .flatMap(({ column, row }) =>
-      offsets.flatMap((dy) =>
-        offsets.map((dx) => ({
-          x: column + 0.5 - side / 2 + dx,
-          y: row + 0.5 - side / 2 + dy,
-          value: -printed(column, row),
-          weight: 1
-        }))
-      )
-    );
-  return climb(image, templateOf(samples), FINDER_FLOOR, start, FINDER_SEARCH);
-};
-
 /** A pose from the threshold alone: the candidate's centre, its axes pointed at the other two finders. */
 const facing = (
   candidate: FinderCandidate,

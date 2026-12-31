@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { invertGray } from "../binarize.js";
 // The one behind the entry point, which has no check of its own to count.
 import { createRmqrDecoder, type RmqrDecoderOptions } from "../rmqr/decoder.js";
+import { SHAPES } from "../shapes.js";
 import type { GrayImage } from "../types.js";
 import { randoms } from "./helpers/linear.js";
 import {
@@ -11,7 +12,7 @@ import {
   rowsOf,
   scrambleData
 } from "./helpers/rmqr.js";
-import { noise, photograph, render } from "./render.js";
+import { noise, photograph, photographWrapped, render } from "./render.js";
 
 /**
  * What the decoder does with its time, counted in steps. A step is a pass over the image, or as much work on one finder.
@@ -76,6 +77,9 @@ vi.mock(import(`../aztec/finder.js`), async (original) =>
 );
 vi.mock(import(`../aztec/grid.js`), async (original) =>
   timed(await original(), [`settle`, `sample`], true)
+);
+vi.mock(import(`../shapes.js`), async (original) =>
+  timed(await original(), [`settleOutwards`, `sampleGrid`], true)
 );
 
 vi.mock(import(`../qr/soft-modules.js`), async (original) =>
@@ -257,11 +261,12 @@ describe(`the time that the rMQR decoder takes`, () => {
     });
 
     it(`on a finder whose symbol was followed to its far end, because no other way of lying can be right as well`, () => {
-      // Going round once more for the other format field takes 44.
-      expect(workOn(SPOILT, { polarity }).steps(`settle`)).toBeLessThan(25);
+      // Going round once more for the other format field takes 39.
+      const { steps } = workOn(SPOILT, { polarity });
+      expect(steps(`settleOutwards`)).toBeLessThan(28);
     });
 
-    it(`on following the same strip twice, because the modules round a finder say the same once blur is taken out`, () => {
+    it(`on laying a grid over the same strip twice, because the modules round a finder say the same once blur is taken out`, () => {
       const long = formatNamed(`R7x139`, `M`);
       const matrix = scrambleData(encodeWithBwip(`42`, long), long, randoms(9));
       // Cut off, so that nothing says that the far end was found.
@@ -269,13 +274,22 @@ describe(`the time that the rMQR decoder takes`, () => {
         rowsOf(matrix).map((row) => row.slice(0, 60)),
         4
       );
-      // Twice takes 135.
-      expect(workOn(image, { polarity }).steps(`settle`)).toBeLessThan(100);
+      // Twice takes 102.
+      const { steps } = workOn(image, { polarity });
+      expect(steps(`settleOutwards`)).toBeLessThan(80);
     });
 
     it(`on following edges that are only right about the paper beside them, because there is paper beside anything narrow`, () => {
-      // With the paper counted it is 39.
-      expect(workOn(FIELDLESS, { polarity }).steps(`settle`)).toBeLessThan(33);
+      // Its first columns are a strip's and the rest is not, with room for the longest.
+      const random = randoms(4);
+      const start = withoutField(MODULES).map((row) =>
+        Array.from({ length: 139 }, (_, x) =>
+          x < 15 ? row[x] : random() < 0.5
+        )
+      );
+      const { steps } = workOn(drawn(start, 4), { polarity });
+      // With the paper counted it is 22.
+      expect(steps(`settleOutwards`)).toBeLessThan(18);
     });
 
     it(`on looking for a far end that would be outside of the image`, () => {
@@ -283,8 +297,9 @@ describe(`the time that the rMQR decoder takes`, () => {
       const matrix = scrambleData(encodeWithBwip(`42`, long), long, randoms(9));
       const start = rowsOf(matrix).map((row) => row.slice(0, 30));
       const image = drawn(withoutField(start), 4);
-      // Going on to the longest size takes 27.
-      expect(workOn(image, { polarity }).steps(`settle`)).toBeLessThan(25);
+      // Going on to the longest size takes 22.
+      const { steps } = workOn(image, { polarity });
+      expect(steps(`settleOutwards`)).toBeLessThan(18);
     });
 
     it(`on laying paper round a large image, though it is oblong, because no encoder writes a symbol that large and it is another pass at every scale`, () => {
@@ -300,7 +315,8 @@ describe(`the time that the rMQR decoder takes`, () => {
       const { steps } = workOn(render(encodeQR(`QR 5`, { version: 5 }), 4), {
         polarity
       });
-      expect(steps(`settle`)).toBeLessThan(80);
+      // Without a look at the first columns by themselves it takes 72.
+      expect(steps(`settleOutwards`)).toBeLessThan(55);
     });
 
     it(`on a finder with no paper on two sides of it, because it is in the middle of something else and could be read in eight ways`, () => {
@@ -334,7 +350,23 @@ describe(`the time that the rMQR decoder takes`, () => {
 describe(`the certainty that the rMQR decoder asks for`, () => {
   it(`goes up each time the modules round one finder are read again, because each is another chance for random ones to pass`, () => {
     const { readings } = workOn(SPOILT, { polarity: `dark-on-light` });
-    // As they are and with blur taken out, on a flat grid and on a bent one.
-    expect(readings).toStrictEqual([0, 1, 2, 3]);
+    // As they are and with blur taken out, on a flat grid. What is read through a bent one counts for more.
+    expect(readings.filter((count) => count < 63)).toStrictEqual([0, 1]);
   });
+
+  it.runIf(SHAPES.isOn)(
+    `is that of 64 readings from the first bent grid on, because its shape is a guess and there are more to come`,
+    () => {
+      const image = photographWrapped(MODULES, {
+        module: 4,
+        way: 0,
+        turn: 0.6
+      });
+      const { readings } = workOn(image, { polarity: `dark-on-light` });
+      const bent = readings.filter((count) => count > 9);
+      expect(bent.length).toBeGreaterThan(1);
+      expect(Math.min(...bent)).toBe(63);
+      expect(readings.length).toBeLessThan(63);
+    }
+  );
 });

@@ -4,14 +4,12 @@ import { findShapes } from "../datamatrix/contours.js";
 import { findLegs } from "../datamatrix/finder.js";
 import {
   gridThrough,
-  knownModules,
   placeGrid,
   settleGrid,
   type Corners
 } from "../datamatrix/grid.js";
 import { SYMBOL_SIZES } from "../datamatrix/sizes.js";
 import { followTiming } from "../datamatrix/timing.js";
-import { bendToFinder, bendToModules, flatWarp } from "../datamatrix/warp.js";
 import type { BitMatrix, GrayImage } from "../types.js";
 import { encodeWithBwip } from "./helpers/data-matrix.js";
 import { noise, photograph } from "./render.js";
@@ -102,7 +100,6 @@ const sizeOf = (side: number) => {
   return size;
 };
 const SIZE = sizeOf(SIDE);
-const KNOWN = knownModules(SIZE);
 const gridOf = (corners: Corners) => {
   const grid = gridThrough(SIZE, corners);
   if (grid === null) throw new Error(`The corners are not a quadrilateral`);
@@ -110,9 +107,6 @@ const gridOf = (corners: Corners) => {
 };
 const GRID = gridOf(CORNERS);
 const FIT = { corners: CORNERS, grid: GRID, score: 0 };
-/** Nodes the grid is bent at, along a side of it. */
-const NODES = flatWarp(SIZE).nodesAcross;
-const SOFT = Float32Array.from(symbol.bits, (bit) => bit * 2 - 1);
 
 /** How many times over an outline is read while the legs along a comb are looked for. */
 const passesOver = (teeth: number): number => {
@@ -167,33 +161,6 @@ describe(`steps of the Data Matrix decoder that take long enough to overrun`, ()
       1 / 8,
       ({ watchImage, expired }) =>
         settleGrid(watchImage(IMAGE), SIZE, FIT, 200, expired)
-    ],
-    [
-      `bending a grid to the finder, at every node along the edges`,
-      1 / NODES,
-      ({ watchImage, expired }) =>
-        bendToFinder(
-          watchImage(IMAGE),
-          SIZE,
-          GRID,
-          KNOWN,
-          { top: null, right: null },
-          expired
-        )
-    ],
-    [
-      `bending a grid to the modules, at every node`,
-      3 / NODES ** 2,
-      ({ watchImage, expired }) =>
-        bendToModules(
-          watchImage(IMAGE),
-          SIZE,
-          GRID,
-          flatWarp(SIZE),
-          SOFT,
-          KNOWN,
-          expired
-        )
     ]
   ])(`%s`, (_, share, run) => {
     const patient = makeMeter();
@@ -222,50 +189,5 @@ describe(`steps of the Data Matrix decoder that take long enough to overrun`, ()
 
   it(`does not go through a whole outline again for every tooth of a comb, which took seconds on a ruled page`, () => {
     expect(passesOver(200)).toBeLessThan(2 * passesOver(50));
-  });
-});
-
-describe(`numbers that are not numbers`, () => {
-  it(`do not send a node back and forth for ever, because nothing looks at the clock there`, () => {
-    let reads = 0;
-    const image: GrayImage = {
-      ...IMAGE,
-      get width() {
-        // A loop with no end cannot be timed out from outside, so it is broken from inside.
-        if (++reads > 1e6) throw new Error(`It would never have ended`);
-        return IMAGE.width;
-      }
-    };
-    const lost = flatWarp(SIZE);
-    lost.dx.fill(Number.NaN);
-    expect(
-      bendToModules(image, SIZE, GRID, lost, SOFT, KNOWN, never)
-    ).not.toBeNull();
-  });
-
-  it(`do not come of a boundary on the horizon of the grid, where no module can be`, () => {
-    // In perspective, the columns close in on x = 10 and never reach it.
-    const grid = {
-      a11: 1,
-      a12: 0,
-      a13: 0.1,
-      a21: 0,
-      a22: 1,
-      a23: 0,
-      a31: 0,
-      a32: 0,
-      a33: 1
-    };
-    const horizon = Array.from({ length: SIDE - 1 }, () => ({ x: 10, y: 5 }));
-    const warp = bendToFinder(
-      IMAGE,
-      SIZE,
-      grid,
-      KNOWN,
-      { top: horizon, right: horizon },
-      never
-    );
-    expect(warp?.dx.every(Number.isFinite)).toBe(true);
-    expect(warp?.dy.every(Number.isFinite)).toBe(true);
   });
 });

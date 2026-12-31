@@ -335,7 +335,7 @@ describe(`symbols that are partly covered`, () => {
     const size = matrix.length;
     const soft = softly(coveredBy([13, 11, 15, 15], matrix.flat(), size));
     const readQr = (expired: () => boolean): string | undefined =>
-      decodeSoft(soft, size, new Map(), expired)?.payload.value;
+      decodeSoft(soft, size, new Map(), expired)?.value;
     expect(readQr(() => false)).toBe(`HANDOKU`);
     expect(readQr(() => true)).toBe(`HANDOKU`);
 
@@ -358,7 +358,7 @@ describe(`symbols that are partly covered`, () => {
       const read = (stopAt: number): string | undefined => {
         let looks = 0;
         const expired = (): boolean => ++looks >= stopAt;
-        return decodeSoft(soft, size, new Map(), expired)?.payload.value;
+        return decodeSoft(soft, size, new Map(), expired)?.value;
       };
       expect(read(Infinity)).toBe(`HANDOKU`);
       // The first look is for the one block that error correction could not repair by itself.

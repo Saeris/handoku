@@ -58,9 +58,9 @@ The review also led to a second case, which is mended as well. In a full M3-M wh
 2. **Find finder patterns** with the search the QR decoder uses, those that stand out most first.
 3. **Outline one**, by going out from the middle in 64 directions to the middle of its dark ring, and settle a grid on the finder and the light modules round it. The same finder is found at most scales, and is only gone into again if it settles elsewhere.
 4. **Look round it.** Two sides have to be paper, and the other two have to have the first module of a timing pattern and a format field. Of whatever the field could mean, in all four ways of lying and mirrored, the three with the least damage are tried. If it does not read, blur is taken out and it is looked at again.
-5. **Let the grid out from the finder**, by at most 1.4 times at each step, and settle it on the timing patterns, the format field, the paper round the symbol, and modules being of one colour throughout. Where that goes badly because of blur, it is settled once more on what the modules seem to be.
+5. **Let the grid out from the finder**, by at most 1.4 times at each step, and settle it on the finder, as much of the timing patterns as it has reached, and the paper beside them. Each step ends by lining the grid up with the edges between dark and light, since nothing is printed near the corner opposite the finder, and what is a little off at the finder is far off there.
 6. **Check for paper** on the far sides as well. With a finder in the corner and no paper beyond the far sides it is more likely a piece of something larger.
-7. **Sample and decode**, as the modules look and with blur taken out, and in the end [as if something lay over the symbol](qr-decoder.md#what-lies-over-a-symbol). If it does not read, lay the grid again, and then bend it up to three times.
+7. **Sample and decode**, as the modules look and with blur taken out, and in the end [as if something lay over the symbol](qr-decoder.md#what-lies-over-a-symbol). If it does not read, take it for one that is not flat: grids that curve one way, [from a fixed list](qr-decoder.md#symbols-that-are-not-flat), are let out in the same way, and the best twelve read.
 
 An image without any margin is laid on paper and tried once more, if it is about square and at most a megapixel. Encoders write such files. Only finders in its corners are looked at then.
 
@@ -69,10 +69,10 @@ An image without any margin is laid on paper and tried once more, if it is about
 There are only 17 images to develop on, so most of the work was judged on symbols of our own drawing. Nothing was misread in any run.
 
 - **Accepting an encoder's odd padding** brought the last two of the 17 images, both photographs.
-- **Settling the grid once more on what the modules seem to be**, and taking out blur before a second try, is what reads blurred symbols.
+- **Settling the grid once more on what the modules seem to be**, and taking out blur before a second try, is what read blurred symbols. The first of the two has gone since, and lining the grid up with the edges of the timing patterns does its work.
 - **Laying paper round an image without a margin** reads 79 or 80 of 80 such symbols at 1 to 8 pixels to a module.
 - **Going into each finder once** is for speed alone. The same one used to be tried about 47 times, and an ordinary QR code of version 2 took 0.6 to 1 s without a budget before anything gave up on it. It takes about 0.1 s now.
-- **Tried and taken out again:** letting each step of the grid bow, which read 267 of 490 curved symbols instead of 262 and was not worth 45 more lines; bowing the finder before the format is read, which read no more; and beginning to bend by a whole step, which was worth 5 of the 490 as well.
+- **Tried and taken out again**, while grids were still bent from one side to the other: letting each step of the grid bow, which read 267 of 490 curved symbols instead of 262 and was not worth 45 more lines; bowing the finder before the format is read, which read no more; and beginning to bend by a whole step, which was worth 5 of the 490 as well.
 
 On 1,500 symbols of our own drawing, 100 to a kind, it reads 1,369 and misreads none:
 
@@ -87,9 +87,9 @@ On 1,500 symbols of our own drawing, 100 to a kind, it reads 1,369 and misreads 
 
 Most of those that are covered and not read are past what their error correction can repair, even if every module that is not covered were read correctly.
 
-That was before it guessed at [what lies over a symbol](qr-decoder.md#what-lies-over-a-symbol) and was not drawn again. On other drawings, 100 to a kind, that took those that are partly covered from 48 to 56 and those with a grey disc on them from 65 to 67, and those with the edge of a shadow across them from 59 down to 55. The other fourteen kinds read as they did, or one more, and none was misread.
+That was before it guessed at [what lies over a symbol](qr-decoder.md#what-lies-over-a-symbol) and was not drawn again. On other drawings, 100 to a kind, that took those that are partly covered from 48 to 56 and those with a grey disc on them from 65 to 67, and those with the edge of a shadow across them from 59 down to 55. The other fourteen kinds read as they did, or one more, and none was misread. Then the way it reads [a symbol that is not flat](qr-decoder.md#symbols-that-are-not-flat) changed. Of those 1,700 drawings 1,559 read before that and 1,562 since, and none was misread.
 
-On cylinders at any angle to the symbol it reads 257 of 490: nearly all that go round by half a radian from the middle of the symbol to its edge, about 60 of 98 at 0.8, few at 0.95 and none at 1.1. That is where to go next.
+On cylinders at any angle to the symbol an earlier version read 257 of 490. This one reads all of 40 at half a radian and at 0.65, 36 at 0.8, 26 at 0.95 and 12 at 1.1, where the version before it read 38, 33, 20, 5 and none of the same drawings.
 
 ## Held-out sets
 
@@ -125,7 +125,7 @@ An earlier version of the decoder also read nothing in 9,800 drawings of QR code
 
 The deadline is looked at between steps, and in every loop whose length depends on what is in the image. What is left is a step that is not interrupted, and the longest are thresholding a large image and making it smaller.
 
-Patterns made up to be slow, the worst of four runs on one thread with a budget, and one run without:
+Patterns made up to be slow, the worst of four runs on one thread with a budget, and one run without. All times in this section are of a version before guesses and curved grids, but for those named at the end:
 
 | Pattern                                | 1280x720, 120 ms | 2000x1500, 120 ms | 4000x3000, 120 ms | 1280x720, no budget |
 | -------------------------------------- | ---------------- | ----------------- | ----------------- | ------------------- |
@@ -160,6 +160,8 @@ A sheet of spoilt symbols takes 8 s, whether it has 0.9 or 3 megapixels, because
 | 1280x720, with noise                                 | 18 s         | 7 to 8 s      |
 | 2000x1500, with noise, half of it light on dark      | 50 s         | 19 to 23 s    |
 | 2100x1500, the same with three sizes of module in it | 23 s         | 9 to 13 s     |
+
+The version with curved grids was timed on one spoilt M4 alone. With no budget it took 179 ms where the version before took 112 in the same run, and with 120 ms it went over by up to 5 ms at twelve megapixels, for 19 before.
 
 Larger images, or ones made with more care, may take longer. So for still images set a budget of a second or two and not 0, unless you know what they hold.
 

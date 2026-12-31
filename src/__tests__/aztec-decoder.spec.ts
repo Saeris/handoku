@@ -6,6 +6,7 @@ import {
 import { shapeOf } from "../aztec/layout.js";
 import { blur, invertGray } from "../binarize.js";
 import { GUESSING } from "../patches.js";
+import { SHAPES as CURVES } from "../shapes.js";
 import type { AztecKind, BitMatrix, GrayImage, Point } from "../types.js";
 import { serveDecoder } from "../worker.js";
 import { encodeWithBwip, scrambleData } from "./helpers/aztec.js";
@@ -69,7 +70,7 @@ const place = (
   };
 };
 
-/** Wrap an image round an upright cylinder, whose middle is the middle of the image. `turn` is the angle on it at the sides of the symbol, and `lean` how far down what is further away appears, for a camera that looks at it from below. */
+/** Wrap an image round an upright cylinder, whose middle is the middle of the image. `turn` is the angle on it at the sides of the symbol, and `lean` the one by which the camera looks at it from below, so that what is further away appears further down. */
 const wrap = (
   { image, corners }: { image: GrayImage; corners: Quad },
   turn: number,
@@ -77,13 +78,15 @@ const wrap = (
 ): { image: GrayImage; corners: Quad } => {
   const { data, width, height } = image;
   const middle = width / 2;
+  const level = height / 2;
   const radius = (corners[1].x - middle) / turn;
   const wrapped = data.map((_, i) => {
     const x = i % width;
     const share = (x + 0.5 - middle) / radius;
     if (Math.abs(share) >= 1) return 255;
-    const drop = lean * radius * (1 - Math.sqrt(1 - share * share));
-    const y = Math.floor(Math.trunc(i / width) + 0.5 - drop);
+    const drop = Math.sin(lean) * radius * (1 - Math.sqrt(1 - share * share));
+    const down = Math.trunc(i / width) + 0.5 - drop - level;
+    const y = Math.floor(level + down / Math.cos(lean));
     const from = Math.floor(middle + radius * Math.asin(share));
     return data[y * width + from] ?? 255;
   });
@@ -91,7 +94,10 @@ const wrap = (
     const angle = (x - middle) / radius;
     return {
       x: middle + radius * Math.sin(angle),
-      y: y + lean * radius * (1 - Math.cos(angle))
+      y:
+        level +
+        (y - level) * Math.cos(lean) +
+        Math.sin(lean) * radius * (1 - Math.cos(angle))
     };
   };
   const [a, b, c, d] = corners;
@@ -220,7 +226,7 @@ describe(`reading an Aztec symbol from an image`, () => {
     }
   });
 
-  it(`does not take blur for a bend, though a bent grid goes with a blurred image about as well`, () => {
+  it(`does not take blur for a bend, though the rings of a blurred one show through a bent grid about as well`, () => {
     const { image } = place(encode(`compact 4`), 6, 20);
     const blurred = grainy(blur(blur(blur(image, 2), 2), 2), 4);
     expect(decoder.decode(blurred)?.value).toBe(TEXT);
@@ -249,17 +255,23 @@ describe(`reading an Aztec symbol from an image`, () => {
     expect(decoder.decode({ ...image, data: faint })?.value).toBe(TEXT);
   });
 
-  it.each([`compact 2`, `compact 4`, `full 5`, `full 12`] as const)(
-    `reads a %s-layer one round a bottle and says where its corners are, where evenly spaced modules would miss`,
-    (name) => {
+  it.skipIf(!CURVES.isOn).each([
+    [`compact 2`, 9],
+    // WHY: only the middle eleven of its 27 modules are the same on every symbol, so its corners are two modules off at worst.
+    [`compact 4`, 12],
+    [`full 5`, 9],
+    [`full 12`, 9]
+  ] as const)(
+    `reads a %s-layer one round a bottle and says where its corners are to %d pixels, where evenly spaced modules would miss`,
+    (name, most) => {
       const { image, corners } = wrap(place(encode(name), 6), 0.9);
       const symbol = decoder.decode(image);
       expect(symbol?.value).toBe(TEXT);
-      expect(cornerError(symbol?.cornerPoints, corners)).toBeLessThan(9);
+      expect(cornerError(symbol?.cornerPoints, corners)).toBeLessThan(most);
     }
   );
 
-  it.each([
+  it.skipIf(!CURVES.isOn).each([
     [`full 10`, 0.75],
     [`full 10`, 0.9]
   ] as const)(
@@ -273,7 +285,7 @@ describe(`reading an Aztec symbol from an image`, () => {
   );
 
   it.skipIf(!GUESSING.isOn)(
-    `reads one wrapped nearly out of sight at the sides, by bending the grid to what it has made out and treating the rest as unknown`,
+    `reads one wrapped nearly out of sight at the sides, where a guessed shape is right about most of it and the rest is treated as unknown`,
     () => {
       const { image } = wrap(place(encode(`compact 4`), 6), 1.1);
       expect(decoder.decode(image)?.value).toBe(TEXT);

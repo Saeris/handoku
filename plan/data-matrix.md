@@ -53,7 +53,7 @@ All of that is error correction alone, which is what `decodeDataMatrix` does. Th
 3. **Follow the two alternating edges**, by sweeping a ray from the end of each solid one and keeping the direction in which the alternation goes on longest. The number of changes is the size, and the two edges place the far corner. One of them has to be followed to its end.
 4. **Fit a grid** for up to four likely sizes, moving corners and whole sides for as long as neighbours that must be one dark and one light differ more. Roughly first, and finely only for sizes that could still win.
 5. **Sample, judge each module against its neighbourhood, and check the finder.** No more than 12% of its modules may have the wrong colour: 4 of 36 in a 10x10, 7 of 60 in a 16x16. Only then is it decoded, as the modules look and with blur taken out, and in the end [as if something lay over it](qr-decoder.md#what-lies-over-a-symbol).
-6. **If it does not read, bend the grid** to the counted boundaries and the finder, and from there inwards, up to four times.
+6. **If it does not read, take it for one that is not flat**, once everything else in this view of the image has been read flat. Grids that curve one way are laid by the corners, the counted boundaries and the finder, [from a fixed list](qr-decoder.md#symbols-that-are-not-flat), and the best four read. No more than 5% of the finder may have the wrong colour through one of those, because the best of many grids makes a wrong finder look right: with 12%, a 10x10 to 14x14 with a solid line where an alternating edge belongs was read.
 7. **A square gets one more try, mirrored.** A mirrored rectangle shows itself by lying the wrong way.
 
 Shapes and hulls were chosen because a published comparison found that connected shapes did best on laser-marked metal, and because they did well from the start: 242 of the 266 development symbols on the first complete run, and 102 of Karrach's 111 on the second. No other way of finding the solid edges was built, so there is no figure of ours to compare it with.
@@ -69,6 +69,12 @@ A run is all 266 symbols of the development sets, with no time budget.
 | Outlines as well as hulls, whole sides moved together, and the grid bent                       | 255  | 0       | 237 ms, 14.3 s |
 | Rough fit first, on fewer points                                                               | 255  | 0       | 84 ms, 5.0 s   |
 | An edge has to be followed to its end; hopeless grids dropped sooner; large images start small | 254  | 0       | 41 ms, 1.1 s   |
+
+Since then the grid is no longer bent module by module. In the 214 symbols of the first two sets it read 205 before that and 206 since, with no limit, and 188 and 194 within 120 ms, on four threads that had decoded a few images before. All 266 were scored again too: 255 read and none was misread, where 254 did before.
+
+**Within 120 ms the bench finds less than before, because its threads start cold.** It shares the 266 out over 16 threads, so each decodes some thirteen images, all of them while the engine is still compiling, and there is more code to compile than there was. Twelve runs read 177 at the mean where the version before read 189, and 182 if the corners are not [looked for](qr-decoder.md#symbols-that-are-not-flat). Once a thread is warm it is the other way round. With every thread having decoded its images twice beforehand it read 228 for 221 in six runs, and with four threads and so four times as many images to each 235 for 230. So on a device that decodes one image and stops, a Data Matrix may run out of time more often than before, and in a camera loop less often.
+
+**What it reads less of** is a symbol that curves and was also printed longer one way. See [the drawings](qr-decoder.md#symbols-that-are-not-flat).
 
 The first two runs listed three misreads, all the same label with its line breaks spelt as spaces, and the bench now takes those for the same. Times were taken on a machine doing other work, and only show the direction.
 
@@ -90,5 +96,7 @@ Of the 266, two cannot be read by design: a label nobody knows, and a symbol tha
 So nothing was read falsely with the check or without it, and what it is worth has to be worked out. It lets through fewer than one grid in ten. A random 10x10 passes error correction one time in 860,000, and about 10,000 of the 10x10 grids in those thousand images got that far, so a false read is to be expected about once in 60,000 to 90,000 images like them, and without the check about once in 3,000 to 7,000. The lower figures count the mirrored tries. Grids on photographs are not random, so take both for an order of magnitude. Of 205 symbols that read, 202 had under 10% of the finder wrong at the first look, so a stricter limit was possible and would have cost little.
 
 That is why 10x10 is on by default. `sizes` leaves it out.
+
+A 144x144 that cannot be read takes 1.1 s with no budget, for 0.9 before the grid was laid in one piece, and a 52x52 0.3 s for 0.4. With 120 ms neither went over by more than 5 ms.
 
 An image without a symbol is the slow case. With no budget, those thousand took 0.8 s each at the median and 37 s at the worst, on sixteen threads at low priority. Nearly all of that goes on fitting grids to shapes that are not symbols, which is where to look first if it has to be faster.

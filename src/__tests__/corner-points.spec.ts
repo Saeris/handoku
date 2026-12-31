@@ -1,12 +1,9 @@
 import { encodeQR } from "etiket/qr";
 import { describe, expect, it } from "vite-plus/test";
 import { createQrDecoder } from "../qr/decoder.js";
-import { growMesh, sampleMesh } from "../qr/mesh.js";
-import { outlineOf } from "../qr/outline.js";
-import type { Pose } from "../qr/pose.js";
-import { softModules } from "../qr/soft-modules.js";
+import { SHAPES } from "../shapes.js";
 import type { GrayImage, Point } from "../types.js";
-import { cover, photograph } from "./render.js";
+import { cover, noise, photograph, photographWrapped, wrap } from "./render.js";
 
 const TEXT = `https://example.com/link?user_code=TFKS`;
 const MATRIX = encodeQR(TEXT, { ecLevel: `H` });
@@ -200,60 +197,130 @@ describe(`corner points`, () => {
   }, 60_000);
 
   it.each([
-    [`is in sight`, false],
-    [`is covered`, true]
+    [3, 200, 6, 0, 0],
+    [3, 200, 8, -1, 1],
+    [5, 90, 5, -1, -1]
   ])(
-    `takes a corner the mesh lost back to where it belongs when its finder %s`,
-    (_, isCovered) => {
-      const size = MATRIX.length;
-      const module = 8;
-      const corners = square(90, 60, size * module);
-      const [, right] = corners;
-      const drawn = photograph(MATRIX, { width: 440, height: 400, corners });
-      const image = isCovered
-        ? cover(drawn, [right.x - 64, right.y, right.x, right.y + 64], 128)
-        : drawn;
-      const finder = (column: number, row: number): Pose => ({
-        x: 90 + column * module - 0.5,
-        y: 60 + row * module - 0.5,
-        ux: module,
-        uy: 0,
-        vx: 0,
-        vy: module,
-        score: 1
+    `stays where it is when something lies over the alignment pattern, because a dot beside it can pass for the pattern and pull a corner with it: version %i, shade %i, %i modules wide`,
+    (version, shade, wide, right, down) => {
+      const module = 6;
+      const matrix = encodeQR(`HANDOKU 7`, { version });
+      const side = matrix.length * module;
+      const [a, b, c, d] = square(30, 30, side);
+      const lean = 0.06 * side;
+      const corners: Quad = [
+        a,
+        { x: b.x, y: b.y + lean },
+        { x: c.x, y: c.y - lean },
+        d
+      ];
+      const image = photograph(matrix, {
+        width: side + 60,
+        height: side + 60,
+        corners
       });
-      const mesh = growMesh(
+      const at = (by: number, to: number): number =>
+        Math.round(30 + (matrix.length - 6.5 + by + to * (wide / 2)) * module);
+      const covered = cover(
         image,
-        {
-          topLeft: finder(3.5, 3.5),
-          topRight: finder(size - 3.5, 3.5),
-          bottomLeft: finder(3.5, size - 3.5)
-        },
-        size,
-        {},
-        () => false
+        [at(right, -1), at(down, -1), at(right, 1), at(down, 1)],
+        shade
       );
-      if (mesh === null) throw new Error(`The mesh did not grow`);
-      // Drag the top right of it towards the middle, as growing towards a false finder does.
-      const width = mesh.cells + 1;
-      for (let j = 0; j < 4; j++) {
-        for (let i = 0; i < 4; i++) {
-          const node = j * width + mesh.cells - i;
-          mesh.x[node] -= (4 - Math.max(i, j)) * 1.5 * module;
-          mesh.y[node] += (4 - Math.max(i, j)) * 1.5 * module;
-        }
-      }
-      const soft = softModules(sampleMesh(image, mesh), size);
-      const printed = Float32Array.from(MATRIX.flat(), (isDark) =>
-        isDark ? 1 : -1
-      );
+      const found = createQrDecoder({ timeBudgetMs: 0 }).decode(covered);
+      const off = corners.map(({ x, y }, i) => {
+        const point = found?.cornerPoints[i] ?? { x: NaN, y: NaN };
+        return Math.hypot(point.x - x, point.y - y) / module;
+      });
+      expect(Math.max(...off)).toBeLessThan(0.5);
+    }
+  );
 
-      const found = outlineOf(image, mesh, soft, printed);
+  it.each([145, 501, 100_649, 200_674, 100_713, 100_827])(
+    `stays where it is in a grainy picture as well, where a curved grid can show better by what it makes of the patch alone: seed %i`,
+    (seed) => {
+      const random = noise(seed);
+      for (let i = 0; i < 5; i++) random();
+      const module = 5;
+      const version = 2 + Math.floor((random() + 1) * 2.5);
+      const matrix = encodeQR(`HANDOKU 7`, { version });
+      const side = matrix.length * module;
+      const turn = random() * Math.PI;
+      const middle = Math.round(side * 0.85);
+      const reach = [0, 0, 0, 0].map(() => (1 + random() * 0.08) * (side / 2));
+      const cornerAt = (x: number, y: number, i: number): Point => ({
+        x: middle + reach[i] * (x * Math.cos(turn) - y * Math.sin(turn)),
+        y: middle + reach[i] * (x * Math.sin(turn) + y * Math.cos(turn))
+      });
+      const corners: Quad = [
+        cornerAt(-1, -1, 0),
+        cornerAt(1, -1, 1),
+        cornerAt(1, 1, 2),
+        cornerAt(-1, 1, 3)
+      ];
+      const image = photograph(matrix, {
+        width: 2 * middle,
+        height: 2 * middle,
+        corners
+      });
 
-      const errors = found.map(({ x, y }, i) =>
-        Math.hypot(x + 0.5 - corners[i].x, y + 0.5 - corners[i].y)
-      );
-      expect(Math.max(...errors)).toBeLessThan(module / 2);
+      // About where the alignment pattern is.
+      const share = 1 - 6.5 / matrix.length;
+      const shares = [
+        (1 - share) ** 2,
+        share * (1 - share),
+        share ** 2,
+        share * (1 - share)
+      ];
+      const between = (axis: `x` | `y`): number =>
+        corners.reduce((sum, corner, i) => sum + shares[i] * corner[axis], 0);
+      const x = between(`x`) + random() * module;
+      const y = between(`y`) + random() * module;
+      const half = ((6 + 1.5 * random()) * module) / 2;
+      const [left, top, right, bottom] = [
+        x - half,
+        y - half,
+        x + half,
+        y + half
+      ].map(Math.round);
+      const shade = Math.round(130 + 110 * random());
+      const covered = cover(image, [left, top, right, bottom], shade);
+      const data = covered.data.map((value) => value + 15 * random());
+
+      const decoder = createQrDecoder({ timeBudgetMs: 0 });
+      const found = decoder.decode({ ...covered, data });
+      const off = corners.map((corner, i) => {
+        const point = found?.cornerPoints[i] ?? { x: NaN, y: NaN };
+        return Math.hypot(point.x - corner.x, point.y - corner.y) / module;
+      });
+      expect(Math.max(...off)).toBeLessThan(0.5);
+    }
+  );
+
+  it.runIf(SHAPES.isOn).each([
+    [`one way`, 2.4, 0.65],
+    [`along its rows`, 0, 0.8],
+    [
+      `so that the shape has to be laid by a grid that is nearer than the one that read`,
+      2.8,
+      0.65
+    ]
+  ])(
+    `goes round a bottle with the symbol, because error correction reads a flat grid there whose corners are up to three modules off: %s`,
+    (_, way, turn) => {
+      const matrix = encodeQR(`HANDOKU 7`, { version: 2, ecLevel: `H` });
+      const wrapping = { module: 5, way, turn };
+      const image = photographWrapped(matrix, wrapping);
+      const found = createQrDecoder({ timeBudgetMs: 0 }).decode(image);
+      const half = matrix.length / 2;
+      const off = square(-half, -half, matrix.length).map(({ x, y }, i) => {
+        const at = wrap(x, y, half, wrapping);
+        const point = found?.cornerPoints[i] ?? { x: NaN, y: NaN };
+        return Math.hypot(
+          point.x - at.x - image.width / 2,
+          point.y - at.y - image.height / 2
+        );
+      });
+      expect(Math.max(...off) / wrapping.module).toBeLessThan(1);
     }
   );
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { binarizeAt } from "../binarize.js";
-import { fitTransform } from "../qr/sample.js";
+import { fitTransform } from "./helpers/fit-transform.js";
 import type { GrayImage } from "../types.js";
 
 describe(`fitting a plane to measured points`, () => {

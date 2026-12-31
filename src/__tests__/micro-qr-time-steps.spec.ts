@@ -67,10 +67,14 @@ vi.mock(import(`../aztec/finder.js`), async (original) =>
   timed(await original(), [`squareOf`])
 );
 vi.mock(import(`../aztec/grid.js`), async (original) =>
-  timed(timed(await original(), [`straighten`]), [`settle`, `sample`], true)
+  timed(await original(), [`settle`, `sample`], true)
 );
-vi.mock(import(`../datamatrix/warp.js`), async (original) =>
-  timed(timed(await original(), [`sampleWarped`]), [`bendToModules`], true)
+vi.mock(import(`../shapes.js`), async (original) =>
+  timed(
+    timed(await original(), [`settleOutwards`, `sampleGrid`]),
+    [`layShapes`],
+    true
+  )
 );
 
 const rowsOf = ({ bits, width, height }: BitMatrix): boolean[][] =>
@@ -165,7 +169,7 @@ describe(`the time that the Micro QR decoder takes`, () => {
       // Light on dark, whose copies the other way round are steps of their own.
       const image = invertGray(SPOILT);
       const { total, steps } = workOn(image);
-      for (const name of [`enlarge`, `surround`, `sampleWarped`]) {
+      for (const name of [`enlarge`, `surround`, `sampleGrid`]) {
         expect({ name, times: steps(name) }).not.toStrictEqual({
           name,
           times: 0
@@ -205,7 +209,7 @@ describe(`the time that the Micro QR decoder takes`, () => {
 
     it(`on more than three ways to read what stands round a finder, because modules can be made up so that eight pass`, () => {
       const { steps } = workOn(RINGED, { polarity });
-      expect(steps(`straighten`)).toBe(3);
+      expect(steps(`layShapes`)).toBe(3);
     });
   });
 });

@@ -174,6 +174,7 @@ const repair = (
   checks: number,
   doubtful: readonly number[],
   field: Field,
+  least: number,
   expired: () => boolean
 ): Repair | undefined => {
   // Without the erasures first. They are guesses, and a block that can do without them has more left to vouch for it.
@@ -189,7 +190,7 @@ const repair = (
       errors,
       field
     );
-    if (bits >= MIN_CERTAINTY) return { codewords, bits };
+    if (bits >= least) return { codewords, bits };
   }
   return undefined;
 };
@@ -236,13 +237,15 @@ interface Aid {
   readonly unreliable?: Uint8Array;
   /** To try them as if something lay over the symbol. */
   readonly attempts?: Attempts;
+  /** What a repair has to leave over beyond {@link MIN_CERTAINTY}, in bits, if this is one of many ways to read the symbol. */
+  readonly cost?: number;
 }
 
 /** Read the data of an upright symbol whose mode message is known. If time runs out, it is given up as unreadable. */
 export const decodeData = (
   modules: Uint8Array,
   { shape, dataWords, isRepaired }: Format,
-  { unreliable, attempts }: Aid,
+  { unreliable, attempts, cost = 0 }: Aid,
   expired: () => boolean
 ): AztecDecodeResult | null => {
   const { kind, layers, size, wordBits, words: count, bits } = shape;
@@ -263,7 +266,8 @@ export const decodeData = (
   const doubtful = Array.from(isDoubtful.keys()).filter(
     (i) => isDoubtful[i] === 1
   );
-  const repairs = [repair(words, checks, doubtful, field, expired)];
+  const least = MIN_CERTAINTY + cost;
+  const repairs = [repair(words, checks, doubtful, field, least, expired)];
   const isGuessed = attempts !== undefined && repairs[0] === undefined;
   if (isGuessed) {
     repairCovered(

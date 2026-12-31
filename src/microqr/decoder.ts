@@ -265,6 +265,8 @@ const readFrame = (
           if (symbol !== null) return symbol;
         }
       }
+      const bent = leftovers.readBent(expired);
+      if (bent !== null) return bent;
     }
   }
   return leftovers.retry(expired);

@@ -1,13 +1,30 @@
 /**
  * From a finder pattern to a decoded symbol.
  *
- * The finder looks the same from every side. What says which way the strip runs from it is what stands beside it: paper on two sides, and next to a third the format field under the start of an alternating edge. The field also says how many rows and columns there are. From there the grid is let out along the strip a step at a time, settling at each on the alternating edges and columns, on the paper beyond them, and on every module being of one colour. At the far end the smaller finder and the second format field say whether it got there.
+ * The finder looks the same from every side. What says which way the strip runs from it is what stands beside it: paper on two sides, and next to a third the format field under the start of an alternating edge. The field also says how many rows and columns there are. From there one grid over the whole of the strip is let out along it a step at a time, settling at each on the alternating edges and columns and on the paper beyond them, flat to begin with and then over the shapes that a strip takes. At the far end the smaller finder and the second format field say whether it got there.
  */
 
 import { fitThrough, resize, sample, settle, type Fit } from "../aztec/grid.js";
 import { brightness, project, type Corners } from "../datamatrix/grid.js";
 import { sharpen } from "../datamatrix/sharpen.js";
 import { softModules } from "../qr/soft-modules.js";
+import type { Leftovers } from "../readings.js";
+import {
+  GUESS_COST,
+  gridThrough,
+  layShapes,
+  outlineGrid,
+  pairsOf,
+  placeOn,
+  sampleGrid,
+  settleOnEdges,
+  settleOutwards,
+  type Extent,
+  type Grid,
+  type Landmark,
+  type Layer,
+  type Pairs
+} from "../shapes.js";
 import type { GrayImage, Point } from "../types.js";
 import {
   decodeData,
@@ -156,34 +173,66 @@ const coloursOf = (
   return colours;
 };
 
-/** The part of a grid from one place in it to another. `null` when it would reach over the horizon. */
-const cut = (
-  { grid }: Fit,
-  [left, top]: readonly [number, number],
-  [right, bottom]: readonly [number, number]
-): Fit | null =>
-  fitThrough(
-    right - left,
-    [
-      project(grid, left, top),
-      project(grid, right, top),
-      project(grid, right, bottom),
-      project(grid, left, bottom)
-    ],
-    undefined,
-    bottom - top
-  );
-
-/** How much longer and higher the piece of the symbol under the grid gets with each step. */
-const GROWTH = 2;
-/** Distances to move corners by, in modules: to settle on the finder, after each step outwards, and at the last. */
+/** Modules from left to right in the first part of a strip, which a grid is laid over before the whole. It takes in the finder and the format field, and is short enough to be flat. */
+const PIECE = 15;
+/** How much farther each step goes: from the finder, and along a strip that is taken to be flat and one that is not. */
+const GROWTH = { first: 1.4, flat: 1.15, bent: 1.3 } as const;
+const MOST_PAIRS = 100;
+/** Distances to move corners by, in modules, to settle on the finder. */
 const ON_FINDER = [0.2, 0.08] as const;
-const ON_THE_WAY = [0.25, 0.1] as const;
-const AT_LAST = [0.05] as const;
-/** Points to judge the grid by on the way. Where it ends up is settled with more. */
-const FEW_POINTS = 300;
-/** The most of the modules with a fixed colour that may have the other one while the grid is let out. Where there is no symbol half of them do. */
+/** The most of the modules with a fixed colour that may have the other one under a grid. Where there is no symbol half of them do. */
 const MAX_WRONG = 0.3;
+/** Bent grids to read a symbol through that would not read flat, and how well what is printed on every symbol of its size has to show through one. */
+const MOST_BENT = 12;
+const MIN_SHOWN = 0.4;
+
+/** The colour of a module that is the same on every symbol that may be there, counted from one outside of it. */
+type Print = (x: number, y: number) => number;
+
+/** What is printed on every symbol of a size, with the paper round it. */
+const printOf =
+  (size: Size): Print =>
+  (x, y) => {
+    const isPaper =
+      x === 0 || y === 0 || x === size.columns + 1 || y === size.rows + 1;
+    return isPaper ? 0 : colourOf(x - 1, y - 1, size);
+  };
+
+/** What a grid is settled on as it is let out from the first `from` modules, a step at a time. */
+const stepsFrom = (
+  extent: Extent,
+  from: number,
+  growth: number,
+  print: Print
+): readonly Pairs[] => {
+  const steps: Pairs[] = [];
+  const last = Math.max(extent.columns, extent.rows);
+  for (let reach = from; ; reach *= growth) {
+    steps.push(
+      pairsOf(
+        extent,
+        (x, y) => (Math.max(x, y) < reach ? print(x, y) : 2),
+        MOST_PAIRS
+      )
+    );
+    if (reach >= last) return steps;
+  }
+};
+
+/** Places all over so many modules of a grid, to lay another by. */
+const landmarksOn = (
+  { columns, rows }: Extent,
+  place: (column: number, row: number) => Point
+): Landmark[] =>
+  Array.from({ length: 9 }, (_, i) => {
+    const column = (columns * (i % 3)) / 2;
+    const row = (rows * Math.trunc(i / 3)) / 2;
+    return { column, row, ...place(column, row) };
+  });
+
+/** The place of the finder, to lay a flat grid by. */
+const finderMarks = ({ size, grid }: Fit): Landmark[] =>
+  landmarksOn({ columns: size, rows: size }, (x, y) => project(grid, x, y));
 
 /** The symbol without the modules round it. */
 const inner = (soft: Float32Array, size: Size): Float32Array =>
@@ -200,169 +249,57 @@ const inner = (soft: Float32Array, size: Size): Float32Array =>
 /**
  * How many of the modules with a fixed colour have the other one, as a share of them, as they are or sharpened, whichever goes better.
  *
- * `left` is the column that the grid starts at. The finder is left out: every QR code has one, and it was found before the grid was laid.
+ * `from` is the first column to look at. The finder is left out: every QR code has one, and it was found before the grid was laid.
  */
-const wrongUnder = (
-  image: GrayImage,
-  fit: Fit,
+const wrongAmong = (
+  readings: readonly Float32Array[],
   known: Uint8Array,
-  left = 0
+  across: number,
+  from = 0
 ): number => {
-  const soft = softModules(sample(image, fit), fit.size, fit.rows);
-  const beside = known.map((colour, i) =>
-    (i % fit.size) + left < FINDER && i < FINDER * fit.size ? 2 : colour
-  );
-  return Math.min(
-    shareWrong(soft, beside),
-    shareWrong(sharpen(soft, known, fit.size), beside)
-  );
-};
-
-/** So many columns of modules, from one of them on, of an area with so many across. */
-const columnsOf = (
-  known: Uint8Array,
-  across: number,
-  left: number,
-  columns: number
-): Uint8Array =>
-  known.filter((_, i) => {
+  const beside = known.map((colour, i) => {
     const x = i % across;
-    return x >= left && x < left + columns;
+    return x < from || (x < FINDER && i < FINDER * across) ? 2 : colour;
   });
+  return Math.min(...readings.map((soft) => shareWrong(soft, beside)));
+};
 
-/** Let the grid out from the finder over so many modules from left to right and the whole height, both with the modules round the symbol. `null` if there turns out to be no such symbol. */
-const layGrid = (
+/** Modules as they look under a grid, and with blur taken out. */
+const readModules = (
   image: GrayImage,
-  start: Fit,
+  grid: Grid,
+  known: Uint8Array
+): readonly [plain: Float32Array, sharp: Float32Array] => {
+  const plain = softModules(sampleGrid(image, grid), grid.columns, grid.rows);
+  return [plain, sharpen(plain, known, grid.columns)];
+};
+
+/** Lay a grid over the first part of a strip of some height. `null` if there turns out to be no such strip. */
+const layPiece = (
+  image: GrayImage,
+  finder: Fit,
   format: Format,
-  across: number,
   contrast: number,
   expired: () => boolean
-): Fit | null => {
-  const down = format.size.rows + 2;
-  let fit = start;
-  while (fit.size < across || fit.rows < down) {
-    if (expired()) return null;
-    const columns = Math.min(across, Math.round(fit.size * GROWTH));
-    const rows = Math.min(down, Math.round(fit.rows * GROWTH));
-    const larger = cut(fit, [0, 0], [columns, rows]);
-    if (larger === null) return null;
-    const known = coloursOf(format, columns, rows);
-    ({ fit } = settle(
-      image,
-      larger,
-      known,
-      contrast,
-      ON_THE_WAY,
-      -1,
-      false,
-      expired,
-      FEW_POINTS
-    ));
-    if (wrongUnder(image, fit, known) > MAX_WRONG) return null;
-  }
+): Grid | null => {
+  const extent = { columns: PIECE, rows: format.size.rows + 2 };
+  const start = gridThrough(image, extent, null, finderMarks(finder));
+  if (start === null) return null;
+  const { grid } = settleOutwards(
+    image,
+    start,
+    stepsFrom(extent, FINDER, GROWTH.first, printOf(format.size)),
+    contrast,
+    expired
+  );
   if (expired()) return null;
-  const known = coloursOf(format, across, down);
-  return settle(image, fit, known, contrast, AT_LAST, -1, false, expired).fit;
-};
-
-/** From modules, with the ones round the symbol, to pixels. */
-type Place = (x: number, y: number) => Point;
-
-/** Modules from left to right in one of the pieces that a bent strip is followed by, and from each piece to the next. */
-const PIECE = 15;
-const STRIDE = 5;
-/** Points to judge the grid of a piece by. There are many pieces, and little in each. */
-const PIECE_POINTS = 150;
-/** Pieces on end that may have nothing of the symbol under them, being covered. */
-const MAX_ASTRAY = 3;
-
-/**
- * Follow a strip that is not flat from its first piece to its far end, a short piece at a time, each flat enough for a grid of its own.
- *
- * A piece starts from where the one before it would put it and settles on the alternating edges to either side. A module is where the piece puts it whose middle is nearest.
- */
-const followStrip = (
-  image: GrayImage,
-  first: Fit,
-  format: Format,
-  contrast: number,
-  expired: () => boolean
-): Place | null => {
-  const across = format.size.columns + 2;
-  const down = format.size.rows + 2;
-  const known = coloursOf(format, across, down);
-  const pieces = [{ left: 0, fit: first }];
-  let last = first;
-  let astray = 0;
-  for (let left = 0; left + PIECE < across;) {
-    if (expired()) return null;
-    const next = Math.min(left + STRIDE, across - PIECE);
-    const by = next - left;
-    const onwards = cut(last, [by, 0], [by + PIECE, down]);
-    if (onwards === null) return null;
-    left = next;
-    const colours = columnsOf(known, across, left, PIECE);
-    const { fit } = settle(
-      image,
-      onwards,
-      colours,
-      contrast,
-      ON_THE_WAY,
-      -1,
-      false,
-      expired,
-      PIECE_POINTS
-    );
-    const isLost = wrongUnder(image, fit, colours, left) > MAX_WRONG;
-    astray = isLost ? astray + 1 : 0;
-    if (astray > MAX_ASTRAY) return null;
-    last = fit;
-    pieces.push({ left, fit: last });
-  }
-  return (x, y) => {
-    const passed = Math.round((x - PIECE / 2) / STRIDE);
-    const at = Math.max(0, Math.min(pieces.length - 1, passed));
-    const { left, fit } = pieces[at];
-    return project(fit.grid, x - left, y);
-  };
-};
-
-/** Average brightness of every module of a strip, over the middle of it. */
-const sampleStrip = (
-  image: GrayImage,
-  place: Place,
-  { size }: Format
-): Float32Array => {
-  const across = size.columns + 2;
-  return Float32Array.from({ length: across * (size.rows + 2) }, (_, i) => {
-    let sum = 0;
-    for (let point = 0; point < 9; point++) {
-      const { x, y } = place(
-        (i % across) + 0.25 * (1 + (point % 3)),
-        Math.trunc(i / across) + 0.25 * (1 + Math.trunc(point / 3))
-      );
-      sum += brightness(image, x, y);
-    }
-    return sum / 9;
-  });
+  const known = coloursOf(format, extent.columns, extent.rows);
+  const wrong = wrongAmong(readModules(image, grid, known), known, PIECE);
+  return wrong > MAX_WRONG ? null : grid;
 };
 
 /** The most of the modules with a fixed colour at the far end of a symbol that may have the other one under a grid that got there. */
 const MAX_WRONG_END = 0.15;
-
-/** Whether a grid over the whole of a symbol has the far end where it is. */
-const reachesEnd = (image: GrayImage, fit: Fit, format: Format): boolean => {
-  const { size: across, rows: down } = fit;
-  const end = cut(fit, [across - PIECE, 0], [across, down]);
-  if (end === null) return false;
-  const known = coloursOf(format, across, down);
-  const left = across - PIECE;
-  return (
-    wrongUnder(image, end, columnsOf(known, across, left, PIECE), left) <=
-    MAX_WRONG_END
-  );
-};
 
 /** How far it got with one finder. */
 interface Progress {
@@ -372,70 +309,98 @@ interface Progress {
   hasEnd: boolean;
 }
 
-/** Decode the modules once they have been sampled, as they are and then with blur taken out. */
-const readModules = (
-  grays: Float32Array,
-  format: Format,
-  progress: Progress
-): RmqrDecodeResult | null => {
-  const across = format.size.columns + 2;
-  const down = format.size.rows + 2;
-  const plain = softModules(grays, across, down);
-  const sharp = sharpen(plain, coloursOf(format, across, down), across);
-  for (const soft of [plain, sharp]) {
-    const symbol = inner(soft, format.size);
-    const sure = readFormat(symbol, format.size);
-    const payload = sure && decodeData(symbol, sure, progress.readings++);
-    if (payload !== null) return payload;
-  }
-  return null;
-};
+/** What the count of readings starts from under a guessed grid, so that a repair has to leave as much more over as one does in the other readers. */
+const GUESSED = 2 ** GUESS_COST - 1;
 
 /** Read the symbol that has this finder and this format, or return `null`. */
 const readStrip = (
   image: GrayImage,
-  start: Fit,
+  finder: Fit,
   format: Format,
   isMirrored: boolean,
   contrast: number,
   progress: Progress,
+  leftovers: Leftovers<Reading>,
   expired: () => boolean
 ): Reading | null => {
-  const { columns, rows } = format.size;
-  const reading = (payload: RmqrDecodeResult, place: Place): Reading => {
-    const [p, q, r, s] = [
-      place(1, 1),
-      place(columns + 1, 1),
-      place(columns + 1, rows + 1),
-      place(1, rows + 1)
-    ];
-    return { payload, corners: isMirrored ? [p, s, r, q] : [p, q, r, s] };
+  const { size } = format;
+  const extent = { columns: size.columns + 2, rows: size.rows + 2 };
+  const piece = layPiece(image, finder, format, contrast, expired);
+  if (piece === null || expired()) return null;
+
+  const landmarks = landmarksOn(piece, (x, y) => placeOn(piece, x, y));
+  const stepsBy = (growth: number): readonly Pairs[] =>
+    stepsFrom(extent, PIECE * growth, growth, printOf(size));
+  const [steps, shorter] = [GROWTH.flat, GROWTH.bent].map(stepsBy);
+  const layerWith =
+    (out: readonly Pairs[], isLate: () => boolean): Layer =>
+    (shape) => {
+      const grid = gridThrough(image, extent, shape, landmarks);
+      return grid && settleOutwards(image, grid, out, contrast, isLate);
+    };
+  const { columns: across } = extent;
+  const known = coloursOf(format, across, extent.rows);
+
+  /** Whether a grid is where it should be at the far end, by what was read there. */
+  const getsThere = (readings: readonly Float32Array[]): boolean =>
+    wrongAmong(readings, known, across, across - PIECE) <= MAX_WRONG_END;
+
+  const outline = (
+    read: Grid,
+    isWhole: boolean,
+    isLate: () => boolean
+  ): Corners => {
+    const pairs = steps.at(-1) ?? new Float64Array(0);
+    // If the far end is nowhere near where the grid that read has it, a shape has to be let out to it from the finder. With longer steps it slips along the alternating edges by two modules more often, and here nothing makes up for that.
+    const outwards = isWhole ? undefined : layerWith(steps, isLate);
+    const print = { image, pairs, contrast };
+    const grid = outlineGrid(print, read, isLate, outwards);
+    const settled = settleOnEdges(image, grid, pairs, contrast);
+    const p = placeOn(settled, 1, 1);
+    const q = placeOn(settled, size.columns + 1, 1);
+    const r = placeOn(settled, size.columns + 1, size.rows + 1);
+    const s = placeOn(settled, 1, size.rows + 1);
+    return isMirrored ? [p, s, r, q] : [p, q, r, s];
+  };
+  const decode = (
+    readings: readonly Float32Array[],
+    least: number
+  ): RmqrDecodeResult | null => {
+    for (const soft of readings) {
+      const symbol = inner(soft, size);
+      const sure = readFormat(symbol, size);
+      const before = Math.max(least, progress.readings);
+      const payload = sure && decodeData(symbol, sure, before);
+      if (payload !== null) return payload;
+      if (sure !== null) progress.readings++;
+    }
+    return null;
   };
 
-  const first = layGrid(image, start, format, PIECE, contrast, expired);
-  if (first === null) return null;
-  const flat = layGrid(image, first, format, columns + 2, contrast, expired);
-  const readFlat = (): Reading | null => {
-    if (flat === null || expired()) return null;
-    const payload = readModules(sample(image, flat), format, progress);
-    return payload && reading(payload, (x, y) => project(flat.grid, x, y));
-  };
-  const readBent = (): Reading | null => {
-    const place = followStrip(image, first, format, contrast, expired);
-    if (place === null || expired()) return null;
-    const payload = readModules(
-      sampleStrip(image, place, format),
-      format,
-      progress
-    );
-    return payload && reading(payload, place);
-  };
-  // Error correction can make up for a flat grid that misses the far end of a bent strip, but the corners would be wrong.
-  if (flat === null || !reachesEnd(image, flat, format)) {
-    return readBent() ?? readFlat();
+  const flat = layerWith(steps, expired)(null);
+  if (flat === null || expired()) return null;
+  const readings = readModules(image, flat.grid, known);
+  const isFlat = getsThere(readings);
+  if (isFlat) progress.hasEnd = true;
+  const payload = decode(readings, 0);
+  if (payload !== null) {
+    return { payload, corners: outline(flat.grid, isFlat, expired) };
   }
-  progress.hasEnd = true;
-  return readFlat() ?? readBent();
+  leftovers.bend((_, isLate) => {
+    const layer = layerWith(shorter, isLate);
+    const bent = layShapes(flat.grid, [layer], [flat.grid], isLate);
+    for (const { grid, score } of bent.slice(0, MOST_BENT)) {
+      if (isLate() || score < MIN_SHOWN) return null;
+      const modules = readModules(image, grid, known);
+      const found = decode(modules, GUESSED);
+      if (found !== null) {
+        const corners = outline(grid, getsThere(modules), isLate);
+        return { payload: found, corners };
+      }
+    }
+    return null;
+  });
+  return null;
 };
 
 /** The finder with the top left of the symbol first. */
@@ -492,60 +457,60 @@ const withoutPaper = (known: Uint8Array, across: number): Uint8Array =>
  */
 const formatFromFarEnd = (
   image: GrayImage,
-  start: Fit,
+  finder: Fit,
   contrast: number,
   expired: () => boolean
 ): Format | null => {
+  let landmarks = finderMarks(finder);
   let height = 0;
   let least = MAX_WRONG_EDGES;
   for (const rows of HEIGHTS) {
     if (expired()) return null;
-    const fit = cut(start, [0, 0], [PIECE, rows + 2]);
-    if (fit === null) continue;
-    const wrong = wrongUnder(image, fit, edgesOf(rows, PIECE));
+    const extent = { columns: PIECE, rows: rows + 2 };
+    const grid = gridThrough(image, extent, null, landmarks);
+    if (grid === null) continue;
+    const known = edgesOf(rows, PIECE);
+    const wrong = wrongAmong(readModules(image, grid, known), known, PIECE);
     if (wrong >= least) continue;
     least = wrong;
     height = rows;
   }
 
-  let fit = start;
+  let reach = FINDER;
   for (const size of SIZES) {
     if (size.rows !== height) continue;
     // Those after it are longer still.
-    if (!hasRoomFor(image, start, size)) return null;
+    if (!hasRoomFor(image, finder, size)) return null;
     const across = size.columns + 2;
-    while (fit.size < across) {
-      if (expired()) return null;
-      const columns = Math.min(across, Math.round(fit.size * GROWTH));
-      const larger = cut(fit, [0, 0], [columns, height + 2]);
-      if (larger === null) return null;
-      const known = edgesOf(height, columns);
-      // The last of them may be the paper beyond the far end.
-      ({ fit } = settle(
-        image,
-        larger,
-        known,
-        contrast,
-        ON_THE_WAY,
-        -1,
-        false,
-        expired,
-        FEW_POINTS
-      ));
-      const edges = withoutPaper(known, columns);
-      if (wrongUnder(image, fit, edges) > MAX_WRONG) return null;
-    }
+    const extent = { columns: across, rows: height + 2 };
+    const start = gridThrough(image, extent, null, landmarks);
+    if (start === null) return null;
+    const edges = edgesOf(height, across);
+    // The last of them may be the paper beyond the far end.
+    const { grid } = settleOutwards(
+      image,
+      start,
+      stepsFrom(
+        extent,
+        reach * GROWTH.flat,
+        GROWTH.flat,
+        (x, y) => edges[y * across + x]
+      ),
+      contrast,
+      expired
+    );
     if (expired()) return null;
-    const soft = softModules(sample(image, fit), across, height + 2);
+    const readings = readModules(image, grid, edges);
+    if (wrongAmong(readings, withoutPaper(edges, across), across) > MAX_WRONG) {
+      return null;
+    }
+    landmarks = landmarksOn(extent, (x, y) => placeOn(grid, x, y));
+    reach = across;
+    const [soft] = readings;
     const format = readFormat(inner(soft, size), size);
     if (format === null) continue;
     const known = coloursOf(format, across, height + 2);
-    const end = (all: ArrayLike<number>): number[] =>
-      Array.from(all).filter((_, i) => i % across >= across - PIECE);
-    if (
-      shareWrong(Float32Array.from(end(soft)), Uint8Array.from(end(known))) <=
-      MAX_WRONG_END
-    ) {
+    if (wrongAmong([soft], known, across, across - PIECE) <= MAX_WRONG_END) {
       return format;
     }
   }
@@ -561,6 +526,7 @@ export const readSymbol = (
   image: GrayImage,
   outline: Corners,
   isKnown: (finder: Corners) => boolean,
+  leftovers: Leftovers<Reading>,
   expired: () => boolean
 ): Reading | null => {
   const start = fitThrough(SQUARE, outline);
@@ -575,10 +541,9 @@ export const readSymbol = (
     contrast,
     ON_FINDER,
     MIN_FINDER,
-    false,
     expired
   );
-  if (score < MIN_FINDER || isKnown(finder.corners)) return null;
+  if (score < MIN_FINDER || expired() || isKnown(finder.corners)) return null;
   const around = resize(finder, AROUND);
   if (around === null) return null;
 
@@ -586,7 +551,13 @@ export const readSymbol = (
   const sharp = sharpen(plain, AROUND_COLOURS, AROUND);
   const progress: Progress = { readings: 0, hasEnd: false };
   const tried = new Set<string>();
-  const attempt = (format: Format, way: Way, from: Fit): Reading | null => {
+  const attempt = (
+    format: Format,
+    way: Way,
+    from: Fit,
+    kept: Leftovers<Reading>,
+    isLate: () => boolean
+  ): Reading | null => {
     const name = `${format.index} ${way.isMirrored} ${way.quarters}`;
     if (tried.has(name)) return null;
     tried.add(name);
@@ -598,23 +569,29 @@ export const readSymbol = (
       way.isMirrored,
       contrast,
       progress,
-      expired
+      kept,
+      isLate
     );
   };
   for (const { found } of [readAround(plain), readAround(sharp)]) {
     for (const guess of found) {
       const from = turn(finder, guess);
-      const reading = from && attempt(guess.format, guess, from);
+      const reading =
+        from && attempt(guess.format, guess, from, leftovers, expired);
       // Where one symbol was followed to its far end there is no other to look for.
       if (reading !== null || progress.hasEnd) return reading;
     }
   }
-  for (const way of readAround(plain).ways) {
-    if (expired()) return null;
-    const from = turn(finder, way);
-    const format = from && formatFromFarEnd(image, from, contrast, expired);
-    const reading = format && attempt(format, way, from);
-    if (reading) return reading;
-  }
+  // Last, because a symbol whose field can be read is the likelier even if it does not lie flat.
+  leftovers.bend((others, isLate) => {
+    for (const way of readAround(plain).ways) {
+      if (isLate()) return null;
+      const from = turn(finder, way);
+      const format = from && formatFromFarEnd(image, from, contrast, isLate);
+      const reading = format && attempt(format, way, from, others, isLate);
+      if (reading) return reading;
+    }
+    return null;
+  });
   return null;
 };
