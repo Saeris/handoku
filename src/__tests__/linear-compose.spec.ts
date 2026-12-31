@@ -214,6 +214,124 @@ describe(`agreement`, () => {
   );
 });
 
+/** Whether a row of twelve is one of the first five looked at. */
+const isMiddle = (index: number): boolean => index > 3 && index < 9;
+
+describe(`a reading that its symbology refused`, () => {
+  const [width, height] = [120, 12];
+  /** Light on dark and dark on light all the way, so that every row and every column has something in it. */
+  const image: GrayImage = {
+    data: Uint8ClampedArray.from({ length: width * height }, (_, i) =>
+      ((i % width) + Math.floor(i / width)) % 4 < 2 ? 30 : 220
+    ),
+    width,
+    height
+  };
+
+  interface Said {
+    readonly value: string;
+    readonly refused?: boolean;
+    readonly start?: number;
+    readonly error?: number;
+  }
+
+  /** Decode with a symbology that is told what to read: in a row by its place and how many times it was read before, in every column, and in every row read backwards. */
+  const decode = (
+    say: (index: number, pass: number) => Said,
+    { column, backwards }: { column?: Said; backwards?: Said } = {}
+  ) => {
+    const times = new Map<number, number>();
+    const told: Symbology = {
+      minimumRuns: 1,
+      read: ({ line }) => {
+        // Averaged rows are another picture.
+        if (line?.data !== image.data) return null;
+        const index = line.offset / width;
+        const pass = times.get(index) ?? 0;
+        if (line.stride === 1) times.set(index, pass + 1);
+        const said = {
+          1: () => say(index, pass),
+          [-1]: () => backwards,
+          [width]: () => column
+        }[line.stride]?.();
+        return said === undefined
+          ? null
+          : {
+              format: `ean_13`,
+              start: 10,
+              end: (said.start ?? 10) + 40,
+              error: 0,
+              caution: 1,
+              wanted: true,
+              ...said
+            };
+      }
+    };
+    return composeLinearDecoder({
+      timeBudgetMs: 0,
+      symbologies: [told]
+    }).decode(image);
+  };
+
+  it(`is never returned, however many rows say it, and is not one of the rows that agree`, () => {
+    // WHY: what makes a row refuse a number is the same in every row of a blurred picture, so how many say it means nothing.
+    expect(decode(() => ({ value: `1`, refused: true }))).toBeNull();
+    expect(
+      decode((index) => ({ value: `1`, refused: index !== 6 }))
+    ).toBeNull();
+  });
+
+  it(`stops those bars from being read as something else, on another row or by a later threshold`, () => {
+    // WHY: under a reflection most rows were refused for the right number, and two that were not said a wrong one.
+    expect(
+      decode((index) =>
+        isMiddle(index) ? { value: `1`, refused: true } : { value: `2` }
+      )
+    ).toBeNull();
+    expect(
+      decode((_, pass) =>
+        pass === 0 ? { value: `1`, refused: true } : { value: `2` }
+      )
+    ).toBeNull();
+  });
+
+  it(`is all that its row has to say, though the row reads worse as something else the other way round`, () => {
+    // WHY: which of two readings a row stands for is decided by its widths. The light would decide it if refusing the one let the other through.
+    const backwards = { value: `2`, error: 1 };
+    expect(decode(() => ({ value: `1` }), { backwards })?.value).toBe(`1`);
+    expect(
+      decode(() => ({ value: `1`, refused: true }), { backwards })
+    ).toBeNull();
+  });
+
+  it(`does not stop the same number from rows whose light agrees`, () => {
+    // WHY: most photographs with a refused row have better ones, and those are all that makes them readable. The outline is of the better ones only.
+    const symbol = decode((index) => ({
+      value: `1`,
+      refused: index < 2 || isMiddle(index)
+    }));
+    expect(symbol?.value).toBe(`1`);
+    const rows = symbol?.cornerPoints.map(({ y }) => y) ?? [];
+    expect([Math.min(...rows), Math.max(...rows)]).toEqual([2, height]);
+  });
+
+  it(`says nothing about other bars, beside it or across it`, () => {
+    // WHY: two barcodes in a picture are two barcodes, and a place along a column is not that place along a row.
+    expect(
+      decode((index) =>
+        isMiddle(index)
+          ? { value: `1`, refused: true }
+          : { value: `2`, start: 60 }
+      )?.value
+    ).toBe(`2`);
+    expect(
+      decode(() => ({ value: `1`, refused: true }), {
+        column: { value: `2` }
+      })?.value
+    ).toBe(`2`);
+  });
+});
+
 describe(`agreement between averaged rows`, () => {
   it(`counts only rows that share no pixels, because one row of the picture is otherwise in seven of them`, () => {
     // WHY: the last pass blends each row with the three above and below it, so a single stray row that reads would agree with itself seven times.

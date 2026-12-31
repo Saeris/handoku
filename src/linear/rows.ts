@@ -7,7 +7,7 @@
  */
 
 import type { GrayImage } from "../types.js";
-import type { ScanRow } from "./symbology.js";
+import type { PixelLine, ScanRow } from "./symbology.js";
 
 /** Matches `binarize`: the thresholds have to be the same ones. */
 const BLOCK = 8;
@@ -16,6 +16,7 @@ const MIN_DYNAMIC_RANGE = 24;
 /** A row whose arrays are reused from one call to the next. */
 export interface RowBuffer extends ScanRow {
   count: number;
+  line?: PixelLine;
 }
 
 export const createRowBuffer = (length: number): RowBuffer => ({
@@ -26,9 +27,14 @@ export const createRowBuffer = (length: number): RowBuffer => ({
 
 /** The same row read right to left, with its positions still measured from the left of the REVERSED row. */
 export const reverseRow = (row: ScanRow, into: RowBuffer): RowBuffer => {
-  const { count, widths, edges } = row;
+  const { count, widths, edges, line } = row;
   const length = edges[count];
   into.count = count;
+  into.line = line && {
+    data: line.data,
+    offset: line.offset + (length - 1) * line.stride,
+    stride: -line.stride
+  };
   for (let i = 0; i < count; i++) into.widths[i] = widths[count - 1 - i];
   for (let i = 0; i <= count; i++) into.edges[i] = length - edges[count - i];
   return into;
@@ -89,6 +95,7 @@ const scan = (
     edges[count] = length;
   }
   into.count = count;
+  into.line = { data, offset, stride };
   return into;
 };
 
@@ -97,8 +104,8 @@ export const rowOfBits = (
   bits: Uint8Array,
   offset: number,
   length: number
-): RowBuffer =>
-  scan(
+): RowBuffer => {
+  const row = scan(
     // Inverted, because a set bit is dark and `scan` calls LOW values dark.
     {
       data: Uint8ClampedArray.from(
@@ -116,6 +123,10 @@ export const rowOfBits = (
     0,
     0
   );
+  // Bits are not light: there is nothing in them that the widths do not say.
+  row.line = undefined;
+  return row;
+};
 
 /** One threshold for the whole image. */
 export const fixedRows = (image: GrayImage, threshold: number): RowSource => {

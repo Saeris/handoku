@@ -44,6 +44,47 @@ export const renderWidths = (
   return { data, width: row.length, height };
 };
 
+export interface PhotographOptions {
+  /** Pixels per module, whole or not. */
+  readonly scale: number;
+  /** How many pixels wide the patch of paper is that each pixel averages. One is as sharp as a camera can be. */
+  readonly soft: number;
+  /** Where the first pixel falls, in pixels. */
+  readonly phase?: number;
+  /** How far a lamp mirrored in the left half of the symbol turns what is there to white, as a share. */
+  readonly glare?: number;
+}
+
+/** Draw alternating bar and space widths, bar first, as a camera sees them: every pixel is the average of the light over the paper before it, so edges fall inside pixels and small bars never get quite dark. */
+export const photograph = (
+  widths: readonly number[],
+  { scale, soft, phase = 0, glare = 0 }: PhotographOptions
+): GrayImage => {
+  const [dark, light, height, quiet] = [25, 235, 60, 12];
+  const total = widths.reduce((sum, width) => sum + width, 0) + 2 * quiet;
+  const width = Math.ceil(total * scale);
+  const row = Uint8ClampedArray.from({ length: width }, (_, x) => {
+    const from = (x + 0.5 - soft / 2 + phase) / scale - quiet;
+    const to = from + soft / scale;
+    let ink = 0;
+    let at = 0;
+    for (const [i, modules] of widths.entries()) {
+      if (i % 2 === 0) {
+        ink += Math.max(0, Math.min(to, at + modules) - Math.max(from, at));
+      }
+      at += modules;
+    }
+    const seen = light - ((light - dark) * ink) / (to - from);
+    return (
+      seen + glare * (255 - seen) * Math.exp(-((16 * (x / width - 0.3)) ** 2))
+    );
+  });
+
+  const data = new Uint8ClampedArray(width * height);
+  for (let y = 0; y < height; y++) data.set(row, y * width);
+  return { data, width, height };
+};
+
 /** Turn dark and light modules into widths. */
 export const widthsOf = (modules: string): number[] =>
   (modules.match(/1+|0+/g) ?? []).map((run) => run.length);

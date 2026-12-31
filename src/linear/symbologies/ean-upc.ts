@@ -16,6 +16,7 @@ import {
   expandUpcE,
   isValid
 } from "../patterns.js";
+import { isInked, isPaper, lightOf, type Stretch } from "../light.js";
 import { isApart } from "../quiet-zone.js";
 import type { ScanRow, Symbology } from "../symbology.js";
 
@@ -327,6 +328,105 @@ const settle = (
   );
 };
 
+/** How far the ink in a digit may be from what the digit holds, in modules. */
+const INK_MISFIT = 1;
+
+/** The same for a bar and the space beside it, where less can go wrong unseen. */
+const PAIR_MISFIT = 0.6;
+
+/** Pixels an edge can be out by however sharp it is, because it is found at a whole one. Added to how soft the edges are, so that a small symbol has to be sharper than a large one. */
+const ROUNDED = 0.5;
+
+/** How far an edge may spread, in modules, before it matters where the threshold is. */
+const SHARP = 0.55;
+
+/** How far it may spread before a threshold can put a single edge a whole module out. */
+const NEARLY_SHARP = 0.66;
+
+/** Modules beside a bar that its own blur may darken. */
+const BLURRED = 1.5;
+
+/** A reading, and where in the row it came from. */
+interface Reading {
+  readonly match: LinearMatch;
+  /** The first run of the symbol and one past its last. */
+  readonly at: number;
+  readonly end: number;
+  readonly entries: readonly number[];
+}
+
+/**
+ * Whether the light agrees with what the widths said.
+ *
+ * It is asked last, about the one reading a row has come to, and all it can do is refuse that. What the refusal means for other rows is for the sweep to say.
+ */
+const isBorneOut = (row: ScanRow, reading: Reading): boolean => {
+  const { at, end, entries, match } = reading;
+  const light = lightOf(row, at, end);
+  // A row of bits never had any.
+  if (light === null) return true;
+
+  const unit =
+    (match.end - match.start) /
+    (match.compressed ? 51 : 11 + entries.length * 7);
+  if (match.compressed) {
+    // The left half of a blurred EAN-13 is easily taken for one of these. It begins where the EAN-13 does, so only its end has a bar beside it.
+    const [near, far] = [unit * BLURRED, unit * QUIET_SHORT];
+    if (!isPaper(light, match.end + near, match.end + far)) return false;
+  }
+
+  const spread = (light.softness + ROUNDED) / unit;
+  if (spread < SHARP) return true;
+
+  const perSide = entries.length === 8 ? 4 : 6;
+  const last = digitAt(at, entries.length - 1, perSide);
+  const digits = entries.map((entry, i): Stretch => {
+    const from = digitAt(at, i, perSide);
+    // A bar comes second in the left half and first in the right.
+    const bar = entry * 4 + (from % 2 === 1 ? 0 : 1);
+    const dark = DIGITS[bar] + DIGITS[bar + 2];
+    const sure = !hasTwin(entry);
+    return { from, runs: 4, modules: 7, dark, sure, limit: INK_MISFIT };
+  });
+  // The guards, as each bar with the space on either side of it: one module and one.
+  const guards = [
+    [at, 2],
+    [last + 4, end - last - 5]
+  ];
+  if (entries.length > perSide) guards.push([at + 3 + perSide * 4, 4]);
+  const pairs = guards.flatMap(([from, count]) =>
+    Array.from({ length: count }, (_, i): Stretch => ({
+      from: from + i,
+      runs: 2,
+      modules: 2,
+      dark: 1,
+      sure: true,
+      limit: INK_MISFIT
+    }))
+  );
+  if (spread < NEARLY_SHARP) {
+    return isInked(row, light, at, end, [...digits, ...pairs]);
+  }
+
+  // One edge that is a module out leaves the ink of a digit as it was, or nearly, but not that of the bar it belongs to.
+  const inside = entries.flatMap((entry, i) =>
+    [0, 1, 2].map((run): Stretch => {
+      const from = digitAt(at, i, perSide) + run;
+      const first = DIGITS[entry * 4 + run];
+      const second = DIGITS[entry * 4 + run + 1];
+      return {
+        from,
+        runs: 2,
+        modules: first + second,
+        dark: from % 2 === 1 ? first : second,
+        sure: false,
+        limit: PAIR_MISFIT
+      };
+    })
+  );
+  return isInked(row, light, at, end, [...digits, ...pairs, ...inside]);
+};
+
 /** Which alphabet each digit of the left half was in, 1 for G. */
 const paritiesOf = (entries: readonly number[], count: number): number[] =>
   entries.slice(0, count).map((entry) => Math.floor(entry / 10));
@@ -346,7 +446,7 @@ const readUpcE = (
   at: number,
   startError: number,
   tolerance: number
-): LinearMatch | null => {
+): Reading | null => {
   const entries: number[] = [];
   let error = startError;
   let cursor = at + 3;
@@ -383,11 +483,16 @@ const readUpcE = (
     if (!isEven(row, at, 6, 6)) return null;
 
     return {
-      digits: full,
-      start: row.edges[at],
-      end: row.edges[cursor + 6],
-      error: error / 8,
-      compressed: true
+      match: {
+        digits: full,
+        start: row.edges[at],
+        end: row.edges[cursor + 6],
+        error: error / 8,
+        compressed: true
+      },
+      at,
+      end: cursor + 6,
+      entries
     };
   }
 
@@ -404,7 +509,7 @@ const readFrom = (
   at: number,
   tolerance: number,
   compressed: boolean
-): LinearMatch | null => {
+): Reading | null => {
   const { widths, count, edges } = row;
   if (widths[at - 1] < LEAST_CLEAR) return null;
   const startError = guardError(widths, at, 3, tolerance);
@@ -471,11 +576,16 @@ const readFrom = (
     if (!isEven(row, at, perSide, perSide * 2)) continue;
 
     return {
-      digits,
-      start: edges[at],
-      end: edges[cursor + 3],
-      error: error / digits.length,
-      compressed: false
+      match: {
+        digits,
+        start: edges[at],
+        end: edges[cursor + 3],
+        error: error / digits.length,
+        compressed: false
+      },
+      at,
+      end: cursor + 3,
+      entries
     };
   }
 
@@ -485,25 +595,36 @@ const readFrom = (
   return compressed ? readUpcE(row, at, startError, tolerance) : null;
 };
 
+/** What the widths of a row say, marked if its light contradicts them. */
+export interface RowReading extends LinearMatch {
+  readonly refused?: boolean;
+}
+
 /**
  * The best-matching symbol of the family anywhere along a row, left to right.
  *
  * Every dark run is tried as a possible start guard. That sounds expensive and is not: a mismatch is rejected within a few runs, and a row through ordinary packaging has only tens of runs in it.
+ *
+ * The light is asked about that one and no other. If it is refused the next best is not tried, because what is left is a weaker reading of the same bars, or of a piece of them.
  *
  * `compressed` says whether to try UPC-E as well. Reading them only to throw them away is not harmless: a fragment that passed for a UPC-E used to outvote the EAN-13 it was part of, which cost 6 of the ArTe-Lab photographs and caused the one misread there.
  */
 export const readEanUpc = (
   row: ScanRow,
   { tolerance = 1, compressed = true } = {}
-): LinearMatch | null => {
-  let best: LinearMatch | null = null;
+): RowReading | null => {
+  let best: Reading | null = null;
   for (let at = 1; at + EAN_UPC_RUNS <= row.count; at += 2) {
-    const match = readFrom(row, at, tolerance, compressed);
-    if (match !== null && (best === null || match.error < best.error)) {
-      best = match;
+    const reading = readFrom(row, at, tolerance, compressed);
+    if (
+      reading !== null &&
+      (best === null || reading.match.error < best.match.error)
+    ) {
+      best = reading;
     }
   }
-  return best;
+  if (best === null) return null;
+  return isBorneOut(row, best) ? best.match : { ...best.match, refused: true };
 };
 
 /**
@@ -553,7 +674,8 @@ export const eanUpc = ({
         error: match.error,
         // EAN-8 and UPC-E are both held to a higher bar than a full EAN-13, because both are weaker claims: eight digits against thirteen, and six plus a parity pattern. Fewer runs to match with the same one-in-ten check digit is what ordinary dense artwork satisfies.
         caution: format === `ean_8` || format === `upc_e` ? 2 : 1,
-        wanted: wanted.has(format)
+        wanted: wanted.has(format),
+        refused: match.refused
       };
     }
   };
