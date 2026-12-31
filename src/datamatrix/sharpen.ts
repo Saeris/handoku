@@ -13,7 +13,7 @@ const ROUNDS = 4;
 const MIN_OWN = 0.15;
 
 /** Solve a symmetric system held as rows with the right-hand side last. Returns `null` when it is singular. */
-const solve = (rows: readonly Float64Array[]): Float64Array | null => {
+export const solve = (rows: readonly Float64Array[]): Float64Array | null => {
   const count = rows.length;
   // Damped normal equations are positive definite, so no pivoting is needed.
   for (let i = 0; i < count; i++) {

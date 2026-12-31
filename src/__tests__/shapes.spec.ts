@@ -426,6 +426,35 @@ describe(`settling a grid`, () => {
     }
   });
 
+  it(`goes by an edge for as much as what it stands for, so that a few that are printed out of place do not pull the rest with them`, () => {
+    const beside = photograph(MATRIX, {
+      width: 210,
+      height: 210,
+      corners: [
+        { x: 32, y: 30 },
+        { x: 182, y: 30 },
+        { x: 182, y: 180 },
+        { x: 32, y: 180 }
+      ]
+    });
+    // The lower half is a third of a module off, and is said to count for next to nothing.
+    const half = 30 + 13 * 6;
+    const halves = flat.data.map((value, i) =>
+      i < half * 210 ? value : beside.data[i]
+    );
+    const pairs = PAIRS.map((value, i) => {
+      const row = PAIRS[i - (i % 5) + 1];
+      return i % 5 === 4 && row > 13 ? value / 1000 : value;
+    });
+    const edged = settleOnEdges(
+      { ...flat, data: halves },
+      right,
+      pairs,
+      CONTRAST
+    );
+    expect(apart(right, edged)).toBeLessThan(0.1);
+  });
+
   it(`leaves a grid where it is when there are no edges to be seen, because every one of them would be made up`, () => {
     const blank = { ...flat, data: flat.data.map(() => 128) };
     const same = settleOnEdges(blank, start, PAIRS, CONTRAST);

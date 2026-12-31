@@ -396,13 +396,14 @@ const touching = (
   flat: Grid,
   shape: Shape,
   column: number,
-  row: number
+  row: number,
+  usual: number
 ): Grid | null => {
   const { columns, rows, stretches, camera: c } = flat;
   const { across, down, turn } = shape;
   const centre = { x: width / 2, y: height / 2 };
   const half = Math.max(width, height) / 2;
-  const lens = LENS.usual / half;
+  const lens = usual / half;
   surfaceAt(flat, column, row);
   const [, u, v] = POINT;
   const depth = c[8] + c[9] * u + c[10] * v;
@@ -522,13 +523,14 @@ const HOLDS = [
   [8, 0.002]
 ] as const;
 
-/** The grid of a symbol of this shape that comes nearest to all of the landmarks together, or `null` if none does that a camera could see. The shape stays as it is, and only the camera is moved. How near that comes is not handed on, because shapes must not be put in order or chosen by it: a few landmarks are met about as well by many shapes. {@link layShapes} goes by how the patterns show. */
+/** The grid of a symbol of this shape that comes nearest to all of the landmarks together, or `null` if none does that a camera could see. The shape stays as it is, and only the camera is moved. `lens` is how strong a lens to begin with. How near that comes is not handed on, because shapes must not be put in order or chosen by it: a few landmarks are met about as well by many shapes. {@link layShapes} goes by how the patterns show. */
 export const gridThrough = (
   image: ImageSize,
   extent: Extent,
   shape: Shape | null,
   landmarks: readonly Landmark[],
-  rounds = LANDMARK_ROUNDS
+  rounds = LANDMARK_ROUNDS,
+  lens: number = LENS.usual
 ): Grid | null => {
   const flat = flatThrough(extent, landmarks);
   if (flat === null) return null;
@@ -539,7 +541,7 @@ export const gridThrough = (
     column += landmark.column / landmarks.length;
     row += landmark.row / landmarks.length;
   }
-  let grid = touching(image, flat, shape, column, row);
+  let grid = touching(image, flat, shape, column, row, lens);
   if (grid === null) return null;
 
   const count = unknownsIn(grid);
@@ -857,20 +859,12 @@ const CLEAR_EDGE = 0.25;
 const FAR_OFF = 0.15;
 const EDGE_PASSES = 3;
 
-/** Move a grid once towards where the edges of the patterns are, or return `null` if that leads nowhere. */
-const moveToEdges = (
-  image: GrayImage,
-  grid: Grid,
-  pairs: Pairs,
-  contrast: number
-): Grid | null => {
-  const count = unknownsIn(grid);
-  const width = count + 1;
-  const slopesFor = createSlopes(grid);
-  const slope = new Float64Array(count);
-  const slopes = new Float64Array(12);
-  const equations = new Float64Array(count * width);
-  const most = FAR_OFF * scaleOf(grid);
+/** Places on edges that are printed on every symbol of a size, as `x, y`, how far it is from there into the light, `x, y` again and square to the edge, and how much they count. It is as far into the dark the other way. */
+export type Edges = Float64Array;
+
+/** The edges between the modules of some pairs. */
+const edgesOf = (pairs: Pairs): Edges => {
+  const edges = new Float64Array(pairs.length);
   for (let i = 0; i < pairs.length; i += PAIR) {
     const isAcross = pairs[i + 1] === pairs[i + 3];
     const from = pairs[i + (isAcross ? 0 : 1)];
@@ -878,13 +872,67 @@ const moveToEdges = (
     const along = pairs[i + (isAcross ? 1 : 0)];
     const edge = Math.max(Math.floor(from), Math.floor(to));
     const side = from < to ? BESIDE_EDGE : -BESIDE_EDGE;
-    const place = (off: number, beside = 0): Point =>
-      isAcross
-        ? placeOn(grid, edge + off, along + beside)
-        : placeOn(grid, along + beside, edge + off);
+    edges.set(isAcross ? [edge, along, side, 0] : [along, edge, 0, side], i);
+    edges[i + 4] = pairs[i + 4];
+  }
+  return edges;
+};
 
-    const inDark = place(-side);
-    const inLight = place(side);
+/** What else to allow for when a grid is moved to edges. */
+interface EdgeOptions {
+  /** That all that is dark is wider or narrower than it should be, by as much everywhere, because ink has spread or has not taken. */
+  readonly mayBleed?: boolean;
+  /** That there is too little to tell how strong the lens is, so that it stays as it is. */
+  readonly isLensHeld?: boolean;
+  /** A pattern that may be printed wider or higher than it should be for the size of the modules. It counts for where the symbol is and how it leans, and next to nothing for how large it is. */
+  readonly loose?: Loose;
+}
+
+/** So many of the edges, from the first on, that are of one pattern, and the middle of it. */
+interface Loose {
+  readonly count: number;
+  readonly column: number;
+  readonly row: number;
+}
+const NOTHING_LOOSE: Loose = { count: 0, column: 0, row: 0 };
+/** How hard a loose pattern is pulled to the size it should be, as a share of how hard its edges pull. Most are printed at about that size, and where little else shows, as in blur, nothing would keep it from any other. */
+const TO_SIZE = 0.03;
+
+/** How much wider and higher than they should be the loose edges are. */
+type Excess = readonly [wider: number, higher: number];
+
+/** A grid that was moved to some edges, and how much more there is of that than before. */
+interface Moved {
+  readonly grid: Grid;
+  readonly more: Excess;
+}
+
+/** What to add to the equation of an unknown so that it stays where it is, next to which all that the edges pull with is nothing. */
+const HELD = 1e12;
+
+/** Move a grid once towards where some edges are, or return `null` if that leads nowhere. */
+const moveToEdges = (
+  image: GrayImage,
+  grid: Grid,
+  edges: Edges,
+  contrast: number,
+  excess: Excess,
+  { mayBleed = false, isLensHeld = false, loose }: EdgeOptions
+): Moved | null => {
+  const moves = unknownsIn(grid);
+  const sized = moves + (mayBleed ? 1 : 0);
+  const count = sized + (loose === undefined ? 0 : 2);
+  const width = count + 1;
+  const slopesFor = createSlopes(grid);
+  const slope = new Float64Array(moves);
+  const terms = new Float64Array(count);
+  const slopes = new Float64Array(12);
+  const equations = new Float64Array(count * width);
+  const most = FAR_OFF * scaleOf(grid);
+  for (let i = 0; i < edges.length; i += PAIR) {
+    const [column, row, across, down, counts] = edges.subarray(i, i + PAIR);
+    const inDark = placeOn(grid, column - across, row - down);
+    const inLight = placeOn(grid, column + across, row + down);
     const dx = inLight.x - inDark.x;
     const dy = inLight.y - inDark.y;
     const step = 1 / (ALONG_EDGE - 1);
@@ -900,13 +948,15 @@ const moveToEdges = (
     const off = Math.max(-0.5, Math.min(0.5, share));
 
     // Along the edge it shows nothing, so only what is square to it counts.
-    const before = place(0, -0.2);
-    const after = place(0, 0.2);
+    const aside = 0.2 / Math.hypot(across, down);
+    const before = placeOn(grid, column + aside * down, row - aside * across);
+    const after = placeOn(grid, column - aside * down, row + aside * across);
     const length = Math.hypot(after.x - before.x, after.y - before.y);
     const nx = (after.y - before.y) / length;
     const ny = (before.x - after.x) / length;
-    const goal = off * (dx * nx + dy * ny);
-    const { x, y } = place(0);
+    const span = dx * nx + dy * ny;
+    const goal = off * span;
+    const { x, y } = placeOn(grid, column, row);
     const { camera: c } = grid;
     const depth = c[8] + c[9] * POINT[1] + c[10] * POINT[2] + c[11] * POINT[3];
     for (let k = 0; k < 4; k++) {
@@ -914,12 +964,23 @@ const moveToEdges = (
       slopes[4 + k] = (ny * POINT[k]) / depth;
       slopes[8 + k] = -((nx * x + ny * y) * POINT[k]) / depth;
     }
-    const weight = pairs[i + 4] * Math.min(1, most / Math.abs(goal));
+    const weight = counts * Math.min(1, most / Math.abs(goal));
     slopesFor(slopes, slope);
+    terms.set(slope);
+    if (mayBleed) terms[moves] = span / (2 * Math.hypot(across, down));
+    if (loose !== undefined) {
+      const isLoose = i < loose.count * PAIR;
+      const wider = isLoose ? (column - loose.column) / BESIDE_EDGE : 0;
+      const higher = isLoose ? (row - loose.row) / BESIDE_EDGE : 0;
+      const right = placeOn(grid, column + BESIDE_EDGE, row);
+      const below = placeOn(grid, column, row + BESIDE_EDGE);
+      terms[sized] = wider * (nx * (right.x - x) + ny * (right.y - y));
+      terms[sized + 1] = higher * (nx * (below.x - x) + ny * (below.y - y));
+    }
     for (let k = 0; k < count; k++) {
-      const weighted = weight * slope[k];
+      const weighted = weight * terms[k];
       for (let l = 0; l < count; l++) {
-        equations[k * width + l] += weighted * slope[l];
+        equations[k * width + l] += weighted * terms[l];
       }
       equations[k * width + count] += weighted * goal;
     }
@@ -927,10 +988,52 @@ const moveToEdges = (
   for (let k = 0; k < count; k++) {
     equations[k * width + k] = equations[k * width + k] * 1.001 + 1e-9;
   }
+  if (loose !== undefined) {
+    for (const [i, before] of excess.entries()) {
+      const k = sized + i;
+      const pull = TO_SIZE * equations[k * width + k];
+      equations[k * width + k] += pull;
+      equations[k * width + count] -= pull * before;
+    }
+  }
+  if (isLensHeld && grid.pose !== null) {
+    for (const [k] of HOLDS) equations[k * width + k] += HELD;
+  }
   const by = solve(equations, count);
   if (by === null) return null;
-  const moved = movedBy(grid, by);
-  return isInSight(moved) ? moved : null;
+  const moved = movedBy(grid, by.subarray(0, moves));
+  if (!isInSight(moved)) return null;
+  const [wider, higher] = loose === undefined ? [0, 0] : by.subarray(sized);
+  return { grid: moved, more: [wider, higher] };
+};
+
+/** The same grid, moved to where some edges are, and the edges as they are printed: with the loose ones among them as wide and as high as they turn out to be. */
+export const settleOnLines = (
+  image: GrayImage,
+  start: Grid,
+  edges: Edges,
+  contrast: number,
+  passes = EDGE_PASSES,
+  options: EdgeOptions = {}
+): { readonly grid: Grid; readonly edges: Edges } => {
+  const { count, column, row } = options.loose ?? NOTHING_LOOSE;
+  const printed = edges.slice();
+  let grid = start;
+  let excess: Excess = [0, 0];
+  for (let pass = 0; pass < passes; pass++) {
+    const moved = moveToEdges(image, grid, printed, contrast, excess, options);
+    if (moved === null) break;
+    grid = moved.grid;
+    const [wider, higher] = moved.more;
+    excess = [excess[0] + wider, excess[1] + higher];
+    for (let i = 0; i < count * PAIR; i += PAIR) {
+      printed[i] += wider * (printed[i] - column);
+      printed[i + 1] += higher * (printed[i + 1] - row);
+      printed[i + 2] *= 1 + wider;
+      printed[i + 3] *= 1 + higher;
+    }
+  }
+  return { grid, edges: printed };
 };
 
 /**
@@ -944,15 +1047,7 @@ export const settleOnEdges = (
   pairs: Pairs,
   contrast: number,
   passes = EDGE_PASSES
-): Grid => {
-  let grid = start;
-  for (let pass = 0; pass < passes; pass++) {
-    const moved = moveToEdges(image, grid, pairs, contrast);
-    if (moved === null) break;
-    grid = moved;
-  }
-  return grid;
-};
+): Grid => settleOnLines(image, start, edgesOf(pairs), contrast, passes).grid;
 
 /** Settle a grid that is only sure in one part of the symbol, on that and then on more and more round it. Each of `steps` holds the pairs of the last and those further out. Each step ends on the edges, because what is a little off in one part is far off in the next. `passes` says how often the grid is moved to them. If `expired` turns true, it stops with the step that it is at. */
 export const settleOutwards = (
@@ -1005,6 +1100,12 @@ const shapeAt = (way: number, turn: number): Shape => {
     turn: (turn * TIGHTEST) / TURNS
   };
 };
+
+/** Entries of the list by their way to curve and their turn, or none if there are to be no shapes. For a symbol with too little printed on it to say which entry is the likelier, which goes through the same ones in the same order every time. */
+export const shapesOf = (
+  entries: ReadonlyArray<readonly [way: number, turn: number]>
+): Shape[] =>
+  SHAPES.isOn ? entries.map(([way, turn]) => shapeAt(way, turn)) : [];
 
 /** What of it is laid first: so many of the ways, as far apart as they go, with one turn each and the same hollow. */
 interface Round {
