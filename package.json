@@ -138,6 +138,7 @@
     "bench:linear": "node bench/symbologies.mjs",
     "bench:linear-cost": "node bench/linear-cost.mjs",
     "bench:maxicode": "node bench/maxicode.mjs",
+    "bench:micropdf417": "node bench/micropdf417.mjs",
     "bench:microqr": "node bench/microqr.mjs",
     "bench:stacked": "node bench/stacked.mjs",
     "bench:independent": "node bench/independent.mjs",
