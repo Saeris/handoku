@@ -6,7 +6,7 @@ Read PDF417 by laying one grid over the whole symbol. Each codeword used to be l
 
 More symbols read round bottles and through grain. Of 1,680 drawings 1,561 read in 1.5 s each where 1,523 did, and 1,433 for 1,409 within the default 120 ms. All 120 photographs and test images that read before still do, with and without a limit, once the decoder has been running for a while, and of 497 others 479 did for 467 when they were last scored. None read as a wrong text. What is read through a guess at how a symbol lies has to leave more of its check codewords over, and more still where there were many guesses.
 
-What is lost is labels that are bent aslant, neither along the rows nor across them, of which 43 of 60 drawings read in 1.5 s where 53 did, and compact symbols round a bottle, 26 for 47 of 60. Within the default 120 ms it is 37 for 53, and 20 for 43. Compact ones have a pattern on one side only, which does not say how the rest is bent.
+What is lost is labels that are bent aslant, neither along the rows nor across them, of which 43 of 60 drawings read in 1.5 s where 53 did, and compact symbols round a bottle, 25 for 47 of 60. Within the default 120 ms it is 37 for 53, and 20 for 43. Compact ones have a pattern on one side only, which does not say how the rest is bent.
 
 The corners of a symbol with both sides are nearer than they were. Where only one side was read, as with every compact symbol, the two across from it are a guess, and at a slant one in ten is out by 18 modules or more.
 
