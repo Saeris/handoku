@@ -233,7 +233,7 @@ describe(`reading the codewords along a line of a layout`, () => {
     expect(readLine(offs, [5, 3, 1, 0, 2, 4])).toStrictEqual(forward);
   });
 
-  it(`looks past a speck beside the first bar of one, which is nearer to its place than the bar is`, () => {
+  it(`leaves one unread when a speck beside its first bar is nearer to its place than the bar is, because the layout and not a search among the bars says where a codeword starts`, () => {
     const inner = edgesOf(100);
     const at = [-1.4, -1.2, 0, ...inner, MODULES, MODULES + 2].map(
       (edge) => 200 + (edge + 0.9) * MODULE
@@ -245,8 +245,8 @@ describe(`reading the codewords along a line of a layout`, () => {
     };
     const match = makeMatch();
     const place = { from: 200, to: 200 + MODULES * MODULE };
-    expect(edgeReader(edges, 0, match)(place, 0)).toBe(true);
-    expect(match.pattern).toBe(100);
+    expect(edgeReader(edges, 0, match)(place, 0)).toBe(false);
+    expect(place).toStrictEqual({ from: 200, to: 200 + MODULES * MODULE });
   });
 
   it.each([-1, 1])(
