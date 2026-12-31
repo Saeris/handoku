@@ -220,37 +220,50 @@ const isMiddle = (index: number): boolean => index > 3 && index < 9;
 describe(`a reading that its symbology refused`, () => {
   const [width, height] = [120, 12];
   /** Light on dark and dark on light all the way, so that every row and every column has something in it. */
-  const image: GrayImage = {
-    data: Uint8ClampedArray.from({ length: width * height }, (_, i) =>
+  const sheet = (tall: number): GrayImage => ({
+    data: Uint8ClampedArray.from({ length: width * tall }, (_, i) =>
       ((i % width) + Math.floor(i / width)) % 4 < 2 ? 30 : 220
     ),
     width,
-    height
-  };
+    height: tall
+  });
 
   interface Said {
     readonly value: string;
+    readonly format?: BarcodeFormat;
     readonly refused?: boolean;
     readonly start?: number;
     readonly error?: number;
   }
 
-  /** Decode with a symbology that is told what to read: in a row by its place and how many times it was read before, in every column, and in every row read backwards. */
+  /** Decode with a symbology that is told what to read: in a row by its place and how many times it was read before, in every column, in every row read backwards, and in the rows of the last pass, which are averaged. */
   const decode = (
     say: (index: number, pass: number) => Said,
-    { column, backwards }: { column?: Said; backwards?: Said } = {}
+    {
+      column,
+      backwards,
+      averaged,
+      tall = height
+    }: {
+      column?: Said;
+      backwards?: Said;
+      averaged?: Said;
+      tall?: number;
+    } = {}
   ) => {
+    const image = sheet(tall);
     const times = new Map<number, number>();
     const told: Symbology = {
       minimumRuns: 1,
       read: ({ line }) => {
-        // Averaged rows are another picture.
-        if (line?.data !== image.data) return null;
+        if (line === undefined) return null;
         const index = line.offset / width;
+        // Averaged rows are another picture.
+        const isAveraged = line.data !== image.data;
         const pass = times.get(index) ?? 0;
         if (line.stride === 1) times.set(index, pass + 1);
         const said = {
-          1: () => say(index, pass),
+          1: () => (isAveraged ? averaged : say(index, pass)),
           [-1]: () => backwards,
           [width]: () => column
         }[line.stride]?.();
@@ -273,6 +286,12 @@ describe(`a reading that its symbology refused`, () => {
     }).decode(image);
   };
 
+  /** What comes of it when some rows say `1` and are refused, and the others say `2`. */
+  const against = (refusing: (index: number) => boolean) =>
+    decode((index) =>
+      refusing(index) ? { value: `1`, refused: true } : { value: `2` }
+    )?.value;
+
   it(`is never returned, however many rows say it, and is not one of the rows that agree`, () => {
     // WHY: what makes a row refuse a number is the same in every row of a blurred picture, so how many say it means nothing.
     expect(decode(() => ({ value: `1`, refused: true }))).toBeNull();
@@ -283,16 +302,50 @@ describe(`a reading that its symbology refused`, () => {
 
   it(`stops those bars from being read as something else, on another row or by a later threshold`, () => {
     // WHY: under a reflection most rows were refused for the right number, and two that were not said a wrong one.
-    expect(
-      decode((index) =>
-        isMiddle(index) ? { value: `1`, refused: true } : { value: `2` }
-      )
-    ).toBeNull();
+    expect(against((index) => index > 1)).toBeUndefined();
     expect(
       decode((_, pass) =>
         pass === 0 ? { value: `1`, refused: true } : { value: `2` }
       )
     ).toBeNull();
+  });
+
+  it(`is outvoted by more than twice as many rows that agree on something else, because one row with a scratch in it is not a reason to doubt the rest`, () => {
+    // WHY: one thin bar rubbed out in one row of an EAN-13 leaves something like a UPC-E there, which was refused and then stood against the right number on every other row.
+    expect(against((index) => index === 6)).toBe(`2`);
+    expect(against((index) => index > 4 && index < 8)).toBe(`2`);
+    // Four rows against eight.
+    expect(against((index) => index > 4 && index < 9)).toBeUndefined();
+  });
+
+  it(`counts a row once, however many thresholds it was refused at`, () => {
+    // WHY: two bad rows in five passes are two bad rows. Counted ten times over they would outweigh all the good ones.
+    const symbol = decode((index, pass) => {
+      if (index === 6 || index === 7) return { value: `1`, refused: true };
+      return pass < 4 ? { value: `${index + 10}` } : { value: `2` };
+    });
+    expect(symbol?.value).toBe(`2`);
+  });
+
+  it(`is of another symbology if it names one, though it says the same`, () => {
+    // WHY: a UPC-A and an EAN-13 with a zero before it are different answers to a caller.
+    const refused = { value: `1`, format: `upc_a`, refused: true } as const;
+    expect(
+      decode((index) => (index > 2 ? refused : { value: `1` }))
+    ).toBeNull();
+  });
+
+  it(`stands against averaged rows too, which count for as many as share no pixels`, () => {
+    // WHY: the last pass is of the same rows of the same picture. Three rows next to each other are in the same averaged one, so against three of those they are one.
+    const averaged = { value: `2` };
+    const refused = { value: `1`, refused: true };
+    expect(decode(() => refused, { averaged, tall: 28 })).toBeNull();
+    const few = decode(
+      (index, pass) =>
+        index > 13 && index < 17 ? refused : { value: `${index} ${pass}` },
+      { averaged, tall: 28 }
+    );
+    expect(few?.value).toBe(`2`);
   });
 
   it(`is all that its row has to say, though the row reads worse as something else the other way round`, () => {

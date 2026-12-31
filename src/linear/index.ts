@@ -43,7 +43,12 @@ export { eanUpc } from "./symbologies/ean-upc.js";
 export type { EanUpcFormat, EanUpcOptions } from "./symbologies/ean-upc.js";
 export { itf } from "./symbologies/itf.js";
 export type { ItfOptions } from "./symbologies/itf.js";
-export type { ScanRow, Symbology, SymbologyMatch } from "./symbology.js";
+export type {
+  PixelLine,
+  ScanRow,
+  Symbology,
+  SymbologyMatch
+} from "./symbology.js";
 export { decodeRow, runsInRow } from "./scanline.js";
 export type { LinearMatch } from "./scanline.js";
 export { checkDigit, isValid } from "./patterns.js";

@@ -3,7 +3,14 @@ import { describe, expect, it } from "vite-plus/test";
 import { createLinearDecoder } from "../linear/decoder.js";
 import { checkDigit } from "../linear/patterns.js";
 import { lightOf } from "../linear/light.js";
-import { createRowBuffer, fixedRows, reverseRow } from "../linear/rows.js";
+import {
+  createRowBuffer,
+  fixedRows,
+  localRows,
+  localThresholds,
+  reverseRow,
+  rowOfBits
+} from "../linear/rows.js";
 import { readEanUpc } from "../linear/symbologies/ean-upc.js";
 import { photograph, randoms, rotate } from "./helpers/linear.js";
 
@@ -112,7 +119,7 @@ describe(`a product code whose widths and light disagree`, () => {
       151, 111, 136, 200, 229, 202, 159, 201, 231, 201, 173, 214, 230, 189, 165,
       216, 242, 246, 244, 245, 234, 193, 182, 227, 245, 246, 226
     ];
-    expect(read(line)).not.toBe(`128200008777`);
+    expect([`7288772717873`, undefined]).toContain(read(line));
   });
 
   it(`is not taken for a shorter one either when all of its spaces are darker than paper`, () => {
@@ -136,7 +143,7 @@ describe(`a product code whose widths and light disagree`, () => {
       189, 191, 192, 192, 191, 189, 194, 194, 192, 191, 190, 192, 193, 190, 191,
       190, 196, 192, 188
     ];
-    expect(read(line)).not.toBe(`126502000086`);
+    expect([`6265028841934`, undefined]).toContain(read(line));
   });
 
   it(`is refused when one edge is a module out, which leaves the ink of a digit nearly as it was`, () => {
@@ -157,7 +164,7 @@ describe(`a product code whose widths and light disagree`, () => {
       169, 209, 151, 129, 195, 209, 206, 206, 206, 207, 206, 206, 205, 205, 206,
       206, 205, 206, 205, 205, 205, 205, 205, 204, 205, 204, 204, 204, 206, 205
     ];
-    expect(read(line)).not.toBe(`3021744752236`);
+    expect([`028234752236`, undefined]).toContain(read(line));
   });
 
   it(`is refused in a slanting light as well, where its edges look sharp`, () => {
@@ -190,7 +197,7 @@ describe(`a product code whose widths and light disagree`, () => {
       232, 229, 230, 232, 228, 232, 233, 229, 234, 234, 232, 232, 231, 234, 233,
       232, 228, 233, 232, 232, 232
     ];
-    expect(read(line)).not.toBe(`828822727888`);
+    expect([`888888727888`, undefined]).toContain(read(line));
   });
 
   it(`is refused when a digit is a module and a half out, though half a module is let through`, () => {
@@ -216,7 +223,7 @@ describe(`a product code whose widths and light disagree`, () => {
       236, 233, 238, 235, 234, 229, 228, 226, 223, 225, 224, 214, 214, 215, 217,
       215, 214, 210
     ];
-    expect(read(line)).not.toBe(`4738624453211`);
+    expect([`4738624453877`, undefined]).toContain(read(line));
   });
 
   it(`is not taken for a shorter one when the bar beside that is half as dark as ink`, () => {
@@ -241,7 +248,7 @@ describe(`a product code whose widths and light disagree`, () => {
       247, 250, 247, 248, 243, 250, 245, 246, 246, 245, 245, 247, 246, 242, 245,
       241, 243, 239, 241, 244, 243, 245, 243, 243
     ];
-    expect(read(line)).not.toBe(`181778000062`);
+    expect([`2817788271816`, undefined]).toContain(read(line));
   });
 
   it(`is refused in a picture enlarged by repeating pixels, where every edge has a steep step`, () => {
@@ -258,21 +265,21 @@ describe(`a product code whose widths and light disagree`, () => {
       240, 240, 236, 236, 240, 237, 239, 240, 240, 241, 239, 241, 239, 239, 238,
       238, 236, 238, 238
     ];
-    expect(read(line)).not.toBe(`089100002060`);
+    expect([`199200002065`, undefined]).toContain(read(line));
   });
 
   it(`is refused in a picture of a few shades, where every step is a steep one`, () => {
     // WHY: this is 17772815 with only four shades left of a soft edge. It came back as 11112815.
     const shades = `2222222222222222222222222222222222222211112211111222221100001122222211112211000000011221100001122110000000112221100011222100000001122211000112221111221111122110001112211000012222221111222222111122222222211000011222222110001122211112222221000000011222111122111122222322222222222222222222222222222222222`;
     const line = Array.from(shades, (shade) => Number(shade) * 85);
-    expect(read(line)).not.toBe(`11112815`);
+    expect([`17772815`, undefined]).toContain(read(line));
   });
 
   it(`is refused in a picture of few shades where only a pixel here and there is grey`, () => {
     // WHY: this is 21722776. Its edges measure four tenths of a module, a little more than what counts as sharp, and that is enough for it to come back as 21128776.
     const shades = `33333333333333333333333103311333311333310013333000233320232000002320013333113333100133113301330002320002333202333331033331133333311333311331133333332023202333333333333333333333333`;
     const line = Array.from(shades, (shade) => Number(shade) * 64);
-    expect(read(line)).not.toBe(`21128776`);
+    expect([`21722776`, undefined]).toContain(read(line));
   });
 });
 
@@ -414,6 +421,48 @@ describe(`the light of a product code`, () => {
       glare: 0.3
     });
     expect(decoder.decode(image)?.value).toBe(code);
+  });
+
+  it(`reads a large symbol a little out of focus on the first rows it looks at, because a frame filled by one has no time for more`, () => {
+    // WHY: at twenty pixels to a module the blur darkens ten pixels of the paper beside the symbol. Taken for clean paper, those had every row of the first pass refused, and the time budget was over before another pass read it.
+    const code = `4006381333931`;
+    for (const share of [0.8, 1]) {
+      const image = photograph(barsOf(code), { scale: 20, soft: 20 * share });
+      const surface = localThresholds(image, () => false);
+      expect(surface).not.toBeNull();
+      if (surface === null) return;
+      const buffer = createRowBuffer(image.width);
+      const row = localRows(image, surface).read(30, buffer);
+      expect(readEanUpc(row)).toMatchObject({
+        digits: Array.from(code, Number)
+      });
+      expect(readEanUpc(row)?.refused).toBeUndefined();
+    }
+  });
+
+  it.each([
+    [
+      `the paper on both sides of it, because digits that all have a twin say nothing of how the light changes`,
+      `1782787728818`,
+      { scale: 2.9, soft: 2.3, glare: 0.2 }
+    ],
+    [
+      `bars that have gained nothing unless something says so, because the light would pass for a gain`,
+      `3155948831173`,
+      { scale: 2.1, soft: 2.6, glare: 0.2 }
+    ]
+  ])(`is weighed against %s`, (_, code, options) => {
+    // WHY: each of these is a sound row that is refused without it.
+    const image = photograph(barsOf(code), options);
+    const row = fixedRows(image, 128).read(0, createRowBuffer(image.width));
+    const reading = readEanUpc(row);
+    expect(reading?.digits.join(``)).toBe(code);
+    expect(reading?.refused).toBeUndefined();
+  });
+
+  it(`is not looked for in a row of bits, which has none`, () => {
+    // WHY: bits kept as pixels would pass for a picture without a soft edge in it, and whatever they were read as for something the light agrees with.
+    expect(rowOfBits(Uint8Array.of(0, 1, 1, 0), 0, 4).line).toBeUndefined();
   });
 
   it(`follows the light along the symbol, because a bottle is darker at both sides`, () => {

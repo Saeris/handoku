@@ -99,6 +99,21 @@ const isContested = (a: SymbologyMatch, b: SymbologyMatch): boolean =>
   a.start < b.end &&
   b.start < a.end;
 
+/** How many rows that agree a refused one stands against. At one for one, more wrong numbers came back under a reflection. */
+const DOUBT = 2;
+
+/** How many rows contest a reading, however often each was looked at, and with rows that share pixels counted as one, as those that agree are. */
+const countContesting = (
+  match: SymbologyMatch,
+  refused: readonly Sighting[],
+  blend: number
+): number =>
+  new Set(
+    refused
+      .filter((other) => isContested(match, other.match))
+      .map(({ index }) => Math.floor(index / blend))
+  ).size;
+
 /** The outermost rows a symbol was read on, first and last. */
 interface Extent {
   readonly first: Sighting;
@@ -214,7 +229,7 @@ export const composeLinearDecoder = ({
     source: RowSource,
     row: RowBuffer,
     reversed: RowBuffer,
-    refused: SymbologyMatch[],
+    refused: Sighting[],
     spent: () => boolean
   ): (Extent & { readonly match: SymbologyMatch }) | null => {
     const step = Math.max(1, Math.floor(source.rows / rows));
@@ -258,7 +273,7 @@ export const composeLinearDecoder = ({
             continue;
           }
           if (match.refused) {
-            refused.push(match);
+            refused.push({ match, index });
             continue;
           }
 
@@ -272,8 +287,13 @@ export const composeLinearDecoder = ({
           }
           rowsAgreeing.push(index);
           if (rowsAgreeing.length < agreement * match.caution) continue;
-          // Most rows can be refused for saying what is there, where the light is bad, and a few of the others then agree on something else. What was refused does not say which is right, only that this stretch of the line can be read in two ways.
-          if (refused.some((other) => isContested(match, other))) continue;
+          // Most rows can be refused for saying what is there, where the light is bad, and a few of the others then agree on something else. What was refused does not say which is right, only that this stretch of the line can be read in two ways. So it takes more than twice as many rows as were refused. One row with a scratch in it is no reason to doubt all the others.
+          if (
+            rowsAgreeing.length <=
+            DOUBT * countContesting(match, refused, source.blend)
+          ) {
+            continue;
+          }
           const extent = trace(
             source,
             symbology,
@@ -331,8 +351,8 @@ export const composeLinearDecoder = ({
       ];
 
       // For all the passes together, because a threshold that suits a symbol less can be the one that hides what is wrong with it. Rows and columns apart: a place along one is not a place along the other.
-      const inRows: SymbologyMatch[] = [];
-      const inColumns: SymbologyMatch[] = [];
+      const inRows: Sighting[] = [];
+      const inColumns: Sighting[] = [];
       for (const prepare of passes) {
         const source = prepare();
         // Out of time, the only reason a pass cannot be prepared.

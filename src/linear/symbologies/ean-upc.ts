@@ -405,7 +405,7 @@ const isBorneOut = (row: ScanRow, reading: Reading): boolean => {
     }))
   );
   if (spread < NEARLY_SHARP) {
-    return isInked(row, light, at, end, [...digits, ...pairs]);
+    return isInked(row, light, at, end, unit, [...digits, ...pairs]);
   }
 
   // One edge that is a module out leaves the ink of a digit as it was, or nearly, but not that of the bar it belongs to.
@@ -424,7 +424,7 @@ const isBorneOut = (row: ScanRow, reading: Reading): boolean => {
       };
     })
   );
-  return isInked(row, light, at, end, [...digits, ...pairs, ...inside]);
+  return isInked(row, light, at, end, unit, [...digits, ...pairs, ...inside]);
 };
 
 /** Which alphabet each digit of the left half was in, 1 for G. */
@@ -605,7 +605,7 @@ export interface RowReading extends LinearMatch {
  *
  * Every dark run is tried as a possible start guard. That sounds expensive and is not: a mismatch is rejected within a few runs, and a row through ordinary packaging has only tens of runs in it.
  *
- * The light is asked about that one and no other. If it is refused the next best is not tried, because what is left is a weaker reading of the same bars, or of a piece of them.
+ * The light is asked about that one and no other. If it is refused the next best is not tried, because what is left is mostly a weaker reading of the same bars, or of a piece of them. It can also be another symbol beside this one, which the row then says nothing of.
  *
  * `compressed` says whether to try UPC-E as well. Reading them only to throw them away is not harmless: a fragment that passed for a UPC-E used to outvote the EAN-13 it was part of, which cost 6 of the ArTe-Lab photographs and caused the one misread there.
  */

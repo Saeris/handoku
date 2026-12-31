@@ -70,7 +70,9 @@ export const lightOf = (
       for (let x = edges[run - 1]; x < to; x++) {
         const share = (pixel(x) - previous) / (value - previous);
         const within = Math.max(0, Math.min(1, share));
-        softness += (within * (1 - within)) ** 5;
+        const grey = within * (1 - within);
+        // Written out, because `**` is slow and this is done for every pixel.
+        softness += grey * grey * grey * grey * grey;
       }
     }
     previous = value;
@@ -130,20 +132,20 @@ export interface Stretch {
   readonly limit: number;
 }
 
-/** Pixels of paper beside the symbol that are looked at, and how many next to it are left out for blur. */
-const PAPER = 6;
+/** Pixels beside the symbol that are left out for blur, at the least. Twice as many after them are looked at as paper. */
 const HALO = 2;
 
 /**
  * Whether every stretch holds as much ink as the widths say, as nearly as it has to.
  *
- * What a stretch gives off is the same however it is blurred and wherever the pixels fall, because what leaves over one edge comes in over the other, and a threshold that is off moves both ends of it alike. The stretches that are sure, and the paper beside the symbol from `at` up to `end`, say how bright paper is, how dark ink is, and how much every bar has gained.
+ * What a stretch gives off is the same however it is blurred and wherever the pixels fall, because what leaves over one edge comes in over the other, and a threshold that is off moves both ends of it alike. The stretches that are sure, and the paper beside the symbol from `at` up to `end`, where a module is `unit` pixels, say how bright paper is, how dark ink is, and how much every bar has gained.
  */
 export const isInked = (
   { edges, widths }: ScanRow,
   { shade }: Light,
   at: number,
   end: number,
+  unit: number,
   stretches: readonly Stretch[]
 ): boolean => {
   /** How dark the pixels from one edge to another are on average. */
@@ -170,13 +172,15 @@ export const isInked = (
     const { along, gained, mean } = measured[i];
     if (sure) add(system, [1, along, dark / modules, gained, mean], modules);
   }
-  const before = Math.min(PAPER, widths[at - 1]);
-  if (before > HALO) {
-    add(system, [1, -0.5, 0, 0, meanOf(start - before, start - HALO)], 3);
+  // An edge that is a module wide reaches half of one into the paper.
+  const halo = Math.max(HALO, Math.ceil(unit / 2));
+  const before = Math.min(3 * halo, widths[at - 1]);
+  if (before > halo) {
+    add(system, [1, -0.5, 0, 0, meanOf(start - before, start - halo)], 3);
   }
-  const after = Math.min(PAPER, widths[end]);
-  if (after > HALO) {
-    add(system, [1, 0.5, 0, 0, meanOf(stop + HALO, stop + after)], 3);
+  const after = Math.min(3 * halo, widths[end]);
+  if (after > halo) {
+    add(system, [1, 0.5, 0, 0, meanOf(stop + halo, stop + after)], 3);
   }
   // Where all that is sure is alike, what a module is and what a bar gains cannot be told apart, and then nothing is gained. Enough to say so and too little to matter otherwise.
   add(system, [0, 0, 0, 1, 0], 0.3);

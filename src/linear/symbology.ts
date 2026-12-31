@@ -59,7 +59,7 @@ export interface SymbologyMatch {
   /**
    * Whether the symbology does not believe this reading itself.
    *
-   * It is never returned and does not count towards agreement. It is handed over because a different reading that overlaps it along the line, on this row or any other, is then not accepted either. That is mostly another reading of the same bars, and sometimes a symbol above or below it.
+   * It is never returned and does not count towards agreement. It is handed over because a different reading that overlaps it along the line is then not accepted either, until it was read on more than twice as many rows as were refused. That is mostly another reading of the same bars, and sometimes a symbol above or below it. A symbol put together from several printed rows is returned all the same.
    */
   readonly refused?: boolean;
 }
