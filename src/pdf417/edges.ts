@@ -104,46 +104,73 @@ export interface Profile {
 export const lengthOf = (from: Point, to: Point): number =>
   Math.max(Math.abs(to.x - from.x), Math.abs(to.y - from.y));
 
-/** Read the grey values along a line, or their negative, for the part of it that is in the image. Between two pixels, both count by how near they are. */
+/** Read the grey values along a path from point to point, or their negative, for the part of it that is in the image, from `margin` before it to as much after. The path goes one way along the axis that it runs closest to. Between two pixels, both count by how near they are. */
 export const readProfile = (
   { data, width, height }: GrayImage,
-  from: Point,
-  to: Point,
+  path: readonly Point[],
+  margin: number,
   isInverted: boolean,
   into: Profile
 ): Profile => {
   const { values } = into;
-  const isFlat = Math.abs(to.x - from.x) >= Math.abs(to.y - from.y);
-  const [start, end] = isFlat ? [from.x, to.x] : [from.y, to.y];
-  const [across, acrossEnd] = isFlat ? [from.y, to.y] : [from.x, to.x];
+  const last = path.length - 1;
+  const [head, tail] = [path[0], path[last]];
+  const isFlat = Math.abs(tail.x - head.x) >= Math.abs(tail.y - head.y);
+  const along = path.map(({ x, y }) => (isFlat ? x : y));
+  const across = path.map(({ x, y }) => (isFlat ? y : x));
   const [size, acrossSize] = isFlat ? [width, height] : [height, width];
-  const [along, sideways] = isFlat ? [1, width] : [width, 1];
-  const step = end >= start ? 1 : -1;
-  const slope = (acrossEnd - across) / Math.max(1e-6, Math.abs(end - start));
+  const [ahead, sideways] = isFlat ? [1, width] : [width, 1];
+  const step = along[last] >= along[0] ? 1 : -1;
+  const start = along[0] - step * margin;
+  const end = along[last] + step * margin;
 
   let pixel = step > 0 ? Math.ceil(start - 0.5) : Math.floor(start - 0.5);
   if (step > 0 && pixel < 0) pixel = 0;
   if (step < 0 && pixel >= size) pixel = size - 1;
-  const last =
+  const stop =
     step > 0 ? Math.min(end - 0.5, size - 1) : Math.max(end - 0.5, 0);
-  into.first = (pixel + 0.5 - start) * step;
+  into.first = (pixel + 0.5 - along[0]) * step;
 
   let length = 0;
-  for (; (last - pixel) * step >= 0 && length < values.length; pixel += step) {
-    const position = across + slope * ((pixel + 0.5 - start) * step) - 0.5;
+  let piece = 0;
+  let slope = NaN;
+  for (; (stop - pixel) * step >= 0 && length < values.length; pixel += step) {
+    while (piece < last - 1 && (pixel + 0.5 - along[piece + 1]) * step > 0) {
+      piece++;
+      slope = NaN;
+    }
+    if (Number.isNaN(slope)) {
+      const run = along[piece + 1] - along[piece];
+      slope = (across[piece + 1] - across[piece]) / (run || 1e-6);
+    }
+    const position = across[piece] + slope * (pixel + 0.5 - along[piece]) - 0.5;
     const row = Math.floor(position);
-    if (row < -1 || row >= acrossSize) {
+    if (!(row >= -1 && row < acrossSize)) {
       // Out of the image. Nothing before it counts if it has not been in yet.
       if (length > 0) break;
       into.first++;
       continue;
     }
-    const near = data[Math.max(0, row) * sideways + pixel * along];
+    const near = data[Math.max(0, row) * sideways + pixel * ahead];
     const far =
-      data[Math.min(acrossSize - 1, row + 1) * sideways + pixel * along];
+      data[Math.min(acrossSize - 1, row + 1) * sideways + pixel * ahead];
     const value = near + (far - near) * (position - row);
     values[length++] = isInverted ? 255 - value : value;
   }
   into.length = length;
   return into;
+};
+
+/** How far along a path each of its points is, in the units of {@link lengthOf}, or `null` if it turns back on itself or away. */
+export const placesAlong = (path: readonly Point[]): Float64Array | null => {
+  const [head, tail] = [path[0], path.at(-1) ?? path[0]];
+  const isFlat = Math.abs(tail.x - head.x) >= Math.abs(tail.y - head.y);
+  const sign = (isFlat ? tail.x >= head.x : tail.y >= head.y) ? 1 : -1;
+  const places = Float64Array.from(
+    path,
+    ({ x, y }) => (isFlat ? x - head.x : y - head.y) * sign
+  );
+  return places.every((place, i) => i === 0 || place > places[i - 1])
+    ? places
+    : null;
 };

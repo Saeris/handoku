@@ -1,7 +1,7 @@
 /**
  * Where a symbol ends on the side where its pattern is missing.
  *
- * Compact symbols are made without the pattern that rows end with, and either may be torn off. How long the rows are is then only known by the codewords that were read, and so is where a corner is: at the end of the last of them.
+ * Compact symbols are made without the pattern that rows end with, and either may be torn off. How long the rows are is then only known by the codewords that were read, and so is where a corner is: at the end of the last of them, or as far on from there as the layout has the data end.
  */
 
 import type { Point } from "../types.js";
@@ -12,8 +12,8 @@ import type { Span } from "./sides.js";
 /** The share of what the best column has that a column needs to be taken for the last. Under grain, the far ones are read only here and there. */
 const MIN_READ = 0.2;
 
-/** How much the rows that were read have to be spread out, as a variance where the height of the symbol is 1, before what they say of the first and the last is believed over all rows being as long as each other. Read evenly from top to bottom they come to 80 times this. */
-const STIFFNESS = 1e-3;
+/** How much the rows that were read have to be spread out, as a variance where the height of the symbol is 1, before what they say of the first and the last is believed over all rows being as long as each other. Read evenly from top to bottom they come to eight times this. */
+const STIFFNESS = 1e-2;
 
 /** Gathers where the codewords of each column end, on the far side of them. */
 export class FarSide {
@@ -29,23 +29,23 @@ export class FarSide {
     this.#seen = Array.from({ length: columns + 2 }, () => []);
   }
 
-  /** Take note of a codeword. An indicator has to be the right one, because compact symbols have none on this side, and what is printed next to one can look like a codeword. */
+  /** Take note of a codeword. An indicator has to be the right one, because compact symbols have none on this side, and what is printed next to one can look like a codeword. `path` is the line it was read on, by where its columns start, the pattern's first. */
   add(
     column: number,
     row: number,
     { from, to }: Place,
-    [start, end]: Span,
-    length: number
+    pointAt: (place: number) => Point,
+    path: readonly Point[]
   ): void {
     // The rows of a compact symbol end in a bar of one module, right after the data.
-    const bar = column === this.#columns ? (to - from) / MODULES : 0;
-    const share = (this.#isEnd ? to + bar : from) / length;
+    const bar = column > this.#columns ? 0 : (to - from) / MODULES;
+    const { x, y } = pointAt(this.#isEnd ? to + bar : from);
+    const [here, there] = this.#isEnd
+      ? [path[column + 2], path[Math.max(column, this.#columns) + 2]]
+      : [path[column + 1], path[Math.min(column, 1) + 1]];
     this.#seen[column].push([
       row,
-      {
-        x: start.x + (end.x - start.x) * share,
-        y: start.y + (end.y - start.y) * share
-      }
+      { x: x + there.x - here.x, y: y + there.y - here.y }
     ]);
   }
 

@@ -1,22 +1,22 @@
 /**
- * Reading one row of a symbol, codeword after codeword.
+ * Reading the codewords along one line of a layout.
  *
- * No grid is laid over the symbol in advance. A row is followed from the sides inward, each codeword starting where the one before it ended and about as wide, so a label that curves round a bottle is read as a flat one is.
+ * Where each of them starts and how wide it is comes from the layout, for all of them at once. A codeword is looked for there and a little to either side, by as much for every one, and where it turns out to be has no bearing on the next.
  */
 
-import type { GrayImage } from "../types.js";
+import type { GrayImage, Point } from "../types.js";
 import { matchCodeword, type Match, type Place } from "./codeword.js";
 import {
   findEdges,
-  lengthOf,
+  placesAlong,
   readProfile,
   type Edges,
   type Profile
 } from "./edges.js";
 import { CODEWORDS } from "./field.js";
 import { CLUSTERS, ELEMENTS, MODULES } from "./patterns.js";
-import { STOP_MODULES, type Span } from "./sides.js";
-import { matchSoft, type Strip } from "./soft.js";
+import { between } from "./survey.js";
+import { matchSoft, readStrip, type Strip } from "./soft.js";
 
 /** What lines are read into, one after another. */
 export interface Buffers {
@@ -26,24 +26,15 @@ export interface Buffers {
   readonly match: Match;
 }
 
-/** Read the edges along a line, from `margin` pixels before it to as many after. */
+/** Read the edges along a path, from `margin` pixels before it to as many after. */
 export const readEdges = (
   image: GrayImage,
-  [from, to]: Span,
+  path: readonly Point[],
   margin: number,
   isInverted: boolean,
   { profile, edges }: Buffers
 ): Edges | null => {
-  const length = lengthOf(from, to);
-  const dx = ((to.x - from.x) / length) * margin;
-  const dy = ((to.y - from.y) / length) * margin;
-  readProfile(
-    image,
-    { x: from.x - dx, y: from.y - dy },
-    { x: to.x + dx, y: to.y + dy },
-    isInverted,
-    profile
-  );
+  readProfile(image, path, margin, isInverted, profile);
   const { values, length: count, first } = profile;
   if (count < MODULES) return null;
   // How dark and how light it gets says how large a turn has to be to count. The darkest and lightest tenth are left out, because a glint is neither.
@@ -57,179 +48,114 @@ export const readEdges = (
   if (contrast < 8) return null;
   findEdges(values, 0, 1, count, Math.max(4, contrast * 0.16), edges);
   // From where the line starts, and not from where reading did.
-  for (let i = 0; i < edges.count; i++) edges.at[i] += first - 0.5 - margin;
+  for (let i = 0; i < edges.count; i++) edges.at[i] += first - 0.5;
   return edges;
 };
 
-/** The start of a bar nearest to a place, or -1 if there is none within reach. */
-const barNear = (
-  { at, count, isFirstDark }: Edges,
-  place: number,
-  reach: number
-): number => {
-  let low = 0;
-  let high = count;
-  while (low < high) {
-    const middle = (low + high) >> 1;
-    if (at[middle] < place) low = middle + 1;
-    else high = middle;
-  }
-  let best = -1;
-  let nearest = reach;
-  for (let i = Math.max(0, low - 2); i < Math.min(count, low + 2); i++) {
-    if ((i % 2 === 0) !== isFirstDark) continue;
-    const off = Math.abs(at[i] - place);
-    if (off < nearest) {
-      nearest = off;
-      best = i;
-    }
-  }
-  return best;
-};
-
-/** Tells what codeword is at a place, and corrects the place to where it is, or returns `false`. If it is read forward, the start of the place is what can be relied on, and otherwise the end. */
-export type Reader = (
-  place: Place,
-  isForward: boolean,
-  cluster: number
-) => boolean;
+/** Tells what codeword is at a place, and corrects the place to where it is, or returns `false`. */
+export type Reader = (place: Place, cluster: number) => boolean;
 
 /** How far from where it should be, in modules, a codeword may start. */
-const MAX_DRIFT = 1.6;
-/** How much wider or narrower than the one before a codeword may be. */
+const MAX_OFF = 1.2;
+/** How much wider or narrower than it should be it may be. */
 const MAX_STRETCH = 0.2;
 
-/** Reads by edges, whatever cluster it finds. */
-export const edgeReader =
-  (edges: Edges, spread: number, match: Match): Reader =>
-  (place, isForward) => {
-    const width = place.to - place.from;
-    const edge = barNear(
-      edges,
-      isForward ? place.from : place.to,
-      (width / MODULES) * MAX_DRIFT
-    );
-    const first = isForward ? edge : edge - ELEMENTS;
-    if (edge < 0 || first < 0 || first + ELEMENTS >= edges.count) return false;
-    const from = edges.at[first];
-    const to = edges.at[first + ELEMENTS];
-    if (Math.abs((to - from) / width - 1) > MAX_STRETCH) return false;
-    if (!matchCodeword(edges, first, spread, match)) return false;
-    place.from = from;
-    place.to = to;
+/** Reads by edges, whatever cluster it finds. The bar that starts nearest to the place is the only one that is tried. */
+export const edgeReader = (
+  edges: Edges,
+  spread: number,
+  match: Match
+): Reader => {
+  const { at, count, isFirstDark } = edges;
+  const isCodeword = (first: number, width: number): boolean =>
+    first >= 0 &&
+    first + ELEMENTS < count &&
+    Math.abs((at[first + ELEMENTS] - at[first]) / width - 1) <= MAX_STRETCH &&
+    matchCodeword(edges, first, spread, match);
+  return (place) => {
+    const { from, to } = place;
+    const reach = ((to - from) / MODULES) * MAX_OFF;
+    // The first bar to start after the place, or right at it.
+    let low = 0;
+    let high = count;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (at[middle] < from) low = middle + 1;
+      else high = middle;
+    }
+    if ((low % 2 === 0) !== isFirstDark) low++;
+    const back = low < 2 ? Infinity : from - at[low - 2];
+    const ahead = low < count ? at[low] - from : Infinity;
+    if (Math.min(back, ahead) >= reach) return false;
+    const first = back < ahead ? low - 2 : low;
+    if (!isCodeword(first, to - from)) return false;
+    place.from = at[first];
+    place.to = at[first + ELEMENTS];
     return true;
   };
+};
 
 /** Reads by looks, out of the cluster it is told. */
 export const softReader =
   (strip: Strip, looks: Float32Array, match: Match): Reader =>
-  (place, _, cluster) =>
+  (place, cluster) =>
     matchSoft(strip, place, looks, cluster, match);
 
-/** Where the codewords of a row start and end along it, from one indicator to the other, as a share of the length of the row. */
-export type Layout = Float64Array;
-
-/** The layout of a flat symbol. In perspective, modules get smaller from one side to the other by `ratio` in all. */
-export const flatLayout = (columns: number, ratio: number): Layout => {
-  const modules = MODULES * (columns + 4) + 1;
-  // Modules are measured where the patterns at the sides are, which is not quite at the ends.
-  const root = Math.sqrt(ratio);
-  const c = (root - 1) / (modules - 9 - root * 8.5);
-  return Float64Array.from({ length: columns + 3 }, (_, i) => {
-    const module = MODULES * (i + 1);
-    return (module * (1 + c * modules)) / (modules * (1 + c * module));
-  });
-};
-
-/** Gathers where codewords were in fact, to correct a layout by. */
-export class Traces {
-  readonly #seen: number[][];
-
-  constructor(columns: number) {
-    this.#seen = Array.from({ length: columns + 3 }, () => []);
-  }
-
-  add(boundary: number, share: number): void {
-    this.#seen[boundary].push(share);
-  }
-
-  /** The layout that was seen. Where nothing was, it is as far from the one that was expected as the nearest that were. */
-  correct(expected: Layout): Layout {
-    const known: Array<readonly [boundary: number, off: number]> = [];
-    for (const [i, shares] of this.#seen.entries()) {
-      if (shares.length < 3) continue;
-      const middle = Float64Array.from(shares).toSorted()[shares.length >> 1];
-      known.push([i, middle - expected[i]]);
-    }
-    if (known.length === 0) return expected;
-    let next = 0;
-    return expected.map((share, i) => {
-      while (next < known.length - 1 && known[next][0] < i) next++;
-      const [after, off] = known[next];
-      const [before, offBefore] = known[Math.max(0, next - 1)];
-      const part =
-        after === before ? 1 : (Math.min(i, after) - before) / (after - before);
-      return share + offBefore + (off - offBefore) * Math.max(0, part);
-    });
-  }
+/** A line that was read, ready to tell codewords from. */
+export interface Line {
+  /** Where each of its columns starts, in the image and along the line. */
+  readonly path: readonly Point[];
+  readonly places: ArrayLike<number>;
+  readonly read: Reader;
 }
 
-/** How many rows down from the one that was meant a codeword is from, by its cluster: -1, 0 or 1. */
-const strayOf = ({ pattern }: Match, row: number): number =>
-  ((Math.trunc(pattern / CODEWORDS) -
-    ((row + 2 * CLUSTERS) % CLUSTERS) +
-    CLUSTERS +
-    1) %
-    CLUSTERS) -
-  1;
+/** The point of the image at a place along a line. */
+export const pointAlong = (
+  { path, places }: Pick<Line, "path" | "places">,
+  place: number
+): Point => {
+  let i = 1;
+  while (i < places.length - 1 && places[i] < place) i++;
+  const share = (place - places[i - 1]) / (places[i] - places[i - 1]);
+  return between([path[i - 1], path[i]], share);
+};
 
-/** Codewords in a row that can go missing before it is given up, if it can be read from the other side as well. */
-const MAX_LOST = 3;
-/** How much of a change in width from one codeword to the next to believe. */
-const TRUST = 0.7;
+/** Read a line for its edges. */
+export const openByEdges = (
+  image: GrayImage,
+  path: readonly Point[],
+  isInverted: boolean,
+  spread: number,
+  buffers: Buffers
+): Line | null => {
+  const places = placesAlong(path);
+  if (places === null) return null;
+  const margin = (3 * places[1]) / MODULES;
+  const edges = readEdges(image, path, margin, isInverted, buffers);
+  return (
+    edges && { path, places, read: edgeReader(edges, spread, buffers.match) }
+  );
+};
 
-/** Follow a row from both sides inward. `modules` is how large they are next to each side, or 0 for a side that is missing. `give` gets every codeword there is, indicators included, and the row it is from: a line that is straight where the symbol is not strays into other rows, one after another, and the clusters tell. */
-export const followRow = (
-  layout: Layout,
-  isLearned: boolean,
-  modules: readonly [start: number, stop: number],
-  length: number,
-  row: number,
-  read: Reader,
-  match: Match,
-  give: (column: number, place: Place, row: number) => void
-): void => {
-  const count = layout.length - 1;
-  const seen = new Uint8Array(count);
-  for (const isForward of [true, false]) {
-    const module = modules[isForward ? 0 : 1];
-    if (module === 0) continue;
-    const isOnly = modules[isForward ? 1 : 0] === 0;
-    const width = MODULES * module;
-    const nearest = isForward
-      ? layout[1] - layout[0]
-      : layout[count] - layout[count - 1];
-    // Pixels to a share of the layout. On a curve they get more and then fewer, so it goes by the last codeword that was read.
-    let scale = isLearned ? length : width / nearest;
-    let edge = isForward ? width : length - STOP_MODULES * module;
-    let lost = 0;
-    let current = row;
-    for (let i = 0; i < count; i++) {
-      const column = isForward ? i : count - 1 - i;
-      const expected = (layout[column + 1] - layout[column]) * scale;
-      const place = isForward
-        ? { from: edge, to: edge + expected }
-        : { from: edge - expected, to: edge };
-      if (read(place, isForward, (current + 2 * CLUSTERS) % CLUSTERS)) {
-        lost = 0;
-        current += strayOf(match, current);
-        if (seen[column] === 0) give(column, place, current);
-        seen[column] = 1;
-        scale *= 1 + ((place.to - place.from) / expected - 1) * TRUST;
-      } else if (++lost > MAX_LOST && !isOnly) {
-        break;
-      }
-      edge = isForward ? place.to : place.from;
-    }
-  }
+/** Read a line and those beside it for their looks. `widths` are those of its columns in modules, and there are `density` places to a module. */
+export const openByLooks = (
+  image: GrayImage,
+  paths: ReadonlyArray<readonly Point[]>,
+  widths: readonly number[],
+  density: number,
+  isInverted: boolean,
+  looks: Float32Array,
+  { strip, match }: Buffers
+): Line => {
+  const steps = widths.map((width) => width * density);
+  readStrip(image, paths, steps, 3 * density, isInverted, strip);
+  const places = [0];
+  for (const step of steps) places.push((places.at(-1) ?? 0) + step);
+  return { path: paths[0], places, read: softReader(strip, looks, match) };
+};
+
+/** The row that a codeword is from, which is the one nearest to where it was read whose turn it is to use its cluster. */
+export const rowOf = ({ pattern }: Match, expected: number): number => {
+  const cluster = Math.trunc(pattern / CODEWORDS);
+  return cluster + CLUSTERS * Math.round((expected - cluster) / CLUSTERS);
 };

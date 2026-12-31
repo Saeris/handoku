@@ -96,6 +96,14 @@ const isPair = (start: Guard, stop: Guard): boolean => {
   return isAhead && ahead.x * after.x + ahead.y * after.y > 0;
 };
 
+/** How likely two sides are to be of one symbol: more so the more was seen of both, and if as much was seen of one as of the other. Symbols that are printed one below another have sides that pass for a single long one, and each of those goes with the other long one. */
+const likelihood = ({
+  start,
+  stop
+}: Readonly<Record<"start" | "stop", Guard>>): number =>
+  ((start.sights + stop.sights) * Math.min(start.sights, stop.sights)) /
+  Math.max(start.sights, stop.sights);
+
 /** What to try, the likeliest first: every pair of sides that can belong together, and then each side alone. */
 const pairUp = (guards: readonly Guard[]): Sides[] => {
   const longest = guards.toSorted((a, b) => b.sights - a.sights).slice(0, 16);
@@ -106,9 +114,7 @@ const pairUp = (guards: readonly Guard[]): Sides[] => {
       .filter((stop) => (isTall(start) || isTall(stop)) && isPair(start, stop))
       .map((stop) => ({ start, stop }))
   );
-  pairs.sort(
-    (a, b) => b.start.sights + b.stop.sights - a.start.sights - a.stop.sights
-  );
+  pairs.sort((a, b) => likelihood(b) - likelihood(a));
   return [
     ...pairs,
     ...longest
@@ -145,18 +151,36 @@ const readView = (
   for (const search of searches) {
     const guards = findGuards(image, search, expired);
     if (guards === null) return null;
+    const all = pairUp(guards.filter(isWanted));
+    const pairs = all.filter(({ start, stop }) => start && stop);
+    const singles = all.filter(({ start, stop }) => !start || !stop);
     const readers: SymbolReader[] = [];
-    for (const sides of pairUp(guards.filter(isWanted))) {
-      if (expired()) return null;
-      const reader = openSymbol(image, sides, expired);
-      if (reader === null) continue;
-      const reading = reader.byEdges();
-      if (reading !== null) return reading;
-      readers.push(reader);
+    for (const some of [pairs, singles]) {
+      const opened: SymbolReader[] = [];
+      for (const sides of some) {
+        if (expired()) return null;
+        const reader = openSymbol(image, sides, expired);
+        if (reader === null) continue;
+        const reading = reader.byEdges();
+        if (reading !== null) return reading;
+        opened.push(reader);
+      }
+      // Bent shapes take longer than all that is flat, so every pair is read flat first.
+      for (const reader of opened) {
+        if (expired()) return null;
+        const reading = reader.byShapes();
+        if (reading !== null) return reading;
+      }
+      readers.push(...opened);
     }
-    for (const reader of readers) {
-      const reading = reader.byLooks();
-      if (reading !== null) return reading;
+    // Where no two sides belong together, one side is all there is to go by, and guessing how the symbol goes on from there is quicker than reading by looks.
+    const steps = [`byLooks`, `byGuesses`] as const;
+    for (const step of pairs.length > 0 ? steps : steps.toReversed()) {
+      for (const reader of readers) {
+        if (expired()) return null;
+        const reading = reader[step]();
+        if (reading !== null) return reading;
+      }
     }
   }
   return null;

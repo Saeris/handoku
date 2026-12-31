@@ -119,3 +119,5 @@ export const patterns = (): Patterns => {
 export const START: readonly number[] = [8, 1, 1, 1, 1, 1, 1, 3];
 /** And the ones it ends with. The last bar makes it a module longer than anything else. */
 export const STOP: readonly number[] = [7, 1, 1, 3, 1, 1, 1, 2, 1];
+/** Modules in that one. */
+export const STOP_MODULES = MODULES + 1;

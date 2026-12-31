@@ -6,21 +6,17 @@ import type { Point } from "../types.js";
 import type { Match, Place } from "./codeword.js";
 import { lengthOf } from "./edges.js";
 import type { Guard } from "./finder.js";
-import { MODULES } from "./patterns.js";
+import { MODULES, STOP_MODULES } from "./patterns.js";
 import {
   between,
   moduleAt,
   surveyOf,
-  type RowMap,
   type Sighting,
   type Survey
 } from "./survey.js";
 
 /** A line across the symbol, from the side that rows start on. */
 export type Span = readonly [from: Point, to: Point];
-
-/** Modules in the pattern that rows end with. */
-export const STOP_MODULES = MODULES + 1;
 
 /** The sides of a symbol. One can be missing: compact symbols have no second one, and either may be torn off or covered. */
 export interface Sides {
@@ -62,14 +58,21 @@ export const moduleAlong = (
   return moduleAt(guard, at) / Math.max(0.1, across);
 };
 
-/** Where the codeword next to a side should be on a line from it. */
+/** How much wider than the pattern of the side the codeword next to it may look: as wide on what is flat, and wider or narrower on what is bent. How it is bent is not known before the codewords there have said how many there are to a row. */
+export const WIDENINGS = [1, 1.13, 0.9, 1.26] as const;
+
+/** Where the codeword next to a side should be on a line from it, if it looks so much wider. */
 export const indicatorAt = (
   span: Span,
   module: number,
-  isStart: boolean
+  isStart: boolean,
+  widening = 1
 ): Place => {
-  const width = MODULES * module;
-  if (isStart) return { from: width, to: 2 * width };
+  const width = MODULES * module * widening;
+  if (isStart) {
+    const from = MODULES * module;
+    return { from, to: from + width };
+  }
   const to = lengthOf(...span) - STOP_MODULES * module;
   return { from: to - width, to };
 };
@@ -100,23 +103,18 @@ const linesAlong = ({ outer: [a, b], module }: Guard): number =>
     )
   );
 
-/** The lines from a side to the other, or, if there is none, the ones that lean by so much. If it is known where the rows are, each stays in one. */
+/** The lines from a side to the other, or, if there is none, the ones that lean by so much. */
 export const linesFrom = (
   guard: Guard,
   other: Guard | null,
-  lean: number,
-  rows: RowMap | null = null,
-  otherRows: RowMap | null = null
+  lean: number
 ): LineAt => {
   const { outer, isStart } = guard;
   return (at) => {
     const reach = SURVEYED * moduleAt(guard, at);
     if (other === null) return aheadOf(guard, at, reach, lean);
     const from = between(outer, at);
-    const far = between(
-      other.outer,
-      rows && otherRows ? otherRows.placeOf(rows.rowOf(at)) : at
-    );
+    const far = between(other.outer, at);
     const to = between(
       [from, far],
       reach / Math.hypot(far.x - from.x, far.y - from.y)
@@ -145,9 +143,6 @@ const surveySide = (
   return sightings;
 };
 
-/** Rows by which lines straight from one side to the other may be off before they are read again. */
-const MAX_ASKEW = 0.3;
-
 /** Survey both sides, given a way to read the codeword next to one. */
 export const surveySides = (
   { start, stop }: Sides,
@@ -156,39 +151,11 @@ export const surveySides = (
   match: Match,
   expired: () => boolean
 ): Survey | null => {
-  const survey = (before: Survey | null): Survey | null => {
-    const starts = before?.startRows;
-    const stops = before?.stopRows;
-    return surveyOf(
-      start
-        ? surveySide(
-            start,
-            linesFrom(start, stop, lean, starts, stops),
-            read,
-            match,
-            expired
-          )
-        : [],
-      stop
-        ? surveySide(
-            stop,
-            linesFrom(stop, start, lean, stops, starts),
-            read,
-            match,
-            expired
-          )
-        : []
-    );
-  };
-  const found = survey(null);
-  const starts = found?.startRows;
-  const stops = found?.stopRows;
-  if (!starts || !stops) return found;
-  // If more was seen of one side than of the other, the lines between them cross rows, and what was read is not from the row they started in.
-  const askew = Math.max(
-    ...[0, 1].map((at) => Math.abs(starts.rowOf(at) - stops.rowOf(at)))
-  );
-  return askew > MAX_ASKEW ? (survey(found) ?? found) : found;
+  const sightings = (guard: Guard | null, other: Guard | null): Sighting[] =>
+    guard === null
+      ? []
+      : surveySide(guard, linesFrom(guard, other, lean), read, match, expired);
+  return surveyOf(sightings(start, stop), sightings(stop, start));
 };
 
 /** Lines to look for the pattern of a side on, from well before where it was seen to well after. */

@@ -5,7 +5,7 @@
 import { unreadOf } from "../patches.js";
 import {
   checksOf,
-  decodePdf417,
+  decodeCodewords,
   type Pdf417DecodeResult
 } from "./decode-codewords.js";
 
@@ -52,10 +52,10 @@ export class Votes {
     return value;
   }
 
-  /** How many of the first `count` codewords nothing was read of. */
-  unread(count: number): number {
+  /** How many codewords nothing was read of, from one up to another. */
+  unread(from: number, to: number): number {
     let unread = 0;
-    for (let cell = 0; cell < count; cell++) {
+    for (let cell = from; cell < to; cell++) {
       if (this.best(cell) < 0) unread++;
     }
     return unread;
@@ -67,14 +67,15 @@ export const decodeVotes = (
   votes: Votes,
   count: number,
   level: number,
-  expired: () => boolean
+  expired: () => boolean,
+  cost = 0
 ): Pdf417DecodeResult | null => {
   // More than error correction could do without. For the largest symbols it takes long to find that out.
-  if (votes.unread(count) > checksOf(level) - 2) return null;
+  if (votes.unread(0, count) > checksOf(level) - 2) return null;
   const read = Int16Array.from({ length: count }, (_, cell) =>
     votes.best(cell)
   );
   const codewords = read.map((value) => Math.max(0, value));
   for (const cell of unreadOf(read)) codewords[cell] = -1;
-  return expired() ? null : decodePdf417(codewords, level, expired);
+  return expired() ? null : decodeCodewords(codewords, level, expired, cost);
 };

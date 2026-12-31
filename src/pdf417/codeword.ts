@@ -3,7 +3,6 @@
  */
 
 import type { Edges } from "./edges.js";
-import { CODEWORDS } from "./field.js";
 import { ELEMENTS, MODULES, patterns } from "./patterns.js";
 
 /** Edges inside a codeword. */
@@ -30,6 +29,38 @@ export interface Place {
 
 const places = new Float64Array(INNER);
 
+/** The pattern whose edges are nearest to `places`, how far off they are, and how far off the next best is. */
+const nearest = { pattern: -1, cost: Infinity, second: Infinity };
+
+/** Try the whole modules round each edge in turn, from the edge `i` on. That leaves out most patterns that are far off without a look at them. */
+const search = (i: number, last: number, bits: number, cost: number): void => {
+  if (i === INNER) {
+    const { lookup } = patterns();
+    const pattern =
+      lookup[((bits << (MODULES - last)) >> 1) & (lookup.length - 1)];
+    if (pattern < 0) return;
+    if (cost < nearest.cost) {
+      nearest.second = nearest.cost;
+      nearest.cost = cost;
+      nearest.pattern = pattern;
+    } else {
+      nearest.second = Math.min(nearest.second, cost);
+    }
+    return;
+  }
+  const near = Math.round(places[i]);
+  for (const at of [near, near - 1, near + 1]) {
+    const sum = cost + (places[i] - at) ** 2;
+    // A next best that is more than 1 further off makes no difference.
+    const limit = Math.min(nearest.second, nearest.cost + 1, MAX_COST + 1);
+    if (at <= last || at >= MODULES || sum >= limit) continue;
+    const width = at - last;
+    // The even ones end bars.
+    const own = i % 2 === 0 ? 2 ** width - 1 : 0;
+    search(i + 1, at, (bits << width) | own, sum);
+  }
+};
+
 /** Tell which pattern the edges from `first` on are, or return `false` if they are none. Bars are taken to be `spread` modules wider than they should be. */
 export const matchCodeword = (
   { at }: Edges,
@@ -37,59 +68,28 @@ export const matchCodeword = (
   spread: number,
   into: Match
 ): boolean => {
-  const { edges, lookup } = patterns();
   const from = at[first];
   const module = (at[first + ELEMENTS] - from) / MODULES;
-
-  // Usually each edge is near enough to a whole module to say at once.
-  let bits = 0;
-  let last = 0;
-  let cost = 0;
+  let least = 0;
   for (let i = 0; i < INNER; i++) {
     // The odd ones start bars, like the first.
     const place =
       (at[first + i + 1] - from) / module - (i % 2 === 0 ? spread : 0);
     places[i] = place;
-    const whole = Math.round(place);
-    cost += (place - whole) ** 2;
-    const width = whole - last;
-    if (width < 1) {
-      cost = Infinity;
-      break;
-    }
-    bits = (bits << width) | (i % 2 === 0 ? 2 ** width - 1 : 0);
-    last = whole;
+    least += (place - Math.round(place)) ** 2;
   }
-  if (cost < MAX_COST / 3 && last < MODULES) {
-    const index =
-      lookup[((bits << (MODULES - last)) >> 1) & (lookup.length - 1)];
-    if (index >= 0) {
-      into.pattern = index;
-      into.weight = 1 - cost / MAX_COST;
-      return true;
-    }
-  }
-  if (last === 0) return false;
-
-  let best = Infinity;
-  let second = Infinity;
-  let found = -1;
-  for (let i = 0, edge = 0; i < 3 * CODEWORDS; i++, edge += INNER) {
-    let sum = 0;
-    for (let j = 0; j < INNER && sum < second; j++) {
-      const off = places[j] - edges[edge + j];
-      sum += off * off;
-    }
-    if (sum < best) {
-      second = best;
-      best = sum;
-      found = i;
-    } else if (sum < second) {
-      second = sum;
-    }
-  }
-  if (best > MAX_COST || second - best < MIN_LEAD) return false;
-  into.pattern = found;
-  into.weight = (1 - best / MAX_COST) * Math.min(1, second - best);
+  // The edges of a pattern are at whole modules, so none can be nearer than those are.
+  if (least > MAX_COST) return false;
+  nearest.pattern = -1;
+  nearest.cost = Infinity;
+  nearest.second = Infinity;
+  search(0, 0, 0, 0);
+  const { pattern, cost, second } = nearest;
+  // Usually each edge is near enough to a whole module to say at once.
+  const isClear = cost === least && cost < MAX_COST / 3;
+  const lead = isClear ? 1 : second - cost;
+  if (cost > MAX_COST || lead < MIN_LEAD) return false;
+  into.pattern = pattern;
+  into.weight = (1 - cost / MAX_COST) * Math.min(1, lead);
   return true;
 };

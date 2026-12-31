@@ -281,6 +281,28 @@ describe(`a grid through landmarks`, () => {
     expect(farthest(WRAPPING.turn)).toBeGreaterThan(1);
   });
 
+  it.each([
+    [3, 3],
+    [0.7, 0.7],
+    [7, 5],
+    [0.1, 0.5]
+  ])(
+    `finds that rows are %f times as high as they were taken to be, but makes them no higher and no lower than they may be`,
+    (height, found) => {
+      // WHY: how high the rows of a stacked symbol are is up to who prints it. With no limit to it, what is no symbol gets rows that are higher than all of it is wide.
+      const curve: Wrapping = { module: 6, way: 0, turn: 0.7 };
+      const landmarks = OUTLINE.map(({ column, row }) => {
+        const down = (row - SIDE / 2) * height;
+        const at = wrap(column - SIDE / 2, down, SIDE / 2, curve);
+        return { column, row, x: 100 + at.x, y: 100 + at.y };
+      });
+      const stretches = [0.5, 5] as const;
+      const extent = { ...EXTENT, stretches };
+      const grid = gridThrough(WRAPPED, extent, shapeOf(curve), landmarks);
+      expect(grid?.pose?.stretch).toBeCloseTo(found, 1);
+    }
+  );
+
   it(`is refused where part of the symbol would be behind the camera, where modules are sampled from the other side of the image`, () => {
     const steep = [
       { column: 0, row: 0, x: 0, y: 0 },
