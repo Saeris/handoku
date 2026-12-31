@@ -712,7 +712,7 @@ How it finds a symbol, and what was tried, is in [plan/rmqr.md](plan/rmqr.md).
 
 ## 📚 PDF417
 
-`@saeris/handoku/pdf417` reads the wide stacked codes on driving licences, boarding passes and parcel labels. It has the same shape as the other decoders and is a separate entry point: 55 kB minified, 25 kB gzipped.
+`@saeris/handoku/pdf417` reads the wide stacked codes on driving licences, boarding passes and parcel labels. It has the same shape as the other decoders and is a separate entry point: 56 kB minified, 25 kB gzipped.
 
 ```ts
 import { createPdf417Decoder } from "@saeris/handoku/pdf417";
@@ -792,7 +792,7 @@ How it finds a symbol, and what was tried, is in [plan/pdf417.md](plan/pdf417.md
 
 ## 🧾 MicroPDF417
 
-`@saeris/handoku/micropdf417` reads the small relative of PDF417 that is on parts, medical devices and small labels. It has the same shape as the other decoders and is a separate entry point: 47 kB minified, 21 kB gzipped, most of it shared with PDF417's, so that one bundle with both is 72 kB and 32 kB.
+`@saeris/handoku/micropdf417` reads the small relative of PDF417 that is on parts, medical devices and small labels. It has the same shape as the other decoders and is a separate entry point: 48 kB minified, 21 kB gzipped, most of it shared with PDF417's, so that one bundle with both is 72 kB and 32 kB.
 
 ```ts
 import { createMicroPdf417Decoder } from "@saeris/handoku/micropdf417";
@@ -823,7 +823,7 @@ createMicroPdf417Decoder({
 });
 ```
 
-`decodeMicroPdf417(codewords, columns)` is exported as well, for codewords you have read yourself, with -1 for those you could not. Nothing in the codewords says which size a symbol is, so a wrong number of columns can give wrong text.
+`decodeMicroPdf417(codewords, columns)` is exported as well, for codewords you have read yourself, with -1 for those you could not. The number of columns has to be right: nothing in the codewords says what it was, and some sizes share a number of codewords. A wrong one nearly always gives `null`. The exception is a symbol of one column by 28 rows, of which one in 929 cannot be told from one of two columns by 14 rows. Given its own number of columns that one is `null`, and given two it is other text.
 
 ### How well it reads
 
@@ -834,7 +834,7 @@ createMicroPdf417Decoder({
 | _Worked on:_ [zxing-cpp][zxing-cpp], test images   | 7      | 7              | 7            | 0       |
 | **Held out:** four more of them, scored at the end | 4      | **4**          | **3**        | 0       |
 
-**Of 4,012 drawings, 3,707 read with no limit and 3,388 within the default 120 ms**, and none as a wrong text. They are of all 34 sizes in 59 conditions, most of them worse than a scanner would meet. Square on, turned by any angle, slanted by up to 50 degrees, with grain or with bars too wide or too narrow by 0.7 of a module, all of them read with no limit. [The notes](plan/micropdf417.md#how-well-it-reads) have a table of all conditions.
+**Of 4,012 drawings, 3,704 read with no limit and 3,364 within the default 120 ms**, and none as a wrong text. They are of all 34 sizes in 59 conditions, most of them worse than a scanner would meet. Square on, turned by any angle, slanted by up to 50 degrees, with grain or with bars too wide or too narrow by 0.7 of a module, all of them read with no limit. [The notes](plan/micropdf417.md#how-well-it-reads) have a table of all conditions.
 
 **Nothing was read that was not there** in 1,500 images picked from our other sets, which hold other symbols and photographs, nor in 143 images of PDF417, with no time budget. That is a sample, so it says that false reads are rare and not that there are none.
 
@@ -842,15 +842,15 @@ createMicroPdf417Decoder({
 
 ### Limits
 
-- **Blur is the weak spot.** Up to 0.6 of a module nearly all sizes read, and at 0.8 none, because the bars that say where the rows are run together before the codewords do.
+- **Blur is the weak spot.** Up to 0.6 of a module nearly all sizes read, and at 0.8 next to none, because the bars that say where the rows are run together before the codewords do.
 - **From one and a half pixels to a module.** At 1.2, 51 of 68 drawings read, and most of those missed have one or two columns.
 - **Tight curves.** Bent round something by up to 40 degrees from the middle to the edge, all sizes read but some of one column. At 57 degrees most are missed if the rows are bent, and none if they run straight along a tube.
 - **Two of the columns of row patterns have to be in view**, at least three rows of each. A symbol of one or two columns has no more than that, so it is missed if a side is torn off.
 - **The corners are right to a tenth of a module on a flat, sharp symbol**, to half a module with blur, and mostly to about two on a curve, where now and then one is out by ten or more. Those of a symbol of four rows by four columns can be off by three modules if it is turned. Rows higher than two modules on a label that is bent aslant put the corners off by five modules and more.
 - **It returns one symbol per image**, the first that reads.
 - **The default 120ms is enough for a clean picture, but not for a hard one**: heavy grain and curves take up to half a second, and a photograph of twelve megapixels with much else in it up to one. For still images set a second or two.
-- **The budget can be overrun by the length of one step.** Of 40 images made to be slow, of up to twelve megapixels, the worst ran over the default by 7ms. One that was a single line of twelve million pixels ran over by 70ms.
-- **Without a budget, an image made to waste time takes long.** The worst we made took 35 seconds at twelve megapixels and 6 at 1000 by 750.
+- **The budget can be overrun by the length of one step.** Of a hundred images made to be slow, of up to twelve megapixels, nearly all ran over the default by 5ms at most and the worst by 12ms. What takes longer are images a few pixels high and very long: a single line of twelve million pixels ran over by 73ms, and a strip of a million by twelve by 47ms, once in five times.
+- **Without a budget, an image made to waste time takes long.** The worst we made took 30 seconds at twelve megapixels and 6 at 1000 by 750.
 - **In a camera loop, a frame without a symbol mostly uses up the whole budget.** Give the decoder a budget to match, or every other frame.
 - **A column of labels of four or six rows with less than nine modules between them** can be missed, because the row patterns of one look like they go on in the next.
 

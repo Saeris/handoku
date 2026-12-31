@@ -16,11 +16,25 @@ From one address pattern to the next a single edge moves by one module, so a lin
 - **Text, bytes and numbers with every latch and shift, ECI, and messages in several symbols**, by the code that reads PDF417. A message in several symbols is reported in `structuredAppend` and not reassembled. Bytes without an ECI are read as UTF-8 if they are valid and some are above ASCII, and as Latin-1 otherwise.
 - **What a first codeword says of the whole message.** 903 and 904 stand in for a GS1-128 barcode, 906 and 907 for one with the rest of its data in a linear barcode next to it, 908 and 909 for a Code 128 with FNC1 in the second position, and 910 and 911 for any other Code 128. They are reported in `fnc1`, `isLinked` and the symbology identifier, `]L3`, `]L4`, `]L5`, and `]L2` for all else. 916 and 917 stand for the header and the end of a message in format 05 or 06 of ISO/IEC 15434, and those are put back.
 
+What each of those rests on, as nothing here was checked against the standard:
+
+| First codeword | What it is read as                                                         | What says so                                                                                                                                                                                                                                                              |
+| -------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 903, 904       | A GS1-128 barcode, starting as text or as numbers                          | The notes in zxing-cpp's source, the documentation of Aspose's encoder, and Zebra's manuals. zxing-cpp's reader itself refuses 903 to 911 as not supported                                                                                                                |
+| 906, 907       | The same, linked to a linear barcode                                       | The notes in zxing-cpp's source and Aspose's documentation. Zebra's manuals name them as something their scanners do not read, so no source gives them `]L3`: that is taken from 903 and 904                                                                              |
+| 908, 909       | A Code 128 with FNC1 in the second position, after a letter or two digits  | All three                                                                                                                                                                                                                                                                 |
+| 910, 911       | Any other Code 128                                                         | All three                                                                                                                                                                                                                                                                 |
+| 916, 917       | A message in format 05, starting as numbers, or 06, starting as mixed text | zxing-cpp's reader does the same, and Aspose encodes both                                                                                                                                                                                                                 |
+| 903 to 905     | A group separator, inside of the text that a message with 917 starts with  | zxing-cpp's reader alone. It takes them so until another codeword says how what follows is packed, and refuses them after that, and so does this one. A shift to a single byte and a character set do not count as such a codeword, there or here. No encoder writes them |
+
+A message in several symbols can start with 903 to 911 here. We know of no encoder that writes such parts and no reader that takes them. Both codewords mean what they do elsewhere, and the text is what it would be without either.
+
 What is not defined is refused and not skipped. So is what we could not make sure of:
 
 - **Data before any codeword that says how it is packed.** Public descriptions have a message start as bytes, etiket starts it as text and leaves the codeword out where a symbol is full to the last place, and bwip-js always writes it. A reader that takes a side reads the other one's symbols as other text.
 - **905, 912, 914 and 915**, which imply an application identifier and leave out digits that can be worked out. No source we found spells out how.
 - **918 and 920**, which are for GS1 Composite, and **921**, which holds settings for a scanner.
+- **916 and 917 in a message in several symbols.** Nobody says whether each part has a header and an end or all parts share them, and zxing-cpp refuses these as well.
 
 The two parts of a GS1 Composite that are printed in MicroPDF417, CC-A and CC-B, are not read. CC-A has sizes of its own with other address patterns in the same places. Adding it would take its sizes in `sizes.ts`, its way of packing next to `message.ts`, and a caller that puts the two parts together. The finder and the grid go by the size table alone.
 
@@ -40,7 +54,24 @@ No size is so small that it cannot meet that, so none is left out. This is what 
 
 (In sizes, the columns come first here, as in the symbol, and rows after.)
 
-**A symbol taken for one of another size is the hazard that is particular to this symbology**, because it is not written down which size it is. The codewords of a small symbol with zeros after them satisfy the checks of a larger one, and gaps can be filled with anything. They would come out as other text, with bits to spare. It takes a size whose rows are all among those of a larger one, by the address patterns at both sides. There is none in the table, and a test goes through all pairs. A caller who hands codewords to `decodeMicroPdf417` says which size it is, so there it is up to them.
+**A symbol taken for one of another size is the hazard that is particular to this symbology**, because it is not written down which size it is. The codewords of a small symbol with zeros after them satisfy the checks of a larger one, and gaps can be filled with anything. They would come out as other text, with bits to spare. It takes a size whose rows are all among those of a larger one, by the address patterns at both sides. There is none in the table, and a test goes through all pairs.
+
+**A caller who hands codewords to `decodeMicroPdf417` says how many columns there are**, and there are seven pairs of sizes that differ in that and have as many codewords. The check codewords of all sizes are made alike, so those of a size with more of them satisfy one with fewer, and what is left over of them comes out as text. So the function refuses codewords that satisfy a size with more checks as well. Of 5,000 symbols for each pair, given with the columns of the other size, the wrong text that was left is this:
+
+| Symbol, columns by rows | Given as  | Wrong before | Wrong now |
+| ----------------------- | --------- | ------------ | --------- |
+| 2x14                    | 1x28      | 4,804        | 0         |
+| 3x8                     | 1x24      | 4,186        | 0         |
+| 3x8                     | 4x6       | 4,694        | 0         |
+| 3x20                    | 4x15      | 4,325        | 0         |
+| 4x6                     | 1x24      | 4,498        | 0         |
+| 4x10                    | 2x20      | 4,354        | 0         |
+| 1x28                    | 2x14      | 6            | 6         |
+| 2x8 or 4x4              | the other | 0            | 0         |
+
+2x8 and 4x4 have as many checks and give the same text either way. What is left are the symbols of 1x28 that satisfy the ninth check of 2x14 by chance, one in 929. No rule can tell those from the other size. Given their own number of columns they are refused, which is what the refusal costs: 1,066 of 950,000 were. Of 50,000 each in 1x24, 2x20, 4x6 and 4x15 none was, because there at least two more checks would have to be satisfied by chance, once in 860,000 times.
+
+A symbol that is found in an image does not go through this, because its address patterns say which size it is.
 
 **Two labels over each other cannot mix**, because all codewords check each other. Half of the rows of each is more errors than any size can repair.
 
@@ -57,7 +88,7 @@ No size is so small that it cannot meet that, so none is left out. This is what 
 | Some missing and one more wrong than can be repaired | 5,370,840 | 0         | 5,370,840 | 0     |
 | The first of one symbol and the rest of another      | 5,383,088 | 2,325,870 | 3,057,218 | 0     |
 
-If nothing goes wrong in 32 million, the rate is likely below one in ten million. That is of what was damaged in these ways.
+If nothing goes wrong in 32 million, the rate is likely below one in ten million. That is of what was damaged in these ways. The repair has changed a little since, and with the code as it is now a sample of 5.4 million more came out the same: none wrong.
 
 **Pictures.** 7,540 drawings of all sizes, with no limit, at random slants and sizes of 1.5 to 3 pixels a module, some of them bent, blurred or grainy. On half of them the PDF417 decoder was run as well.
 
@@ -73,6 +104,8 @@ If nothing goes wrong in 32 million, the rate is likely below one in ten million
 | A box of another label                         | 875      | 422     | 453     | 0     | 422                        | 0          |
 | PDF417 of 1 to 4 columns, some of them compact | 854      | none is | 854     | 0     | not run                    |            |
 
+These were drawn before the last changes to the reader. With the code as it is now, a sample of 2,879 more had 1,232 right and none wrong, and the PDF417 decoder read none of them.
+
 The 13 of the third row are right presumably because some of the wrong codewords could not be read in them, and a missing one costs half as much.
 
 **Sizes.** Every size was drawn with the address patterns of every other size of as many columns, once on all sides, once on the left alone and once on all but the left: 816 drawings, no limit. 221 read as what they say, by the patterns that were left alone, 595 gave nothing and none read as other text.
@@ -86,7 +119,7 @@ That is a sample. None in 1,500 says that the rate is likely below one in 500, a
 1. **Follow lines in eight directions**, along the rows and columns of pixels, a quarter of the way between and half of it, and look at every three bars on them. A row is as low as two modules, so a line can lean by little more than one part in five from the rows and still see whole patterns. Nearly any three bars make an address pattern. What tells the real ones is that a codeword ends next to them, and that they count up as the lines go down the symbol. This is done up to three times: for what is clear, for what is grainy with three lines averaged, and for what is faint, blurred or small.
 2. **Pair up sides that can be of one symbol.** Two sides fit a size if both have rows that it has, count the same way and are as far apart as it is wide. Points on the two of them are what the grid is laid by. If they fit several sizes, each is tried, as a guess.
 3. **Lay one flat grid over the whole symbol.** It is a camera, fitted to the points on the two sides. With the size, all address patterns of all rows are known, the middle one too, and the camera is moved to where all of them show best, and then to where their edges are. How well they show through it, up to 1, is what grids are ordered by from then on. One through which they show clearly is read at once.
-4. **Read through it, by edges.** One line goes along the middle of each row where the grid has it. The edges on it are put into modules by the grid alone, so that a codeword is as wide at the far end of a slanted symbol as at the near one. Each codeword is looked for within a fixed distance of its place, as in PDF417, and eight edges in a row are matched as they are. What was found has no say in where the next codeword is looked for, nor the next line. Every row uses one of three sets of patterns in turn, and a codeword from another set than its row's is taken for missing.
+4. **Read through it, by edges.** One line goes along the middle of each row where the grid has it. The edges on it are put into modules by the grid alone, so that a codeword is as wide at the far end of a slanted symbol as at the near one. A codeword is read from the bar that starts nearest to its place, if that is within a fixed distance, as in PDF417, and eight edges in a row are matched as they are. If that bar starts none, the codeword is missing. What was found has no say in where the next codeword is looked for, nor the next line. Every row uses one of three sets of patterns in turn, and a codeword from another set than its row's is taken for missing.
 5. **Then by looks**, through the two grids that show best, for blur and grain that leave no edges: as many lines as the row is pixels high are averaged, and compared with what each of the 929 codewords looks like with a blur of half a module.
 6. **Then through bent shapes**, from the fixed list in `src/shapes.ts` that the other readers use. The camera is moved to the address patterns for each entry, and the entry through which the patterns show best is read through. How near an entry comes to the points it was laid by is never looked at. Up to two symbols are gone into after each pass, by up to three pairs of sides each.
 7. **Error correction decides.** The first grid whose codewords pass is the one that is reported. A codeword that matched nothing is missing, and none is left out for looking unsure.
@@ -102,14 +135,14 @@ How high rows are is up to who prints a symbol. In a flat grid it makes no diffe
 
 ## How well it reads
 
-Drawings of all 34 sizes, two of each with different text, at three pixels to a module and rows of two modules unless it says otherwise. On one thread, with several others at work, no limit and then the default of 120 ms. Corners are how far the worst of the four is off, in modules, with no limit.
+Drawings of all 34 sizes, two of each with different text, at three pixels to a module and rows of two modules unless it says otherwise. No text was wrong. On one thread, with several others at work, no limit and then the default of 120 ms. Corners are how far the worst of the four is off, in modules, with no limit.
 
 | Drawing                                                           | Read of 68, no limit | Read of 68, 120 ms | Corners, median | 90th percentile | Worst |
 | ----------------------------------------------------------------- | -------------------- | ------------------ | --------------- | --------------- | ----- |
 | Square on                                                         | 68                   | 68                 | 0.06            | 0.06            | 0.06  |
 | 8 pixels to a module                                              | 68                   | 68                 | 0.00            | 0.00            | 0.00  |
 | 1.5 pixels to a module                                            | 68                   | 68                 | 0.12            | 0.34            | 0.40  |
-| 1.2 pixels                                                        | 51                   | 49                 | 0.22            | 0.47            | 4.20  |
+| 1.2 pixels                                                        | 51                   | 48                 | 0.22            | 0.47            | 4.20  |
 | 1 pixel                                                           | 66                   | 62                 | 0.46            | 0.57            | 5.16  |
 | Rows of 3 modules                                                 | 68                   | 68                 | 0.06            | 0.08            | 0.08  |
 | Rows of 5 modules                                                 | 68                   | 68                 | 0.06            | 0.08            | 0.08  |
@@ -124,48 +157,50 @@ Drawings of all 34 sizes, two of each with different text, at three pixels to a 
 | 180                                                               | 68                   | 68                 | 0.06            | 0.08            | 0.09  |
 | 213                                                               | 68                   | 68                 | 0.02            | 0.03            | 0.38  |
 | 300                                                               | 68                   | 68                 | 0.02            | 0.03            | 0.28  |
-| From the side, by 30 degrees                                      | 68                   | 67                 | 0.04            | 0.05            | 0.08  |
+| From the side, by 30 degrees                                      | 68                   | 68                 | 0.04            | 0.05            | 0.08  |
 | From the side, by 50                                              | 68                   | 64                 | 0.03            | 0.04            | 0.06  |
 | From below, by 30, rows of 3                                      | 68                   | 68                 | 0.03            | 0.06            | 0.07  |
 | From below, by 45, rows of 3                                      | 68                   | 68                 | 0.04            | 0.06            | 0.08  |
 | From a corner, by 25 and 25                                       | 68                   | 68                 | 0.01            | 0.03            | 0.04  |
 | By 30 and 30 and turned by 20, rows of 3                          | 68                   | 62                 | 0.03            | 0.05            | 0.09  |
-| From close up, by 35                                              | 65                   | 58                 | 0.02            | 0.04            | 0.07  |
-| Bent along its rows, by 0.4 radians                               | 68                   | 64                 | 0.13            | 0.51            | 2.60  |
-| By 0.7                                                            | 64                   | 40                 | 0.30            | 2.27            | 3.74  |
-| By 1                                                              | 12                   | 5                  | 1.96            | 4.32            | 4.41  |
-| Bent across its rows, by 0.4 radians                              | 68                   | 66                 | 0.11            | 0.45            | 0.73  |
-| By 0.7                                                            | 68                   | 65                 | 0.13            | 0.36            | 0.59  |
-| By 1                                                              | 68                   | 59                 | 0.12            | 0.53            | 0.98  |
+| From close up, by 35                                              | 65                   | 60                 | 0.02            | 0.04            | 0.07  |
+| Bent along its rows, by 0.4 radians                               | 68                   | 63                 | 0.13            | 0.51            | 2.60  |
+| By 0.7                                                            | 64                   | 38                 | 0.30            | 2.27            | 3.74  |
+| By 1                                                              | 10                   | 6                  | 1.96            | 4.41            | 4.41  |
+| Bent across its rows, by 0.4 radians                              | 68                   | 64                 | 0.11            | 0.45            | 0.73  |
+| By 0.7                                                            | 68                   | 63                 | 0.13            | 0.36            | 0.59  |
+| By 1                                                              | 68                   | 61                 | 0.12            | 0.53            | 0.98  |
 | Bent at 34 degrees to its rows, by 0.7 radians                    | 68                   | 54                 | 0.40            | 1.68            | 15.77 |
-| Bent along its rows by 0.7 and turned by 15 degrees               | 68                   | 47                 | 0.27            | 0.93            | 2.81  |
-| Bent along its rows by 0.8, from a corner by 15 and 20, rows of 3 | 55                   | 40                 | 2.23            | 5.65            | 8.86  |
-| Bent along its rows by 0.5 and blurred by 0.6 modules             | 25                   | 10                 | 0.40            | 0.76            | 0.99  |
-| Bent across its rows by 0.6 and blurred by 0.6, rows of 3         | 42                   | 40                 | 0.67            | 1.24            | 2.62  |
-| Bent along its rows by 0.6 and grain of 60                        | 66                   | 13                 | 0.23            | 0.65            | 1.96  |
-| Bent across its rows by 0.6 and grain of 90                       | 68                   | 38                 | 0.14            | 0.34            | 0.49  |
+| Bent along its rows by 0.7 and turned by 15 degrees               | 68                   | 53                 | 0.23            | 0.76            | 2.38  |
+| Bent along its rows by 0.8, from a corner by 15 and 20, rows of 3 | 54                   | 37                 | 3.11            | 6.50            | 7.69  |
+| Bent along its rows by 0.5 and blurred by 0.6 modules             | 25                   | 12                 | 0.36            | 0.73            | 0.92  |
+| Bent across its rows by 0.6 and blurred by 0.6, rows of 3         | 42                   | 40                 | 0.61            | 1.23            | 3.09  |
+| Bent along its rows by 0.6 and grain of 60                        | 66                   | 11                 | 0.21            | 0.60            | 2.11  |
+| Bent across its rows by 0.6 and grain of 90                       | 68                   | 36                 | 0.11            | 0.32            | 0.49  |
 | Grain of 20                                                       | 68                   | 68                 | 0.06            | 0.06            | 0.17  |
-| 40                                                                | 68                   | 46                 | 0.06            | 0.07            | 0.09  |
-| 60                                                                | 68                   | 44                 | 0.07            | 0.09            | 0.12  |
-| 90                                                                | 68                   | 36                 | 0.08            | 0.12            | 0.17  |
+| 40                                                                | 68                   | 43                 | 0.06            | 0.07            | 0.09  |
+| 60                                                                | 68                   | 37                 | 0.07            | 0.09            | 0.12  |
+| 90                                                                | 68                   | 30                 | 0.08            | 0.12            | 0.17  |
 | Blur of 0.4 modules                                               | 68                   | 68                 | 0.08            | 0.12            | 0.20  |
-| 0.6                                                               | 66                   | 64                 | 0.19            | 0.28            | 0.48  |
+| 0.6                                                               | 66                   | 61                 | 0.19            | 0.30            | 0.48  |
 | 0.8                                                               | 1                    | 1                  | 0.44            | 0.44            | 0.44  |
 | 1                                                                 | 0                    | 0                  | –               | –               | –     |
 | 0.5 at 2 pixels to a module                                       | 68                   | 68                 | 0.10            | 0.22            | 0.36  |
-| 0.6 and grain of 20                                               | 66                   | 60                 | 0.25            | 0.41            | 0.58  |
-| 0.4 and turned by 20 degrees                                      | 68                   | 67                 | 0.07            | 0.14            | 0.23  |
-| Bars wider by 0.4 modules                                         | 68                   | 68                 | 0.12            | 0.18            | 0.22  |
-| 0.7                                                               | 68                   | 68                 | 0.28            | 0.37            | 0.82  |
-| Bars narrower by 0.4 modules                                      | 68                   | 68                 | 0.12            | 0.20            | 0.23  |
-| 0.7                                                               | 68                   | 66                 | 0.26            | 0.40            | 1.13  |
+| 0.6 and grain of 20                                               | 66                   | 61                 | 0.26            | 0.41            | 1.14  |
+| 0.4 and turned by 20 degrees                                      | 68                   | 66                 | 0.07            | 0.14            | 0.23  |
+| Bars wider by 0.4 modules                                         | 68                   | 67                 | 0.12            | 0.18            | 0.22  |
+| 0.7                                                               | 68                   | 67                 | 0.28            | 0.37            | 0.82  |
+| Bars narrower by 0.4 modules                                      | 68                   | 67                 | 0.12            | 0.21            | 0.74  |
+| 0.7                                                               | 68                   | 67                 | 0.26            | 0.40            | 1.14  |
 | Grey 110 on 150                                                   | 68                   | 68                 | 0.06            | 0.06            | 0.06  |
-| Grey 100 on 160 and grain of 10                                   | 68                   | 61                 | 0.06            | 0.07            | 0.09  |
+| Grey 100 on 160 and grain of 10                                   | 68                   | 59                 | 0.06            | 0.07            | 0.09  |
 | Light on dark                                                     | 68                   | 68                 | 0.06            | 0.06            | 0.06  |
 | In a mirror                                                       | 68                   | 68                 | 0.06            | 0.06            | 0.06  |
 | In a mirror and turned by 30 degrees                              | 68                   | 68                 | 0.02            | 0.03            | 0.05  |
 | A margin of 1 module                                              | 68                   | 68                 | 0.06            | 0.06            | 0.06  |
-| **All**, of 4,012                                                 | 3,707                | 3,388              |                 |                 |       |
+| **All**, of 4,012                                                 | 3,704                | 3,364              |                 |                 |       |
+
+From one run to the next, the same code reads up to some 25 more or fewer of all of them within 120 ms. A symbol that is cut out with nothing round it reads in all sizes as well.
 
 Blur is given by its standard deviation, bends by the angle from the middle of the symbol to the end of its longer side, and grain by the most that a pixel is off by, of 215 between light and dark.
 
@@ -194,18 +229,22 @@ The held-out ones were scored when the decoder was finished, and nothing was cha
 
 Images made to waste time, on one thread with two others at work: grain of single pixels and of three, combs of bars, bars of random widths, sheets of symbols with sound address patterns and random codewords, and sheets of address patterns that all count.
 
-| Pixels         | Longest with 120 ms | Longest with no limit                          |
-| -------------- | ------------------- | ---------------------------------------------- |
-| 1000 x 750     | 127 ms              | 6.4 s, address patterns of a pixel to a module |
-| 4000 x 3000    | 121 ms              | 35 s, grain                                    |
-| 1,000,000 x 12 | 122 ms              | 13 s, grain                                    |
-| 12,000,000 x 1 | 190 ms              | 6 s, grain                                     |
+| Pixels         | Longest with 120 ms  | Longest with no limit                        |
+| -------------- | -------------------- | -------------------------------------------- |
+| 1000 x 750     | 131 ms               | 6 s, address patterns of a pixel to a module |
+| 4000 x 3000    | 121 ms               | 30 s, grain                                  |
+| 1,000,000 x 12 | 127 ms, and 167 once | 14 s, grain                                  |
+| 12,000,000 x 1 | 193 ms               | 6 s, grain                                   |
 
-The 190 ms were seen once in four such images. The others took up to 124.
+The 193 ms were a comb of bars two pixels wide. The other lines of twelve million took up to 129. The 167 ms were seen once in five decodes of a sound symbol in a strip, whose median was 122.
+
+**On sheets of address patterns that all count**, up to a thousand patterns are followed at once, and at the end of the image each is made into a side. The clock is looked at for every one, because all of them together can take more than a quarter of a second. Of 48 such sheets, from 2,000 by 60 to 16,000 by 150 pixels, none took more than 124 ms with the default, and none went longer than 8 ms without a look. With three seconds to spend, the longest was 43 ms. It comes at another place each time, which looks like the memory being cleared up and was not looked into.
 
 With no limit the work is bounded by counts: three passes, 160 patterns followed at once of each kind, 40 sides to pair up, 24 grids laid flat after each search and two read by looks after each pass, and two symbols by three pairs of sides laid over the shapes. What is left grows with the number of pixels.
 
-A photograph without a symbol takes most decoders less than the default budget and this one all of it, because there is always something in the texture that has to be ruled out. With no limit, half of the 1,500 images took more than 0.7 s, with twelve images being decoded at once.
+**A photograph without a symbol takes all of the default budget**, because there is always something in the texture that has to be ruled out. That is no different with most of the other decoders. Of 58 photographs in which none of them finds anything, at 1,280 pixels to the longer side, the median was 120 ms for this one and for QR, Aztec and Data Matrix as well, 76 ms for PDF417 and 41 ms for linear barcodes. With no limit this one took a second at the median. Of the 1,500 images above, half took more than 0.7 s with no limit, with fourteen being decoded at once.
+
+**It does not give up early on such a photograph**, because there is no sign to go by that is both safe and soon enough. Of 130 photographs, 94 have two sides in them that could belong together after the first of the three passes, by chance, so for most there is something to go into. For the other 36 it could stop. But with 1,280 pixels that pass alone takes 176 ms at the median, so with the default budget nothing would be saved. And symbols would be lost: of one drawing of each size in each of the conditions above, 1,855 read, and 118 of those had no such pair in the first pass, most of them behind grain. Stopping after two passes would lose 12, and would help only callers who allow more than half a second. This was counted and not built.
 
 ## What was tried and is not there
 
