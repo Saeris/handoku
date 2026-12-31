@@ -12,6 +12,7 @@ import {
   type QrDecoderOptions
 } from "../index.js";
 import { createLinearDecoder } from "../linear/index.js";
+import { createMicroPdf417Decoder } from "../micropdf417/index.js";
 import type { GrayImage } from "../types.js";
 
 const image = (length: number, width: number, height: number): GrayImage => ({
@@ -24,6 +25,7 @@ const image = (length: number, width: number, height: number): GrayImage => ({
 const ENTRIES: readonly [string, (input: GrayImage) => unknown][] = [
   [`QR decoder`, (input) => createQrDecoder().decode(input)],
   [`linear decoder`, (input) => createLinearDecoder().decode(input)],
+  [`MicroPDF417 decoder`, (input) => createMicroPdf417Decoder().decode(input)],
   [`progressive scanner`, (input) => createProgressiveScanner().scan(input)]
 ];
 
@@ -188,6 +190,9 @@ describe(`images that are a programmer mistake`, () => {
     expect(() => createLinearDecoder({ timeBudgetMs: -1 })).toThrow(
       /^handoku:/u
     );
+    expect(() =>
+      createMicroPdf417Decoder({ timeBudgetMs: Number.NaN })
+    ).toThrow(/^handoku:/u);
   });
 });
 
