@@ -161,6 +161,7 @@ describe(`the payload of a decoded symbol`, () => {
          import type { AztecSegment, AztecSymbol } from "../aztec/index.js";
          import type { DataMatrixSegment, DataMatrixSymbol } from "../datamatrix/index.js";
          import type { MaxiCodeSegment, MaxiCodeSymbol } from "../maxicode/index.js";
+         import type { MicroPdf417Symbol } from "../micropdf417/index.js";
          import type { MicroQrSymbol } from "../microqr/index.js";
          import type { Pdf417Segment, Pdf417Symbol } from "../pdf417/index.js";
          import type { RmqrSymbol } from "../rmqr/index.js";
@@ -172,13 +173,15 @@ describe(`the payload of a decoded symbol`, () => {
          const isMicroQr = (s: DecodedSymbol): s is MicroQrSymbol => s.format === "micro_qr_code";
          const isRmqr = (s: DecodedSymbol): s is RmqrSymbol => s.format === "rm_qr_code";
          const isPdf417 = (s: DecodedSymbol): s is Pdf417Symbol => s.format === "pdf417";
+         const isMicroPdf417 = (s: DecodedSymbol): s is MicroPdf417Symbol => s.format === "micro_pdf417";
          export const qr: readonly QrSegment[] | undefined = isQr(symbol) ? symbol.segments : undefined;
          export const dm: readonly DataMatrixSegment[] | undefined = isDataMatrix(symbol) ? symbol.segments : undefined;
          export const aztec: readonly AztecSegment[] | undefined = isAztec(symbol) ? symbol.segments : undefined;
          export const microQr: readonly QrSegment[] | undefined = isMicroQr(symbol) ? symbol.segments : undefined;
          export const rmqr: readonly QrSegment[] | undefined = isRmqr(symbol) ? symbol.segments : undefined;
          export const pdf417: readonly Pdf417Segment[] | undefined = isPdf417(symbol) ? symbol.segments : undefined;
-         export const maxicode: readonly MaxiCodeSegment[] | undefined = isMaxiCode(symbol) ? symbol.segments : undefined;`,
+         export const maxicode: readonly MaxiCodeSegment[] | undefined = isMaxiCode(symbol) ? symbol.segments : undefined;
+         export const small: readonly Pdf417Segment[] | undefined = isMicroPdf417(symbol) ? symbol.segments : undefined;`,
         { lib: [`lib.esnext.d.ts`], types: [`node`] }
       )
     ).toEqual([]);

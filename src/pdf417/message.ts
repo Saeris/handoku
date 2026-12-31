@@ -64,9 +64,13 @@ const controlOf = (
 
 /** Reads text, two codes to a codeword, and remembers which set it is in. */
 class TextReader {
-  #set: CharacterSet = `upper`;
+  #set: CharacterSet;
   /** The set of the next character alone. */
   #once: CharacterSet | undefined;
+
+  constructor(set: CharacterSet = `upper`) {
+    this.#set = set;
+  }
 
   /** The characters of a codeword, of which there may be none, or `null` if a code is used where it means nothing. */
   read(codeword: number): string | null {
@@ -94,6 +98,8 @@ class TextReader {
     this.#once = undefined;
   }
 }
+
+const GROUP_SEPARATOR = 0x1d;
 
 /** Digits to a full group, and codewords. */
 const GROUP = 15;
@@ -174,6 +180,23 @@ interface RawSegment {
   readonly bytes: number[];
   readonly eci: number | undefined;
 }
+
+const asciiOf = (text: string): number[] =>
+  Array.from(text, (character) => character.charCodeAt(0));
+
+/** What is known of a message before its first codeword is read, where it does not start as text in capitals. MicroPDF417 has codewords that say so. */
+export interface Opening {
+  /** How codewords are packed until one says otherwise, or `null` if one has to before there is any data. */
+  readonly mode: Pdf417Mode | null;
+  /** The set of characters that text starts in. */
+  readonly set?: CharacterSet;
+  /** What goes before the text and after it, without being in the symbol. */
+  readonly around?: readonly [before: string, after: string];
+  /** Codewords that stand for a group separator, until a codeword says how what follows is packed. */
+  readonly separators?: readonly number[];
+}
+
+const PLAIN: Opening = { mode: `text` };
 
 /** Everything in a stream of codewords, in order. */
 interface Parsed {
@@ -276,12 +299,16 @@ const readPart = (reader: CodewordReader): Pdf417StructuredAppend | null => {
 };
 
 /** Walk the codewords, collecting segments. `null` if any of it is malformed. */
-const parse = (reader: CodewordReader): Parsed | null => {
+const parse = (
+  reader: CodewordReader,
+  { mode: first, set, separators = [] }: Opening
+): Parsed | null => {
   const segments: RawSegment[] = [];
   let structuredAppend: Pdf417StructuredAppend | undefined;
   let eci: number | undefined;
-  let mode: Pdf417Mode = `text`;
-  let text = new TextReader();
+  let mode = first;
+  let text = new TextReader(set);
+  let isOpening = true;
   /** Fives of codewords still to come that are six bytes each. The rest are a byte each. */
   let groups = 0;
 
@@ -292,10 +319,7 @@ const parse = (reader: CodewordReader): Parsed | null => {
     else segments.push({ mode: as, bytes: [...bytes], eci });
   };
   const pushText = (as: Pdf417Mode, characters: string): void => {
-    push(
-      as,
-      Array.from(characters, (character) => character.charCodeAt(0))
-    );
+    push(as, asciiOf(characters));
   };
 
   while (!reader.isDone) {
@@ -316,7 +340,7 @@ const parse = (reader: CodewordReader): Parsed | null => {
         push(`byte`, bytes);
       } else {
         const byte = reader.next();
-        if (byte > 255) return null;
+        if (mode === null || byte > 255) return null;
         push(`byte`, [byte]);
       }
       continue;
@@ -330,6 +354,12 @@ const parse = (reader: CodewordReader): Parsed | null => {
       continue;
     }
     text.drop();
+    if (isOpening && separators.includes(codeword)) {
+      // Like a byte among text, it leaves the set as it was.
+      push(`text`, [GROUP_SEPARATOR]);
+      continue;
+    }
+    if (codeword !== ONE_BYTE) isOpening = false;
     if (codeword === TEXT) {
       mode = `text`;
       text = new TextReader();
@@ -384,9 +414,10 @@ const groupRuns = (segments: readonly RawSegment[]): RawSegment[][] => {
 export const readMessage = (
   codewords: ArrayLike<number>,
   start = 0,
-  end = codewords.length
+  end = codewords.length,
+  opening = PLAIN
 ): Pdf417Payload | null => {
-  const parsed = parse(new CodewordReader(codewords, start, end));
+  const parsed = parse(new CodewordReader(codewords, start, end), opening);
   if (parsed === null) return null;
 
   const { structuredAppend } = parsed;
@@ -400,13 +431,16 @@ export const readMessage = (
   const guessed = utf8OrLatin1(
     runs.filter((run) => run.eci === undefined).map((run) => run.bytes)
   );
-  const bytes = Uint8Array.from(
-    parsed.segments.flatMap((segment) => segment.bytes)
-  );
+  const [before, after] = opening.around ?? [``, ``];
+  const bytes = Uint8Array.from([
+    ...asciiOf(before),
+    ...parsed.segments.flatMap((segment) => segment.bytes),
+    ...asciiOf(after)
+  ]);
 
-  let value = ``;
+  let value = before;
   let textComplete = true;
-  let offset = 0;
+  let offset = before.length;
   const segments: Pdf417Segment[] = [];
   for (const run of runs) {
     const { eci } = run;
@@ -427,7 +461,7 @@ export const readMessage = (
   }
 
   return {
-    value,
+    value: value + after,
     bytes,
     segments,
     textComplete,

@@ -9,6 +9,7 @@
 import type { AztecDecoderOptions } from "./aztec/decoder.js";
 import type { DataMatrixDecoderOptions } from "./datamatrix/decoder.js";
 import type { MaxiCodeDecoderOptions } from "./maxicode/decoder.js";
+import type { MicroPdf417DecoderOptions } from "./micropdf417/decoder.js";
 import type { MicroQrDecoderOptions } from "./microqr/decoder.js";
 import type { Pdf417DecoderOptions } from "./pdf417/decoder.js";
 import type { QrDecoderOptions } from "./qr/decoder.js";
@@ -169,6 +170,15 @@ export const assertMaxiCodeOptions = ({
   polarity,
   timeBudgetMs
 }: MaxiCodeDecoderOptions): void => {
+  assertBudget(timeBudgetMs);
+  assertPolarity(polarity);
+};
+
+/** Throw on MicroPDF417 decoder options that would fail later, or be ignored. */
+export const assertMicroPdf417Options = ({
+  polarity,
+  timeBudgetMs
+}: MicroPdf417DecoderOptions): void => {
   assertBudget(timeBudgetMs);
   assertPolarity(polarity);
 };

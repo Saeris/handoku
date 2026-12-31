@@ -4,7 +4,7 @@
 
 [![CI status][ci_badge]][ci] [![npm][npm_badge]][npm] [![License][license_badge]][license]
 
-A QR code, Micro QR, rMQR, Data Matrix, Aztec, PDF417, MaxiCode and product barcode reader with no dependencies: pixels in, string out.
+A QR code, Micro QR, rMQR, Data Matrix, Aztec, PDF417, MicroPDF417, MaxiCode and product barcode reader with no dependencies: pixels in, string out.
 
 </div>
 
@@ -12,17 +12,18 @@ A QR code, Micro QR, rMQR, Data Matrix, Aztec, PDF417, MaxiCode and product barc
 
 **判読** (_handoku_) is the Japanese word for deciphering: making out something hard to read (判読不能 means "illegible"). It shares the character 判 with 判子 (_hanko_), the name of its [sibling library][hanko].
 
-| Entry                        | Gives you                                                |
-| ---------------------------- | -------------------------------------------------------- |
-| `@saeris/handoku`            | QR decoding, camera scanners and the image preprocessing |
-| `@saeris/handoku/linear`     | barcodes: EAN/UPC, Code 128, ITF, Code 39 and more       |
-| `@saeris/handoku/datamatrix` | Data Matrix: parts, electronics, medicines and postage   |
-| `@saeris/handoku/aztec`      | Aztec: train, plane and event tickets                    |
-| `@saeris/handoku/microqr`    | Micro QR: circuit boards, small parts and tiny labels    |
-| `@saeris/handoku/rmqr`       | rMQR: tubes, cables, board edges and other narrow places |
-| `@saeris/handoku/pdf417`     | PDF417: driving licences, boarding passes and parcels    |
-| `@saeris/handoku/maxicode`   | MaxiCode: parcel labels                                  |
-| `@saeris/handoku/worker`     | `serveDecoder`, to run decoding off the main thread      |
+| Entry                         | Gives you                                                |
+| ----------------------------- | -------------------------------------------------------- |
+| `@saeris/handoku`             | QR decoding, camera scanners and the image preprocessing |
+| `@saeris/handoku/linear`      | barcodes: EAN/UPC, Code 128, ITF, Code 39 and more       |
+| `@saeris/handoku/datamatrix`  | Data Matrix: parts, electronics, medicines and postage   |
+| `@saeris/handoku/aztec`       | Aztec: train, plane and event tickets                    |
+| `@saeris/handoku/microqr`     | Micro QR: circuit boards, small parts and tiny labels    |
+| `@saeris/handoku/rmqr`        | rMQR: tubes, cables, board edges and other narrow places |
+| `@saeris/handoku/pdf417`      | PDF417: driving licences, boarding passes and parcels    |
+| `@saeris/handoku/micropdf417` | MicroPDF417: parts, medical devices and small labels     |
+| `@saeris/handoku/maxicode`    | MaxiCode: parcel labels                                  |
+| `@saeris/handoku/worker`      | `serveDecoder`, to run decoding off the main thread      |
 
 ## 📦 Install
 
@@ -711,7 +712,7 @@ How it finds a symbol, and what was tried, is in [plan/rmqr.md](plan/rmqr.md).
 
 ## 📚 PDF417
 
-`@saeris/handoku/pdf417` reads the wide stacked codes on driving licences, boarding passes and parcel labels. It has the same shape as the other decoders and is a separate entry point: 55 kB minified, 25 kB gzipped.
+`@saeris/handoku/pdf417` reads the wide stacked codes on driving licences, boarding passes and parcel labels. It has the same shape as the other decoders and is a separate entry point: 56 kB minified, 25 kB gzipped.
 
 ```ts
 import { createPdf417Decoder } from "@saeris/handoku/pdf417";
@@ -744,7 +745,7 @@ createPdf417Decoder({
 
 `cornerPoints` go round what was read. With both sides in the picture they are right to about a module, and to about three in nine out of ten. **Where only one side was read, the two corners across from it are a guess.** That is so for every compact symbol, which has a pattern on one side only, and for one with a side torn off or covered. They are worked out from where the last codewords that were read end. Seen square-on they are right to about two modules. Seen at a slant, one in ten is out by 18 modules or more, and the worst was out by 42, inwards or outwards. So do not crop to them.
 
-`decodePdf417(codewords, errorCorrectionLevel)` is exported as well, for codewords you have read yourself, with -1 for those you could not. MicroPDF417 is another symbology and is not read.
+`decodePdf417(codewords, errorCorrectionLevel)` is exported as well, for codewords you have read yourself, with -1 for those you could not. MicroPDF417 is another symbology, with [a decoder of its own](#-micropdf417).
 
 ### How well it reads
 
@@ -788,6 +789,79 @@ yarn bench:pdf417 --false-reads --sample 1500 # images without one
 ```
 
 How it finds a symbol, and what was tried, is in [plan/pdf417.md](plan/pdf417.md).
+
+## 🧾 MicroPDF417
+
+`@saeris/handoku/micropdf417` reads the small relative of PDF417 that is on parts, medical devices and small labels. It has the same shape as the other decoders and is a separate entry point: 48 kB minified, 21 kB gzipped, most of it shared with PDF417's, so that one bundle with both is 72 kB and 32 kB.
+
+```ts
+import { createMicroPdf417Decoder } from "@saeris/handoku/micropdf417";
+import { toGray } from "@saeris/handoku";
+
+const decoder = createMicroPdf417Decoder();
+const symbol = decoder.decode(toGray(rgba, width, height));
+
+symbol?.value; // "LOT 4711 2027-03"
+symbol?.rows; // from 4 to 44, and symbol.columns from 1 to 4
+symbol?.cornerPoints; // its outer corners, clockwise from where its first row starts
+```
+
+It is a `SymbolDecoder`, so it runs in the worker scanner alone or beside the others, as [above](#scanning-with-a-camera). Its `format` is `micro_pdf417`.
+
+### What it reads
+
+All 34 sizes, in all three modes and with ECI. Turned any way, mirrored, seen at a slant, round a tube, dark on light or light on dark. Bytes that declare no character set are taken for UTF-8 if that is what they can be, and for Latin-1 otherwise. A message in several symbols is reported in `structuredAppend` and not reassembled, as with PDF417.
+
+A symbol can stand in for a linear barcode, and says so with its first codeword. `fnc1` and `symbologyIdentifier` report that: `]L3` for a GS1-128 barcode, `]L4` for a Code 128 with FNC1 in the second position, `]L5` for any other Code 128, and `]L2` for all else. `isLinked` is `true` if the rest of the data is in a linear barcode next to it.
+
+These return `null`, because reading them as anything else would give wrong text: symbols that hold settings for a scanner, symbols that leave out an application identifier and imply it, and the two-dimensional part of a GS1 Composite, which looks like a MicroPDF417 symbol and is packed in another way. So does a symbol whose data does not say first how it is packed. Descriptions differ about what that means, and the encoder etiket writes such symbols where a text fills one to the last codeword.
+
+```ts
+createMicroPdf417Decoder({
+  polarity: "dark-on-light", // both by default
+  timeBudgetMs: 1000 // 120 by default, and 0 for no limit
+});
+```
+
+`decodeMicroPdf417(codewords, columns)` is exported as well, for codewords you have read yourself, with -1 for those you could not. The number of columns has to be right: nothing in the codewords says what it was, and some sizes share a number of codewords. A wrong one nearly always gives `null`. The exception is a symbol of one column by 28 rows, of which one in 929 cannot be told from one of two columns by 14 rows. Given its own number of columns that one is `null`, and given two it is other text.
+
+### How well it reads
+
+**There are next to no photographs of MicroPDF417 to be had**: we found eleven images, zxing-cpp's test images, and most of those are drawn by a program. So what follows about drawings is the better guide, and neither says much about labels in the wild.
+
+| Set                                                | Images | Read, no limit | Read, 120 ms | Misread |
+| -------------------------------------------------- | ------ | -------------- | ------------ | ------- |
+| _Worked on:_ [zxing-cpp][zxing-cpp], test images   | 7      | 7              | 7            | 0       |
+| **Held out:** four more of them, scored at the end | 4      | **4**          | **3**        | 0       |
+
+**Of 4,012 drawings, 3,704 read with no limit and 3,364 within the default 120 ms**, and none as a wrong text. They are of all 34 sizes in 59 conditions, most of them worse than a scanner would meet. Square on, turned by any angle, slanted by up to 50 degrees, with grain or with bars too wide or too narrow by 0.7 of a module, all of them read with no limit. [The notes](plan/micropdf417.md#how-well-it-reads) have a table of all conditions.
+
+**Nothing was read that was not there** in 1,500 images picked from our other sets, which hold other symbols and photographs, nor in 143 images of PDF417, with no time budget. That is a sample, so it says that false reads are rare and not that there are none.
+
+**We have not seen it read a wrong text.** Of 32 million sets of codewords that were random, damaged past repair or taken from two symbols, none came out as text that was in neither, and of 7,540 drawings of damaged symbols, of two labels over each other and of PDF417, none did. Nothing is accepted with less than 18 bits of certainty, which random codewords pass once in 260,000 times, and what is read through a guess at how the symbol lies has to leave at least 6 bits more. All codewords of a symbol check each other, so two labels cannot mix.
+
+### Limits
+
+- **Blur is the weak spot.** Up to 0.6 of a module nearly all sizes read, and at 0.8 next to none, because the bars that say where the rows are run together before the codewords do.
+- **From one and a half pixels to a module.** At 1.2, 51 of 68 drawings read, and most of those missed have one or two columns.
+- **Tight curves.** Bent round something by up to 40 degrees from the middle to the edge, all sizes read but some of one column. At 57 degrees most are missed if the rows are bent, and none if they run straight along a tube.
+- **Two of the columns of row patterns have to be in view**, at least three rows of each. A symbol of one or two columns has no more than that, so it is missed if a side is torn off.
+- **The corners are right to a tenth of a module on a flat, sharp symbol**, to half a module with blur, and mostly to about two on a curve, where now and then one is out by ten or more. Those of a symbol of four rows by four columns can be off by three modules if it is turned. Rows higher than two modules on a label that is bent aslant put the corners off by five modules and more.
+- **It returns one symbol per image**, the first that reads.
+- **The default 120ms is enough for a clean picture, but not for a hard one**: heavy grain and curves take up to half a second, and a photograph of twelve megapixels with much else in it up to one. For still images set a second or two.
+- **The budget can be overrun by the length of one step.** Of a hundred images made to be slow, of up to twelve megapixels, nearly all ran over the default by 5ms at most and the worst by 12ms. What takes longer are images a few pixels high and very long: a single line of twelve million pixels ran over by 73ms, and a strip of a million by twelve by 47ms, once in five times.
+- **Without a budget, an image made to waste time takes long.** The worst we made took 30 seconds at twelve megapixels and 6 at 1000 by 750.
+- **In a camera loop, a frame without a symbol mostly uses up the whole budget.** Give the decoder a budget to match, or every other frame.
+- **A column of labels of four or six rows with less than nine modules between them** can be missed, because the row patterns of one look like they go on in the next.
+
+```bash
+yarn corpus:blackbox                              # fetch the images
+yarn bench:micropdf417                            # those worked on
+yarn bench:micropdf417 --held-out                 # and those held out
+yarn bench:micropdf417 --false-reads --sample 1500 # images without one
+```
+
+How it finds a symbol, and what was tried, is in [plan/micropdf417.md](plan/micropdf417.md).
 
 ## 📮 MaxiCode
 
@@ -918,6 +992,7 @@ A phone needs the second one: a camera only opens over HTTPS or on `localhost`. 
 | Micro QR       | `yarn bench:microqr`         | Photographs and made-up images; lists every misread.               |
 | rMQR           | `yarn bench:rmqr`            | Mostly made-up images; lists every misread.                        |
 | PDF417         | `yarn bench:pdf417`          | Photographs and made-up images; lists every misread.               |
+| MicroPDF417    | `yarn bench:micropdf417`     | Eleven images, mostly made up; lists every misread.                |
 | MaxiCode       | `yarn bench:maxicode`        | Photographs and made-up images; lists every misread.               |
 | Decode profile | `yarn bench`                 | Still images, for `deoptkit`.                                      |
 | False reads    | `node bench/false-reads.mjs` | QR symbols read from photographs that have none.                   |
@@ -936,7 +1011,7 @@ yarn corpus:pdf417    # three small PDF417 sets (19 images, ~37 MB on disk after
 yarn corpus:maxicode  # photographs of parcel labels (~290 MB, CC BY 4.0)
 ```
 
-The design and coverage notes are in [`plan/`](plan): [the QR decoder's design](plan/qr-decoder.md), [QR coverage](plan/qr-coverage.md), [linear coverage](plan/linear-coverage.md), [Data Matrix](plan/data-matrix.md), [Aztec](plan/aztec.md), [Micro QR](plan/micro-qr.md), [rMQR](plan/rmqr.md), [PDF417](plan/pdf417.md), [MaxiCode](plan/maxicode.md) and [the method](plan/method.md).
+The design and coverage notes are in [`plan/`](plan): [the QR decoder's design](plan/qr-decoder.md), [QR coverage](plan/qr-coverage.md), [linear coverage](plan/linear-coverage.md), [Data Matrix](plan/data-matrix.md), [Aztec](plan/aztec.md), [Micro QR](plan/micro-qr.md), [rMQR](plan/rmqr.md), [PDF417](plan/pdf417.md), [MicroPDF417](plan/micropdf417.md), [MaxiCode](plan/maxicode.md) and [the method](plan/method.md).
 
 ## 🥂 License
 
