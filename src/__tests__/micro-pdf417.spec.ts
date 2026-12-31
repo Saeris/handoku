@@ -82,6 +82,10 @@ const damage = (
   return damaged;
 };
 
+/** So many codewords that nobody has read. */
+const gaps = (count: number): number[] =>
+  Array.from({ length: count }, () => -1);
+
 /** Where a pattern changes from dark to light or back. */
 const edgesOf = (modules: readonly number[]): number[] =>
   modules.flatMap((module, i) =>
@@ -177,6 +181,92 @@ describe(`the sizes of a MicroPDF417 symbol`, () => {
             .join(` `)
       );
       expect(new Set(starts).size).toBe(starts.length);
+    }
+  });
+});
+
+describe(`the codewords of a small symbol that are handed over as those of a larger one`, () => {
+  /** Sizes that a symbol can be filled up to without its repair running out of check codewords. */
+  const pairs = SIZES.flatMap((size) =>
+    SIZES.filter((other) => {
+      const missing = other.columns * other.rows - size.columns * size.rows;
+      return missing > 0 && missing <= other.checks - 2;
+    }).map((other) => [size, other] as const)
+  );
+
+  /** Fill up a symbol of each pair in some way, and count how often a repair alone would have it say something. Nothing may come out of any. */
+  const countMadeUp = (
+    fill: (words: number[], missing: number, random: () => number) => number[]
+  ): number => {
+    let madeUp = 0;
+    for (const [size, other] of pairs) {
+      const random = randoms(size.rows * other.rows);
+      const words = lettersFor(size, random);
+      const missing = other.columns * other.rows - words.length;
+      const filled = fill(words, missing, random);
+      expect(filled).toHaveLength(other.columns * other.rows);
+      if (decodeSized(filled, other, never, 0) !== null) madeUp++;
+      expect(decodeMicroPdf417(filled, other.columns)).toBeNull();
+    }
+    return madeUp;
+  };
+  it(`are refused if the rest is said to be unread, because what checks the small one would come out as text behind its own`, () => {
+    expect(
+      countMadeUp((words, missing) => [...words, ...gaps(missing)])
+    ).toBeGreaterThan(5);
+  });
+
+  it(`are refused if a wrong codeword stands among the unread ones, because a repair takes that for damage`, () => {
+    expect(
+      countMadeUp((words, missing, random) => {
+        const rest = gaps(missing);
+        rest[Math.floor(random() * missing)] = 1 + Math.floor(random() * 928);
+        return [...words, ...rest];
+      })
+    ).toBeGreaterThan(5);
+  });
+
+  it(`are refused if they are damaged themselves, because they are still whole after a repair`, () => {
+    expect(
+      countMadeUp((words, missing, random) => [
+        ...damage(words, 1, random),
+        ...gaps(missing)
+      ])
+    ).toBeGreaterThan(3);
+  });
+
+  it(`are read if the rest was read as zeros, because a larger symbol can end in them`, () => {
+    const [small, large] = [sizeNamed(`11x1`), sizeNamed(`14x1`)];
+    const words = [...lettersFor(small, randoms(1)), 0, 0, 0];
+    expect(words).toStrictEqual(
+      withChecks(words.slice(0, 14 - large.checks), large.checks)
+    );
+    expect(decodeMicroPdf417(words, 1)).not.toBeNull();
+  });
+
+  it(`are refused where the larger size has one more to check them, because once in 929 times that is satisfied as well`, () => {
+    const [small, large] = [sizeNamed(`17x2`), sizeNamed(`20x2`)];
+    expect(large.checks).toBe(small.checks + 1);
+    const count = 2 * small.rows - large.checks;
+    // Made to satisfy one more than the small one has.
+    const words = withChecks(
+      [TEXT_MODE, ...Array.from({ length: count - 1 }, () => AB)],
+      large.checks
+    );
+    expect(decodeMicroPdf417(words, 2)).not.toBeNull();
+    const filled = [...words, ...gaps(6)];
+    expect(decodeSized(filled, large, never, 0)).not.toBeNull();
+    expect(decodeMicroPdf417(filled, 2)).toBeNull();
+  });
+
+  it(`leave a symbol alone whose own last rows are unread, because its zeros are not what fills them`, () => {
+    for (const size of SIZES) {
+      const words = lettersFor(size, randoms(size.columns));
+      const whole = decodeMicroPdf417(words, size.columns);
+      expect(whole).not.toBeNull();
+      const missing = size.checks - 2;
+      const cut = [...words.slice(0, -missing), ...gaps(missing)];
+      expect(decodeMicroPdf417(cut, size.columns)).toStrictEqual(whole);
     }
   });
 });
@@ -379,8 +469,8 @@ describe(`error correction in a MicroPDF417 symbol`, () => {
     for (const size of SIZES) {
       const random = randoms(size.rows);
       const words = lettersFor(size, random);
-      const readWith = (gaps: number, cost: number): boolean =>
-        decodeSized(damage(words, gaps, random, true), size, never, cost) !==
+      const readWith = (lost: number, cost: number): boolean =>
+        decodeSized(damage(words, lost, random, true), size, never, cost) !==
         null;
       const { checks } = size;
       expect(readWith(checks - 2, 0)).toBe(true);

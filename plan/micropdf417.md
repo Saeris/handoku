@@ -90,6 +90,24 @@ A symbol that is found in an image does not go through this, because its address
 
 If nothing goes wrong in 32 million, the rate is likely below one in ten million. That is of what was damaged in these ways. The repair has changed a little since, and with the code as it is now a sample of 5.4 million more came out the same: none wrong.
 
+**A small symbol that is handed over as a larger one.** Whoever calls `decodeMicroPdf417` says how many codewords there are by how many are handed over, with -1 for those that nobody has read. If the rows of a small symbol are handed over with some more behind them that are all -1, that is a whole symbol of the larger size with its last rows missing, as far as error correction can tell: zeros on either side of sound codewords leave them sound, and some sizes have as many to check them as a smaller one. 11x1, 14x1 and 17x1 have seven, 20x1, 24x1 and 28x1 eight, and 11x2 and 14x2 nine. The repair fills the gaps with zeros, and what checked the small symbol comes out as text behind its own. Where the larger size has one more, that happens once in 929 times. So codewords are refused if what is within the zeros at both ends satisfies the checks of a smaller size, and some of those zeros were not read as such. A symbol whose own last two codewords are zeros, as one in 860,000 is by chance, can be refused for that if one of the two was not read.
+
+Of some 17,600 calls of each sort, with a symbol that was not damaged unless it says so:
+
+| What was handed over as a larger size           | Other text before | Now   |
+| ----------------------------------------------- | ----------------- | ----- |
+| The symbol, and -1 behind it                    | 856               | 0     |
+| One of those a wrong codeword                   | 819               | 0     |
+| Half of them wrong codewords                    | 767               | 0     |
+| -1 behind it, and one or two of its own damaged | 541               | 0     |
+| -1 for whole rows before and behind it          | 176               | 0     |
+| -1 for whole rows in it or at its end           | 44                | 0     |
+| -1 before it                                    | 0                 | 0     |
+| -1 behind it, with the columns of another size  | 2,511             | 0     |
+| Zeros behind it                                 | 1,055             | 1,055 |
+
+**The last is left as it is.** A zero is a codeword like any other, and a symbol may end in some. So whoever fills up what was not read with zeros gets text that is made up in some six of a hundred calls, and the doc of the function says so. Symbols with one to three whole rows of their own missing read as often as before, 19,531 of 19,999. The decoder of images does not ask for any of this, because no size has its rows among those of another by their address patterns.
+
 **Pictures.** 7,540 drawings of all sizes, with no limit, at random slants and sizes of 1.5 to 3 pixels a module, some of them bent, blurred or grainy. On half of them the PDF417 decoder was run as well.
 
 | Drawing                                        | Pictures | Right   | Nothing | Wrong | Seen by the PDF417 decoder | Read by it |

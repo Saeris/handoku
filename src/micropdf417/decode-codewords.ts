@@ -69,13 +69,42 @@ export const decodeSized = (
   return block && resultOf(block, size);
 };
 
+/** Whether codewords satisfy all the checks that a size has. */
+export const isSoundIn = (block: Uint16Array, { checks }: Size): boolean =>
+  syndromesOf(block, checks, PDF417_FIELD) === null;
+
+/**
+ * Whether codewords are those of a smaller symbol, handed over with places before or after them that nobody has read.
+ *
+ * A sound symbol is still sound with zeros on either side of it, so it satisfies the checks of a larger size too if that has no more of them, and once in 929 times if it has one more. A repair then fills those places with zeros, and what checks the smaller symbol comes out as text. `codewords` are as they were handed over, `block` is what they were repaired to, and `sizes` are all that there are.
+ */
+export const isPadded = (
+  codewords: ArrayLike<number>,
+  block: Uint16Array,
+  sizes: readonly Size[]
+): boolean => {
+  const first = block.findIndex((codeword) => codeword !== 0);
+  const last = block.findLastIndex((codeword) => codeword !== 0);
+  const isFilled = block.some(
+    (_, i) => (i < first || i > last) && codewords[i] !== 0
+  );
+  if (!isFilled) return false;
+  const within = block.subarray(first, last + 1);
+  return sizes.some((size) => {
+    const count = size.columns * size.rows;
+    return (
+      count >= within.length && count < block.length && isSoundIn(within, size)
+    );
+  });
+};
+
 /** Whether codewords satisfy the checks of a size with other columns as well, which has as many codewords and more of them to check the rest. Such a symbol satisfies the fewer checks of this size too, and then some of its checks would come out as text. */
 const isOfAnother = (block: Uint16Array, { checks }: Size): boolean =>
   SIZES.some(
     (other) =>
       other.columns * other.rows === block.length &&
       other.checks > checks &&
-      syndromesOf(block, other.checks, PDF417_FIELD) === null
+      isSoundIn(block, other)
   );
 
 /**
@@ -84,6 +113,8 @@ const isOfAnother = (block: Uint16Array, { checks }: Size): boolean =>
  * `codewords` are all of them, row by row and without the row address patterns: the data and then the check codewords. Put -1 for one that could not be read. Whatever else is not a whole number from 0 to 928 counts as that too. Knowing where the gaps are lets a symbol repair up to twice as many of them, short of the two check codewords that are kept to vouch for the result. `columns` is how many there are to a row, from 1 to 4, which with their number gives the size.
  *
  * Nothing in the codewords says how many columns there were, and some sizes with different columns have as many codewords. For nearly all of those, a wrong number of columns gives `null`. The exception is a symbol of one column and 28 rows: one in 929 of them cannot be told from one of two columns and 14 rows, which has a single check codeword more. Given its own number of columns it is `null`, and given two it is other text.
+ *
+ * The codewords of a smaller symbol, filled up with -1 to the number of a larger one, are `null` as well. Filled up with zeros they are not: a zero is a codeword that somebody has read, and some six in a hundred of such calls give the text with more behind it that is made up. So put -1 for what was not read, and nothing else.
  *
  * Returns `null` for anything unreadable, for a number of codewords that no size has, and for the symbols that this does not read: ones that hold settings for a scanner, ones that belong to a GS1 Composite, and ones that imply an application identifier. It does so too when `expired` turns true on the way.
  */
@@ -94,5 +125,9 @@ export const decodeMicroPdf417 = (
 ): MicroPdf417DecodeResult | null => {
   const size = sizeOf(codewords.length, columns);
   const block = size && repaired(codewords, size, expired, 0);
-  return block && !isOfAnother(block, size) ? resultOf(block, size) : null;
+  return block &&
+    !isOfAnother(block, size) &&
+    !isPadded(codewords, block, SIZES)
+    ? resultOf(block, size)
+    : null;
 };
