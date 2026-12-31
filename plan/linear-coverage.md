@@ -58,15 +58,15 @@ The parity of its six digits encodes the **check** digit, the inverse of EAN-13 
 
 Photographs of EAN-13 from camera phones (CC BY 3.0), split by whether the camera had autofocus. `yarn corpus:barcodes` fetches it and `yarn bench:barcodes` scores it.
 
-| subset            | 0.1             | four rows agreeing | now                 | misread, 0.1 | misread, now |
-| ----------------- | --------------- | ------------------ | ------------------- | ------------ | ------------ |
-| With autofocus    | 197/214 = 92.1% | 197/214 = 92.1%    | **200/214 = 93.5%** | 1            | 0            |
-| Without autofocus | 57/213 = 26.8%  | 60/213 = 28.2%     | **70/213 = 32.9%**  | 0            | 0            |
-| Total             | 254/427 = 59.5% | 257/427 = 60.2%    | **270/427 = 63.2%** | 1            | 0            |
+| subset            | 0.1             | four rows agreeing | widths alone    | now                 | misread, 0.1 | misread, now |
+| ----------------- | --------------- | ------------------ | --------------- | ------------------- | ------------ | ------------ |
+| With autofocus    | 197/214 = 92.1% | 197/214 = 92.1%    | 200/214 = 93.5% | **195/214 = 91.1%** | 1            | 0            |
+| Without autofocus | 57/213 = 26.8%  | 60/213 = 28.2%     | 70/213 = 32.9%  | **70/213 = 32.9%**  | 0            | 0            |
+| Total             | 254/427 = 59.5% | 257/427 = 60.2%    | 270/427 = 63.2% | **265/427 = 62.1%** | 1            | 0            |
 
-**The total used to be 430, and is now 427.** The rule is that a photograph whose truth file is empty is not scored, because no answer to it can be right or wrong; there are three, and the bench prints how many it left out. One truth is corrected: `Dataset2/Foto(839).jpg` shows `7321925005431`. Over the old 430 the three totals are 59.1%, 59.8% and 62.8%. The first two columns are the earlier counts over the new number of images, not a new run.
+**The total used to be 430, and is now 427.** The rule is that a photograph whose truth file is empty is not scored, because no answer to it can be right or wrong; there are three, and the bench prints how many it left out. One truth is corrected: `Dataset2/Foto(839).jpg` shows `7321925005431`. Over the old 430 the first three totals are 59.1%, 59.8% and 62.8%. The first two columns are the earlier counts over the new number of images, not a new run.
 
-The gain is from the rules for small symbols below, which make each row surer of itself, so that fewer have to agree. Asking for rows that share no pixels costs 2 photographs and asking for two rows and not four gives back about 6.
+The gain of the third column is from the rules for small symbols below, which make each row surer of itself, so that fewer have to agree. The 5 lost in the last are the price of [weighing the ink where edges are soft](#when-the-edges-are-soft). Asking for rows that share no pixels costs 2 photographs and asking for two rows and not four gives back about 6.
 
 The half without autofocus is the honest number for a phone in a shop. The gap between the two is almost entirely defocus blur.
 
@@ -76,10 +76,10 @@ The black-box test images of both projects, pinned to a commit each (Apache-2.0)
 
 | format             | own sets                                                                                                      | correct         | misread | false positives elsewhere |
 | ------------------ | ------------------------------------------------------------------------------------------------------------- | --------------- | ------- | ------------------------- |
-| `ean_13`           | ArTe-Lab and nine others                                                                                      | 424/651         | 0       | 0                         |
+| `ean_13`           | ArTe-Lab and nine others                                                                                      | 406/651         | 0       | 0                         |
 | `ean_8`            | zxing-cpp-1 5/9, zxing-1 5/8                                                                                  | 10/17           | 0       | 0                         |
-| `upc_a`            | nine sets                                                                                                     | 165/243         | 0       | 0                         |
-| `upc_e`            | zxing-cpp-1 3/3, -2 19/26; zxing-1 3/3, -2 38/41, -3 10/11                                                    | 73/84           | 0       | 0                         |
+| `upc_a`            | nine sets                                                                                                     | 157/243         | 0       | 0                         |
+| `upc_e`            | zxing-cpp-1 3/3, -2 18/26; zxing-1 3/3, -2 37/41, -3 10/11                                                    | 71/84           | 0       | 0                         |
 | `code_128`         | zxing-cpp-1 4/6, -2 12/16; zxing-1 4/7, -2 38/40, -3 0/2                                                      | 58/71 = 81.7%   | 0       | 0                         |
 | `itf`, default     | zxing-cpp-1 2/14, -2 0/6; zxing-1 2/14, -2 1/14                                                               | 5/48            | 0       | 0                         |
 | `itf`, 6 to 20     | zxing-cpp-1 11/14, -2 6/6; zxing-1 14/14, -2 13/14                                                            | 44/48 = 91.7%   | 0       | 0                         |
@@ -95,7 +95,7 @@ All together in one decoder the numbers are the same, except for `ean_13` and th
 
 How to read it:
 
-- The `ean_13` row is that format asked for alone, like the others. Some of its pictures are of a UPC-A, which is then turned away. With every format asked for together it is 431.
+- The `ean_13` row is that format asked for alone, like the others. Some of its pictures are of a UPC-A, which is then turned away. With every format asked for together it is 413. Before the ink of soft symbols was weighed it was 431 together and 424 alone.
 - Many of these pictures are cropped to the bars, and are not read on purpose: see the next section. With the edge of the frame let through as clear space, and before the rules for small symbols, `ean_8` read 16, `code_128` 68, `code_39` 31 and 35, `codabar` 26 and `code_93` 6.
 - Six of the `itf` images hold fourteen digits. The default reads five and misses a slanted one. The other 42 are other lengths, which it is right not to read.
 - `zxing/rss14-1` and `-2` contain stacked symbols and heavy blur. `zxing/ean13-5` and `upca-6` are blurred past reading and score nothing.
@@ -114,7 +114,7 @@ Two collections are kept for checking only. They are scored once when a piece of
 | EAN-13 (test split) | 2,000  | 1,478              | 1,444 | 1             | 0          |
 | EAN-8               | 90     | not run            | 70    | not run       | 0          |
 
-Four of its labels disagree with the number printed in the photograph, and are corrected in the bench with what each one shows; its record says that up to 25 are wrong. The one real misread, `5029730074254` as `6122238072254`, is what [the section on small symbols](#small-symbols-and-the-right-kind-with-the-wrong-digits) is about. The price is 34 photographs. How much of that is each rule was not measured, because measuring it would be tuning.
+Four of its labels disagree with the number printed in the photograph, and are corrected in the bench with what each one shows; its record says that up to 25 are wrong. The one real misread, `5029730074254` as `6122238072254`, is what [the section on small symbols](#small-symbols-and-the-right-kind-with-the-wrong-digits) is about. The price is 34 photographs. How much of that is each rule was not measured, because measuring it would be tuning. Both rows are from before the ink of soft symbols was weighed. Scored once more with that, on the build before how soft an edge is was measured as it is now, 1,378 of the EAN-13 read and 69 of the EAN-8, none of them wrong. That is 66 and 1 fewer, and no wrong number was there for the check to stop, because the build before it returns none here either.
 
 **Dynamsoft's synthetic set**, 8,000 images, each symbology alone. `yarn corpus:dynamsoft` fetches it, and [`independent-datasets.md`](independent-datasets.md) has how it is scored.
 
@@ -181,6 +181,107 @@ So once a whole symbol has been read, run by run, it is read again as one:
 With that in place a single run may be a whole module out, where it was 0.7, and two rows have to agree, where it was four. An `ean_8` and a `upc_e` need four, where it was eight. The other formats still need four or eight: when they were tried at two, before the rules below, a Code 93 of 1.16 pixels per module in Dynamsoft's set came back as another one. Two averaged rows count as two only if they have no pixel in common.
 
 In the worst band there is, 1.45 to 1.8 pixels per module, one in 32 million is still wrong: twins, with the bars as far out as the bench goes. Over one to six pixels nothing was in 8 million.
+
+### When the edges are soft
+
+All of that is about rows of widths rounded to pixels, and a blurred symbol is not one. In pictures of them, one product code in 1,200 that was read still came back with a 1 for a 7 or a 2 for an 8, twice over, and one number, `4738624453877`, came back as `4738624453211` in 239 of 400 drawings.
+
+**The threshold is not level.** `localThresholds` in `rows.ts` takes the mean of five by five blocks of eight pixels, so it is higher beside paper, and beside digits that are mostly paper, than in the middle of a symbol. In that number it goes from between 100 and 130 in the middle to 170 and more at the right end, where 877 is next to the clear space. A soft edge has grey pixels on both sides, and there they all count as dark: each bar comes out about a pixel and a half too wide, which at two to three pixels per module is most of a module, and only in those digits. The spread taken off above is one amount for the whole symbol, and over the whole symbol it is about nothing. So a 7 whose two bars are both a module too wide is a perfect 1. Every row says the same.
+
+So a product code that has been read by its widths is held against its own grey pixels before it is believed (`light.ts`). The digits are not looked for again, and no edge is moved: the reading stands or it is refused. A refused one is still handed to the sweep, marked. It is never returned, counts for nothing towards agreement and does not extend the outline, but a different reading of the same bars is then not accepted either, in that pass or a later one, whichever symbology it is from. What is compared is where along the line the two lie and not which rows they are on, so a refused reading also stops [another symbol above or below it](#what-to-do-next). Under glare most rows of a symbol can be refused for the right number, and the few that are left then agreed on a wrong one. The same number from rows whose light agrees is accepted as ever.
+
+- **The ink in every digit is weighed**, between the edges the threshold found. However a digit is blurred, and wherever a threshold puts its two ends, how dark it is on average says how many of its modules are dark. A 1 and a 7 are always two apart: four and two in the right half, and in the left four and two or three and five. The digits without a twin, the guards and the paper beside the symbol say how bright paper is, how dark ink is and how much every bar has gained. A digit may be a module out, half of what lies between twins. In drawings that were read right the worst digit of a row was out by 0.2 as a median and by 0.6 in one row of twenty, and in nearly all that were read as a twin by more than 1.3.
+- **So is every bar with the space beside it**, which may be 0.6 of a module out. One edge that is a whole module from its place turns one digit into another with one dark module more or less, or none, and the digit as a whole does not show that. Without this 10 of 196,212 blurred symbols read by the first build came back wrong.
+- **The clear space after a UPC-E has to be paper**: no pixel in it darker than another by 0.4 of the way from light to dark. The left half of an EAN-13 looks like a UPC-E if the thin bar after its centre guard is too faint to cross the threshold. The spaces of the symbol are no measure for paper here, because in a symbol this soft none of them gets as light, and two of those halves passed when they were. The space before it is not looked at, because the half begins where the EAN-13 does. Looking there too changed no wrong text in 1,090,400 drawings of product codes, and there was none to change in 52,800 of `code_128`, `itf`, `code_39`, `code_93` and `codabar`.
+
+Symbols whose edges spread over less than 0.55 of a module are not weighed, and single bars only from 0.66 on. That is how soft the edges are, in pixels, and half a pixel more because an edge is found at a whole one, as a share of the pixels in a module. In a smooth picture a threshold cannot move an edge far enough there, and large focused symbols are lit less evenly than the weighing allows for. Without that limit it cost 5 to 10 more photographs of ArTe-Lab. It is not set higher because a symbol lit from one side can have a threshold just under the paper at its darker end: `888888727888` came back as `828822727888` that way, with edges spread over 0.77 of a module.
+
+How soft an edge is was first taken from its steepest step. In a picture of few shades, or one enlarged, there is a steep step in the softest edge, so blurred symbols passed for sharp ones and were not weighed. It is now a sum over the greys of the two runs beside it. A pixel that is a share `s` of the way from the lightest or darkest value of the one run to that of the other counts for `s(1 − s)` to the fifth power, which is most halfway between them and nothing at either, and the sum is scaled so that an edge that goes evenly from light to dark over some pixels comes to that many. The high power is for the wide bars of large photographs, which are never one shade. With the first or second power their shading counted as blur, and 639 to 642 of 995 photographs were read, where 651 are with the fifth. The half pixel is for large photographs too. Without it, and with limits of 0.37 and 0.42, wrong text was the same and 650 were read, but with 64 rows to a picture and not 256 it was 593, and with it 600. In a picture of two shades there is no grey to measure at all, and in one of three or four not much.
+
+What came of it, in the pictures of `bench/blurred.mjs`, 105,600 of each kind and the same ones for both, with what was read right as read. The limits were changed three times after earlier batches of this bench, and these seeds had been used for the build before the last change, so it is not independent of them. Both of the wrong ones came back from the first build too: `7427303679475` as `142700000307`, a UPC-E made of its left half, and `7878277228723` as `4878027228723`.
+
+| symbols                   | read, before | wrong, before | read, now | wrong, now |
+| ------------------------- | ------------ | ------------- | --------- | ---------- |
+| `ean_13`                  | 37,219       | 36            | 37,008    | 1          |
+| `upc_a`                   | 37,240       | 49            | 37,037    | 0          |
+| `ean_8`                   | 37,952       | 28            | 37,721    | 0          |
+| `upc_e`                   | 38,326       | 0             | 36,059    | 0          |
+| `ean_13` of 1, 2, 7 and 8 | 37,127       | 239           | 31,912    | 1          |
+| `upc_a` of 1, 2, 7 and 8  | 36,198       | 714           | 30,351    | 0          |
+| `ean_8` of 1, 2, 7 and 8  | 37,618       | 473           | 32,631    | 0          |
+
+**Product codes can still come back wrong.** A second generator, with its own encoder and camera and nothing in common with that bench, was written to look for it. It is not in the repository. About half of the drawings are of ordinary numbers in the four formats, the others are made of 1, 2, 7 and 8 or are `4738624453877`, at 1.2 to 4 pixels per module and in thirteen conditions, with more drawings of those that went wrong. Correct and wrong text in the same 1,090,400 drawings, before, in the first build of this change, and now:
+
+| condition                      | right, before | wrong, before | right, first build | wrong, first build | right, now | wrong, now |
+| ------------------------------ | ------------- | ------------- | ------------------ | ------------------ | ---------- | ---------- |
+| sharp                          | 37,958        | 3             | 37,943             | 0                  | 37,932     | 0          |
+| blurred, evenly                | 23,013        | 239           | 23,048             | 0                  | 22,691     | 0          |
+| blurred, as a lens does        | 41,933        | 242           | 41,656             | 0                  | 41,277     | 0          |
+| 2 to 15 shades of grey         | 95,621        | 652           | 94,608             | 12                 | 93,578     | 1          |
+| lit from one side              | 48,946        | 494           | 48,793             | 0                  | 48,306     | 0          |
+| a reflection over a part       | 61,140        | 666           | 27,357             | 45                 | 26,637     | 21         |
+| the edge of a shadow           | 93,797        | 1,340         | 40,426             | 21                 | 39,100     | 11         |
+| turned and tilted              | 17,405        | 132           | 17,343             | 0                  | 17,105     | 0          |
+| in focus at one end only       | 77,610        | 236           | 47,761             | 1                  | 45,529     | 0          |
+| sharpened afterwards           | 38,911        | 440           | 38,677             | 0                  | 37,998     | 0          |
+| enlarged or reduced afterwards | 108,603       | 722           | 107,739            | 22                 | 106,514    | 6          |
+| grain                          | 37,876        | 132           | 36,825             | 0                  | 36,549     | 0          |
+| print close by                 | 39,303        | 372           | 38,947             | 0                  | 38,355     | 0          |
+| **all**                        | 722,116       | 5,670         | 601,123            | 101                | 591,571    | 39         |
+
+The rates belong to that mix and are not what a camera in a shop would give. What is left wrong is 32 under a reflection or a shadow edge, where the light bends more sharply than what is fitted to it, 6 in enlarged or reduced pictures and 1 in few shades. All 39 were wrong before as well. In 32 of the 101 drawings the first build got wrong the text had been right before, and not accepting other readings of refused bars is what ended that: it left 66 wrong, none of them right before, and the measure of the edges took that to 39. On other seeds of the same generator, looked at for earlier builds too but not used to choose a limit, 12 of 246,117 were wrong, from 2,341 of 301,988.
+
+By size, in pictures drawn apart from both: 2,000 of each kind, upright, turned and tilted, sharp or blurred by up to 1.6 pixels, or put together from three samples as a coarse scaler does.
+
+| symbols                   | pixels per module | read, before | wrong, before | read, now | wrong, now |
+| ------------------------- | ----------------- | ------------ | ------------- | --------- | ---------- |
+| `ean_13`                  | 1.2 to 1.6        | 41           | 0             | 41        | 0          |
+| `ean_13`                  | 1.6 to 2          | 321          | 0             | 321       | 0          |
+| `ean_13`                  | 2 to 2.5          | 364          | 1             | 363       | 0          |
+| `ean_13`                  | 2.5 to 3          | 396          | 0             | 395       | 0          |
+| `ean_13`                  | 3 to 4            | 400          | 0             | 400       | 0          |
+| `ean_13` of 1, 2, 7 and 8 | 1.2 to 1.6        | 34           | 0             | 34        | 0          |
+| `ean_13` of 1, 2, 7 and 8 | 1.6 to 2          | 310          | 1             | 303       | 0          |
+| `ean_13` of 1, 2, 7 and 8 | 2 to 2.5          | 368          | 3             | 361       | 0          |
+| `ean_13` of 1, 2, 7 and 8 | 2.5 to 3          | 392          | 4             | 391       | 0          |
+| `ean_13` of 1, 2, 7 and 8 | 3 to 4            | 399          | 1             | 397       | 0          |
+| `ean_8`                   | 1.2 to 1.6        | 69           | 0             | 69        | 0          |
+| `ean_8`                   | 1.6 to 2          | 317          | 0             | 312       | 0          |
+| `ean_8`                   | 2 to 2.5          | 364          | 1             | 362       | 0          |
+| `ean_8`                   | 2.5 to 3          | 396          | 0             | 396       | 0          |
+| `ean_8`                   | 3 to 4            | 399          | 1             | 399       | 0          |
+| `ean_8` of 1, 2, 7 and 8  | 1.2 to 1.6        | 61           | 0             | 61        | 0          |
+| `ean_8` of 1, 2, 7 and 8  | 1.6 to 2          | 315          | 2             | 308       | 0          |
+| `ean_8` of 1, 2, 7 and 8  | 2 to 2.5          | 359          | 3             | 347       | 0          |
+| `ean_8` of 1, 2, 7 and 8  | 2.5 to 3          | 395          | 2             | 388       | 0          |
+| `ean_8` of 1, 2, 7 and 8  | 3 to 4            | 398          | 2             | 397       | 0          |
+| `upc_a`                   | 1.2 to 1.6        | 36           | 0             | 36        | 0          |
+| `upc_a`                   | 1.6 to 2          | 307          | 1             | 307       | 0          |
+| `upc_a`                   | 2 to 2.5          | 367          | 2             | 365       | 0          |
+| `upc_a`                   | 2.5 to 3          | 396          | 1             | 395       | 0          |
+| `upc_a`                   | 3 to 4            | 399          | 0             | 399       | 0          |
+| `upc_e`                   | 1.2 to 1.6        | 38           | 0             | 37        | 0          |
+| `upc_e`                   | 1.6 to 2          | 313          | 0             | 278       | 0          |
+| `upc_e`                   | 2 to 2.5          | 367          | 0             | 347       | 0          |
+| `upc_e`                   | 2.5 to 3          | 397          | 0             | 388       | 0          |
+| `upc_e`                   | 3 to 4            | 400          | 0             | 400       | 0          |
+| 4738624453877             | 1.2 to 1.6        | 38           | 0             | 38        | 0          |
+| 4738624453877             | 1.6 to 2          | 285          | 27            | 272       | 0          |
+| 4738624453877             | 2 to 2.5          | 300          | 70            | 282       | 0          |
+| 4738624453877             | 2.5 to 3          | 352          | 41            | 341       | 0          |
+| 4738624453877             | 3 to 4            | 386          | 14            | 378       | 0          |
+
+What it costs is above all symbols in uneven light. In the second generator the drawings with a reflection lose 56% of their reads, those with the edge of a shadow 58% and those in focus at one end only 41%. The other ten conditions together lose 2%. In the first table, where the light is only a little uneven, it is about one in 170 of the first three formats, one in 17 `upc_e` and one in seven of the numbers full of twins. Of photographs it is 5 of ArTe-Lab, all with autofocus, and in ZXing's and zxing-cpp's sets 13 of `ean_13`, 8 of `upc_a` and 2 of `upc_e`. Most are lit unevenly along the symbol, such as the glossy book in ZXing's `ean13-2` and the light on some packets. The curves fitted to the light often cannot follow that, and then the symbol is refused, though not always. The photograph counts are not independent either, because the limits were compared on them. DEAL, which nothing was compared on, was scored once, on the build before how soft an edge is was measured as it is now, and not again after that: it lost 66 of the 1,444 EAN-13 that read and 1 of the 70 EAN-8, about one in 22, with nothing wrong before or after.
+
+Where the limits came from:
+
+- `INK_MISFIT`, 1 module, is halfway between twins. Tried against 0.8, 1.2 and 1.4.
+- `PAIR_MISFIT`, 0.6, was chosen from 0.5, 0.6 and 0.7, on 2,423 drawings that had come back wrong and on the photographs of ArTe-Lab, ZXing and zxing-cpp.
+- `SHARP`, 0.55, and `NEARLY_SHARP`, 0.66, were chosen together with the fifth power and with `ROUNDED`, half a pixel, on those drawings and photographs and on what the second generator had got wrong before in two of its seven sets of seeds. Powers from the fourth to the sixth, with 0.3 to 0.7 of a pixel and limits to go with them, all left 10 of those wrong and read 651 photographs, and between 598 and 600 with 64 rows. Two of them read 600, and this is the one with the rounder numbers.
+- `FAINT`, 0.4, lies between 0.25, which cost one in a hundred more UPC-E, and 1, which let pieces of EAN-13 through. 0.6 did as well.
+- `BLURRED`, 1.5 modules, `PAPER`, 6 pixels, `HALO`, 2 pixels, the weight of 3 that paper has in the fit and the 0.3 that holds the gain at nothing were set by hand and not tuned. Taking out the paper, the gain, the slope of the ink or the curve of the light was tried for each, in a build that measured how soft an edge is in another way. Without the slope 18 were wrong where 10 are, in a part of the second generator. Without the gain it was 13 and 34 fewer photographs, without the paper 11 and an eighth fewer reads, and with flat light 6, but 6 fewer photographs and half the reads under a shadow.
+
+The other formats do not have this. Of 3,600 drawings of each of the eight at 1.2 to 4 pixels, between 2,434 and 2,993 were read and none was wrong.
 
 ### The other formats
 
@@ -281,6 +382,7 @@ The test pictures of ZXing and zxing-cpp. Some folders were chosen by name and k
 - `quiet-zone.ts` is the one rule for clear space.
 - `stack.ts` puts the rows of a stacked symbol together. A symbology brings it along, so a reader without DataBar does not carry it.
 - `rows.ts` turns pixels into rows of widths, one row at a time.
+- `light.ts` holds a symbol that has been read against the pixels of its row, and says whether they agree. Only product codes ask it.
 - `compose.ts` is the sweep: which rows, in which order, how much agreement, the budget, the corners. It knows no symbology.
 - `decoder.ts` maps format names to symbologies.
 
@@ -305,6 +407,8 @@ That was before the rest of the DataBar family, which was measured apart. The sw
 | `databar`         | 12,708                | 5,787                   | 2,058                    | 771                        |
 | `databarExpanded` | 15,971                | 7,235                   | 5,333                    | 2,165                      |
 | `databarLimited`  | 9,734                 | 4,605                   | 2,493                    | 1,040                      |
+
+Weighing the ink of soft symbols came last. `eanUpc` with the sweep is now 13,995 bytes (6,410 gzipped), from 10,987 (5,052) just before, and `createLinearDecoder` 38,936 (16,933), from 35,871 (15,460). It is asked once a row has been read, so the time per frame is about what it was: medians of 38, 17, 47, 97 and 371 ms for the frames of the table below with three formats, to 39, 14, 47, 97 and 385 just before. The one that takes longer is of a barcode that is read.
 
 ## The time budget
 
@@ -358,13 +462,19 @@ With all formats in one decoder, 120 ms loses one `ean_13` of the 651 and nothin
 - **A check on how far each pair of runs is out**, which was in for a while. The rules for small symbols do its work, and nothing changed when it went.
 - **Reading UPC-E and discarding it when it was not asked for.** That is what 0.1 did, and a fragment that passed for a UPC-E outvoted the EAN-13 it was part of. It caused the one known misread, `Dataset1/PICT00daw23.JPG`, which now reads correctly.
 
+- **Weighing every symbol, sharp ones too.** It lost focused photographs with a lamp mirrored in the packet, and there is nothing in a sharp symbol for it to find.
+- **Refusing a blurred symbol whose lead is small for how little the light swings between bars.** It took the wrong product codes to 4 in 600,000 read, and cost 48 of ArTe-Lab's 270 and a third of DEAL, because a small sharp symbol and a blurred one look alike on that measure.
+- **Leaving more room beside a symbol the more it is blurred**, for the paper that is weighed with it. The gap of 2 pixels is too small for a large blurred symbol. Made to grow with the blur it gave back 4 of 995 photographs, but in the second generator wrong text went from 39 to 41 and correct text from 589,860 to 588,252, so the gap stays in pixels. That was tried in a build that measured how soft an edge is in another way.
+
 ## What to do next
 
 - **Rotation and combined damage**, the weakest groups of Dynamsoft's set when it was first scored, at 41.5% and 49.6%.
 - **Photographs of a DataBar Limited.** There are two, and they have been used. Everything else known about that reader comes from made-up symbols.
 - **The finders of a one-row `databar`.** Its characters have to be clear of their neighbours and its finders do not, and in 11 of 28 wrong reads with uneven edges a finder was wrong. Counting them among the characters took those from 22.7 to 6.4 in a million read, and lost no photograph, but it lost 64 of 21,234 reads of blurred made-up symbols, none of which was wrong. Weighed a quarter as much, it was 9.6 in a million, for 7 reads. It was left out for that.
 - **2D components above a DataBar.** The bars say that there is one, and nothing reads it or reports it.
-- **Wrong digits from a small symbol that is out of focus.** Everything in [the section on small symbols](#small-symbols-and-the-right-kind-with-the-wrong-digits) was measured on rows of widths rounded to pixels, and a blur is not that. `bench/blurred.mjs` draws the light a blurred symbol gives off and hands the picture to the whole decoder: at one and a half to five pixels per module, blurred by up to a module, about one product code in 1,200 of those read comes back with a 1 for a 7 or a 2 for an 8, twice over. The threshold moves every edge of a narrow run the same way in every row, so the measured spread of the ink, the runners-up and the agreement of rows all pass it. A `code_39` and a `codabar` come back as a piece of themselves about once in 1,500 and once in 7,700, and a `code_128` twice in 108,885. No photograph shows any of it. One thing was tried and not kept. Refusing a reading whose lead is small for how little the light swings between bars took the product codes to 4 wrong in 600,000 read, and cost 48 of ArTe-Lab's 270 and a third of DEAL, because a small sharp symbol and a blurred one look alike on that measure. What is left is placing the edges better in the first place.
-- **Blur.** 143 of the 157 misses on ArTe-Lab are the half without autofocus. Every pass thresholds before it measures, and at this blur a narrow bar never crosses a threshold. Matching the grey profile against the expected digits is the way past that, and it needs its own misread budget.
+- **A piece of a `code_39` or a `codabar` that is out of focus.** They come back as a shorter one about once in 1,500 and once in 7,700 in `bench/blurred.mjs`, and a `code_128` came back wrong twice in 108,885. A bar too faint to count, taken for clear space, may be the reason for the first two as it was for UPC-E, and then `isPaper` in `light.ts` would be the answer. It was not looked into. No photograph shows it.
+- **Gloss over one end of a product code.** See [the part on soft edges](#when-the-edges-are-soft). The light of the symbol is taken for a smooth curve, and what a lamp mirrored in the packet adds is not one. More than half of such symbols are refused, and nearly all of the wrong numbers that are left are among the others. The edge of a shadow does the same.
+- **A barcode above or below a refused one.** The sweep keeps where along the line a refused reading was and not its row, so another symbol that overlaps it there is not accepted either. Drawn 300 times, two EAN-13 one above the other and nearly as wide, the upper one twice as tall: with a reflection over it, the upper one came back 169 times and the lower one 131 times before, and now it is 73 and 131 and nothing 96 times. In focus at one end only it was 96 and 204, and is 85 and 204 and nothing 11 times. With an even blur over it one more came back as nothing, and that one was a wrong number before. By itself the lower one is read in all 300. Keeping the row and letting a refused reading count only near it returns the lower one in all of those under a reflection or in focus at one end only, and let two more wrong numbers through under a reflection, in a build with slightly other limits. So it was left out.
+- **Blur.** 143 of the 162 misses on ArTe-Lab are the half without autofocus. Every pass thresholds before it measures, and at this blur a narrow bar never crosses a threshold. Matching the grey profile against the expected digits is the way past that, and it needs its own misread budget.
 - **A phone.** Budgets and rates above are one desktop and still images.
 - **The EAN supplements**, for magazines.
