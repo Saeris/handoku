@@ -390,6 +390,15 @@ describe(`error correction in a MicroPDF417 symbol`, () => {
     }
   });
 
+  it(`counts what it has corrected against the text as well as what was missing, because with five gaps in the smallest size there is one correction for which nearly any codewords come out as text`, () => {
+    // Were it not counted, one in 200 such sets of random codewords would come out as text, and this one as \`EVRPKA\`.
+    const words = [900, 141, -1, 91, -1, 523, -1, 605, -1, -1, 101];
+    expect(decodeMicroPdf417(words, 1)).toBeNull();
+    // With the same gaps and nothing to correct, that is what it says.
+    words[3] = 300;
+    expect(decodeMicroPdf417(words, 1)?.value).toBe(`EVRPKA`);
+  });
+
   it(`gives no text for random codewords, nor other text for what is damaged past repair`, () => {
     const random = randoms(9);
     for (let i = 0; i < 6000; i++) {

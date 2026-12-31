@@ -1,11 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { createMicroPdf417Decoder } from "../micropdf417/decoder.js";
+import {
+  createMicroPdf417Decoder,
+  type MicroPdf417DecoderOptions
+} from "../micropdf417/decoder.js";
 import {
   findSides,
   type Direction,
   type Search
 } from "../micropdf417/finder.js";
-import { SIZES, type Size } from "../micropdf417/sizes.js";
+import { ADDRESS_PATTERNS, SIZES, type Size } from "../micropdf417/sizes.js";
 import { SHAPES } from "../shapes.js";
 import type { GrayImage } from "../types.js";
 import { randoms } from "./helpers/linear.js";
@@ -43,6 +46,29 @@ const spoilt = (name: string, turn = 0): GrayImage => {
 };
 const FLAT = spoilt(`8x2`);
 const BENT = spoilt(`11x2`, 0.7);
+/** A symbol that says something. */
+const sound = (name: string, turn = 0): GrayImage => {
+  const size = sizeNamed(name);
+  const count = size.rows * size.columns - size.checks - 1;
+  const words = [900, ...Array.from({ length: count }, (_, i) => 31 * i)];
+  const matrix = symbolOf(withChecks(words, size.checks), size);
+  return drawSymbol(matrix, { turn }).image;
+};
+/** One that is read through a flat grid, and whose corners are then looked for through bent ones. */
+const CURVED = sound(`14x2`, 0.4);
+
+/** Columns of address patterns that count as those of a symbol do, two pixels to a module and four to a row, with something as wide as a codeword between them. */
+const patternsIn = (width: number, height: number): GrayImage =>
+  picture(width, height, (x, y) => {
+    const module = Math.trunc(x / 2);
+    const [column, at] = [Math.trunc(module / 27), module % 27];
+    const row = Math.trunc(y / 4) + 3 * column;
+    const isDark =
+      at < 10
+        ? ADDRESS_PATTERNS.side[row % 52][at] === 1
+        : at === 10 || (at < 26 && at % 4 < 2);
+    return isDark ? 20 : 235;
+  });
 
 interface Work {
   /** Looks at the clock. */
@@ -116,7 +142,7 @@ const looksWithin = (image: GrayImage, direction = LEVEL): number => {
 };
 
 /** Looks to go on for. By then the first search is over, and what it found has been laid flat and bent. */
-const LAST = 1400;
+const LAST = 6000;
 /** More reads than laying one grid takes, which nothing interrupts. That many take a few milliseconds. */
 const ONE_GRID = 1_000_000;
 
@@ -133,7 +159,8 @@ describe(`the time that the MicroPDF417 decoder takes`, () => {
   it.each([
     [`noise`, NOISE],
     [`a symbol that does not read`, FLAT],
-    [`a bent one that does not read`, BENT]
+    [`a bent one that does not read`, BENT],
+    [`one that reads and is bent a little`, CURVED]
   ])(
     `is looked at between any two steps that take long, and nothing more is done once it is up, for %s`,
     (_, image) => {
@@ -152,6 +179,64 @@ describe(`the time that the MicroPDF417 decoder takes`, () => {
   it(`is looked at along a line as well, which can be all there is of an image`, () => {
     const comb = picture(200_000, 1, (x) => (x % 4 < 2 ? 20 : 235));
     expect(looksWithin(comb)).toBeGreaterThan(15);
+  });
+
+  it(`is looked at more often along a line with address patterns on it, because each is compared with those on the lines before`, () => {
+    const line = patternsIn(3_000_000, 1);
+    // There are fourteen edges to every 54 pixels and a look for every 5,000 of them, and one at the end for each of twelve times 160 patterns that are followed at once.
+    const others = ((3_000_000 / 54) * 14) / 5000 + 12 * 160;
+    expect(looksWithin(line)).toBeGreaterThan(1.3 * others);
+  });
+
+  it.each([
+    [`at the end of an image`, 0],
+    [`where a sheet of labels ends`, 60]
+  ])(
+    `is looked at for every side that is worked out from the patterns that were followed, of which there can be hundreds %s`,
+    (_, below) => {
+      const sheet = patternsIn(2160, 60);
+      const { width, height } = sheet;
+      const image = picture(width, height + below, (x, y) =>
+        y < height ? sheet.data[y * width + x] : 235
+      );
+      const search: Search = {
+        directions: [LEVEL],
+        swing: 24,
+        thickness: 1,
+        strayed: 0.45
+      };
+      const sides = findSides(
+        image,
+        search,
+        () => true,
+        () => false
+      );
+      expect(sides?.length).toBeGreaterThan(100);
+      // And once for every line.
+      expect(looksWithin(image)).toBeGreaterThanOrEqual(
+        image.height + (sides?.length ?? 0)
+      );
+    }
+  );
+
+  it.each<[string, MicroPdf417DecoderOptions, number]>([
+    [`120 ms if nobody says`, {}, 120],
+    [`what the caller says`, { timeBudgetMs: 45 }, 45]
+  ])(`is up after %s, and not before`, (_, options, limit) => {
+    const label = sound(`14x2`);
+    const readAfter = (time: number): boolean => {
+      let isStarted = false;
+      const clock = vi.spyOn(performance, `now`).mockImplementation(() => {
+        if (isStarted) return 1000 + time;
+        isStarted = true;
+        return 1000;
+      });
+      const symbol = createMicroPdf417Decoder(options).decode(label);
+      clock.mockRestore();
+      return symbol !== null;
+    };
+    expect(readAfter(limit - 0.1)).toBe(true);
+    expect(readAfter(limit)).toBe(false);
   });
 
   it(`is the same for a symbol that fills a large photograph as for one of half its size, because a small copy is tried first, in which there is less grain as well`, () => {

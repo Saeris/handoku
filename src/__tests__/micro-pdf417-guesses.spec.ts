@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { createMicroPdf417Decoder } from "../micropdf417/index.js";
 import { ADDRESS_PATTERNS, SIZES, type Size } from "../micropdf417/sizes.js";
 import { costOf } from "../micropdf417/symbol.js";
+import { SHAPES } from "../shapes.js";
 import { randoms } from "./helpers/linear.js";
 import {
   drawSymbol,
@@ -23,8 +24,8 @@ vi.mock(import(`../micropdf417/decode-codewords.js`), async (original) => {
   };
 });
 
-/** How often a symbol was read through a grid by edges, how often by looks, and how often it was laid over the shapes. */
-const work = { edges: 0, looks: 0, bent: 0 };
+/** How often a symbol was read through a grid by edges, how often by looks, how often one was found that is flat, and how often it was laid over the shapes. */
+const work = { edges: 0, looks: 0, flat: 0, bent: 0 };
 vi.mock(import(`../micropdf417/symbol.js`), async (original) => {
   const actual = await original();
   return {
@@ -39,6 +40,11 @@ vi.mock(import(`../micropdf417/layout.js`), async (original) => {
   const actual = await original();
   return {
     ...actual,
+    layFlat: (...args) => {
+      const layout = actual.layFlat(...args);
+      if (layout !== null) work.flat++;
+      return layout;
+    },
     layBent: (...args) => {
       work.bent++;
       return actual.layBent(...args);
@@ -71,10 +77,13 @@ const noiseIn = ({ rows, columns }: Size, seed: number): number[] => {
 
 const decoder = createMicroPdf417Decoder({ timeBudgetMs: 0 });
 
+const forget = (): void => {
+  asked.length = 0;
+  Object.assign(work, { edges: 0, looks: 0, flat: 0, bent: 0 });
+};
+
 describe(`what a MicroPDF417 symbol has to leave over of its check codewords`, () => {
-  beforeEach(() => {
-    asked.length = 0;
-  });
+  beforeEach(forget);
 
   it(`is no more than it always is for the first grid, if its sides fit only one size`, () => {
     const size = sizeNamed(`14x2`);
@@ -122,12 +131,64 @@ describe(`what a MicroPDF417 symbol has to leave over of its check codewords`, (
     expect(decoder.decode(stack(spoilt))).toBeNull();
     expect(asked.length).toBeLessThan(150);
   });
+
+  it(`goes by all grids there have been in an image, those that were read by looks as well, because a sheet of labels takes more of them than the 64 that six bits make up for`, () => {
+    // Three columns of address patterns to each, which make three pairs.
+    const size = sizeNamed(`6x3`);
+    const labels = Array.from(
+      { length: 14 },
+      (_, seed) =>
+        drawSymbol(symbolOf(noiseIn(size, seed), size), { module: 2, quiet: 6 })
+          .image
+    );
+    expect(decoder.decode(stack(labels))).toBeNull();
+    expect(work.looks).toBeGreaterThan(0);
+    expect(asked.length).toBeGreaterThan(65);
+    const costs = asked.map(({ cost }) => cost);
+    expect(costs.slice(1)).toStrictEqual(
+      costs.slice(1).map((_, i) => costOf(i + 2))
+    );
+  });
+
+  it(`is not let off again for the first grid of a larger copy, because the same symbol has had its chance in the smaller one`, () => {
+    const size = sizeNamed(`8x2`);
+    const { image } = drawSymbol(symbolOf(noiseIn(size, 1), size), {
+      module: 6
+    });
+    const [width, height] = [1600, 1000];
+    const data = new Uint8ClampedArray(width * height).fill(235);
+    for (let y = 0; y < image.height; y++) {
+      const row = image.data.subarray(y * image.width, (y + 1) * image.width);
+      data.set(row, y * width);
+    }
+    expect(decoder.decode({ data, width, height })).toBeNull();
+    const inSmall = asked.length;
+    expect(asked.map(({ cost }) => cost)).toStrictEqual([
+      0,
+      ...Array.from({ length: inSmall - 1 }, () => 6)
+    ]);
+    // Both copies had a part in that.
+    asked.length = 0;
+    expect(decoder.decode(image)).toBeNull();
+    expect(inSmall).toBeGreaterThan(asked.length);
+  });
+
+  it.runIf(SHAPES.isOn)(
+    `is six bits more for a bent grid though it is the first, because it is the best of many shapes that were tried`,
+    () => {
+      const size = sizeNamed(`14x2`);
+      const { image } = drawSymbol(symbolOf(noiseIn(size, 1), size), {
+        turn: 0.7
+      });
+      expect(decoder.decode(image)).toBeNull();
+      expect(work.flat).toBe(0);
+      expect(asked[0]).toStrictEqual({ cost: 6, size });
+    }
+  );
 });
 
 describe(`the work that goes into an image with no limit on the time`, () => {
-  beforeEach(() => {
-    Object.assign(work, { edges: 0, looks: 0, bent: 0 });
-  });
+  beforeEach(forget);
 
   it(`is bounded by counts, though it is full of address patterns that fit each other in hundreds of ways`, () => {
     const { side } = ADDRESS_PATTERNS;
@@ -166,6 +227,17 @@ describe(`the work that goes into an image with no limit on the time`, () => {
     // They are all found along the rows of pixels, in each of the three passes. Bent ones come on top.
     expect(work.edges - work.bent).toBeLessThanOrEqual(3 * 24);
     expect(work.edges).toBeGreaterThan(24);
+  });
+
+  it(`goes into the two symbols that show best by looks, because one of them may be damaged past repair`, () => {
+    const size = sizeNamed(`20x3`);
+    for (const seed of [1, 4]) {
+      const [damaged, whole] = [noiseIn(size, seed), soundIn(size)].map(
+        (words, i) =>
+          drawSymbol(symbolOf(words, size), { blur: 2 + 0.05 * i }).image
+      );
+      expect(decoder.decode(stack([damaged, whole]))).not.toBeNull();
+    }
   });
 
   it(`does not go into bent shapes for a flat symbol that is blurred and grainy, because reading by looks comes first`, () => {

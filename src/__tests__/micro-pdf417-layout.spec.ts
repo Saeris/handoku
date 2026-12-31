@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { findSides } from "../micropdf417/finder.js";
+import { findSides, type Search, type Side } from "../micropdf417/finder.js";
 import {
   candidatesIn,
   isAlike,
@@ -40,14 +40,20 @@ const matrixOf = (size: Size): ReturnType<typeof symbolOf> => {
   return symbolOf(withChecks([900, ...words], checks), size);
 };
 
-const candidatesOf = (image: GrayImage): Candidate[] => {
-  const search = {
-    directions: [{ isDown: false, slope: 0 }],
-    swing: 24,
-    thickness: 1,
-    strayed: 0.35
-  };
-  return candidatesIn(findSides(image, search, () => true, never) ?? []);
+const SEARCH: Search = {
+  directions: [{ isDown: false, slope: 0 }],
+  swing: 24,
+  thickness: 1,
+  strayed: 0.35
+};
+
+const candidatesOf = (image: GrayImage): Candidate[] =>
+  candidatesIn(findSides(image, SEARCH, () => true, never) ?? []);
+
+/** The sides of a symbol whose rows run along those of the image. */
+const sidesOf = (name: string): readonly Side[] => {
+  const { image } = drawSymbol(matrixOf(sizeNamed(name)));
+  return findSides(image, SEARCH, () => true, never) ?? [];
 };
 
 const layoutOf = (image: GrayImage): Layout => {
@@ -76,6 +82,19 @@ const isRead = (
   const buffers = buffersFor(image);
   return readThrough(image, layout, isByLooks, 0, buffers, never) !== null;
 };
+
+describe(`the grid that is laid over a symbol`, () => {
+  it(`is not laid where bars and spaces are the same grey but for grain, because what shows through it then is chance`, () => {
+    const matrix = matrixOf(sizeNamed(`14x2`));
+    const [candidate] = candidatesOf(drawSymbol(matrix).image);
+    const isLaid = (light: number): boolean => {
+      const { image } = drawSymbol(matrix, { dark: 118, light });
+      return layFlat(image, candidate) !== null;
+    };
+    expect(isLaid(130)).toBe(true);
+    expect(isLaid(122)).toBe(false);
+  });
+});
 
 describe(`the two ways to read a MicroPDF417 symbol through a grid`, () => {
   it.each([
@@ -117,6 +136,32 @@ describe(`the two ways to read a MicroPDF417 symbol through a grid`, () => {
 });
 
 describe(`which symbol a pair of address patterns belongs to`, () => {
+  it(`is none with one column or two for a pattern in the middle, because those have none there and what it counts to says nothing about them`, () => {
+    let count = 0;
+    for (const { rows, columns } of SIZES) {
+      if (columns < 3) continue;
+      const sides = sidesOf(`${rows}x${columns}`);
+      for (const without of [`left`, `right`]) {
+        const pairs = candidatesIn(
+          sides.filter(({ role }) => role !== without)
+        );
+        count += pairs.length;
+        expect(pairs.every(({ plan }) => plan.size.columns > 2)).toBe(true);
+      }
+    }
+    expect(count).toBeGreaterThan(50);
+  });
+
+  it(`does not depend on every pattern that was seen of a side, because what is printed above or below can look like one more`, () => {
+    const sides = sidesOf(`14x2`);
+    const [best] = candidatesIn(sides);
+    const longer = sides.map((side) => {
+      const ends = [Math.min(...side.seen) - 1, Math.max(...side.seen) + 1];
+      return { ...side, seen: [ends[0], ...side.seen, ends[1]] };
+    });
+    expect(candidatesIn(longer).at(0)?.plan).toBe(best.plan);
+  });
+
   it(`is another for every size that it fits, because where the corners are follows from the size`, () => {
     const { image } = drawSymbol(matrixOf(sizeNamed(`11x2`)));
     const candidates = candidatesOf(image);
