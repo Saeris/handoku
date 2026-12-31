@@ -181,6 +181,54 @@ describe(`the sizes of a MicroPDF417 symbol`, () => {
   });
 });
 
+describe(`codewords that are handed over with the number of columns of another size`, () => {
+  /** Sizes with as many codewords in other columns. */
+  const pairs = SIZES.flatMap((size) =>
+    SIZES.filter(
+      (other) =>
+        other.columns !== size.columns &&
+        other.columns * other.rows === size.columns * size.rows
+    ).map((other) => [size, other] as const)
+  );
+
+  it(`never come out as other text if the right size has more check codewords, because what those check would be read as data`, () => {
+    let refused = 0;
+    for (const [size, other] of pairs) {
+      if (size.checks <= other.checks) continue;
+      const random = randoms(size.rows);
+      for (let i = 0; i < 20; i++) {
+        const words = lettersFor(size, random);
+        const worn = damage(words, 2, random);
+        expect(decodeMicroPdf417(words, other.columns)).toBeNull();
+        expect(decodeMicroPdf417(worn, other.columns)).toBeNull();
+        // This is what they would say. The sizes that are known from address patterns are not asked twice.
+        if (decodeSized(words, other, never, 0) !== null) refused++;
+      }
+    }
+    expect(refused).toBeGreaterThan(80);
+  });
+
+  it(`say the same if both sizes have as many to check them`, () => {
+    const [small, large] = [sizeNamed(`8x2`), sizeNamed(`4x4`)];
+    const words = lettersFor(small, randoms(1));
+    expect(decodeMicroPdf417(words, large.columns)).toStrictEqual(
+      decodeMicroPdf417(words, small.columns)
+    );
+  });
+
+  it(`are refused with their own columns only where another size has a single check codeword more, once in 929 times`, () => {
+    let read = 0;
+    for (const size of new Set(pairs.flat())) {
+      const random = randoms(size.columns);
+      for (let i = 0; i < 100; i++) {
+        const words = lettersFor(size, random);
+        if (decodeMicroPdf417(words, size.columns) !== null) read++;
+      }
+    }
+    expect(read).toBeGreaterThanOrEqual(100 * new Set(pairs.flat()).size - 1);
+  });
+});
+
 describe(`what a MicroPDF417 symbol says`, () => {
   const TEXTS = [
     `A`,
