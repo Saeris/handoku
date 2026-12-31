@@ -223,6 +223,12 @@ describe(`reading a MicroPDF417 symbol from an image`, () => {
   it(`reads one with a margin of a module, which is all that is asked for`, () => {
     expect(readOf(SOME, { quiet: 1 })).toStrictEqual(SOME);
   });
+
+  it(`reads one that is cut out with nothing round it, because that is what a tool that crops to a symbol hands over`, () => {
+    for (const degrees of [0, 90, 180, 270]) {
+      expect(readOf(SOME, { quiet: 0, degrees })).toStrictEqual(SOME);
+    }
+  });
 });
 
 describe(`pictures of a MicroPDF417 symbol that are not what was printed`, () => {

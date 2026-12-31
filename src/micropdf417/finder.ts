@@ -270,10 +270,9 @@ const matchAt = (
   if (found.isMiddle) {
     if (!before && !after) return false;
     seen.role = 1;
-  } else if (after && has(first - step)) {
+  } else if (after) {
     seen.role = 0;
-  } else if (before && has(last + 2 * step)) {
-    // The bar that a symbol ends with has two edges more.
+  } else if (before) {
     seen.role = 2;
   } else {
     return false;
