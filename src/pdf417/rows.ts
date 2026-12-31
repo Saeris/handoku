@@ -60,7 +60,7 @@ const MAX_OFF = 1.2;
 /** How much wider or narrower than it should be it may be. */
 const MAX_STRETCH = 0.2;
 
-/** Reads by edges, whatever cluster it finds. The bar that starts nearest to the place comes first, and then the others within reach, because not every bar begins a codeword. */
+/** Reads by edges, whatever cluster it finds. The bar that starts nearest to the place is the only one that is tried. */
 export const edgeReader = (
   edges: Edges,
   spread: number,
@@ -84,21 +84,14 @@ export const edgeReader = (
       else high = middle;
     }
     if ((low % 2 === 0) !== isFirstDark) low++;
-    let before = low - 2;
-    let after = low;
-    for (;;) {
-      const back = before < 0 ? Infinity : from - at[before];
-      const ahead = after < count ? at[after] - from : Infinity;
-      if (Math.min(back, ahead) >= reach) return false;
-      const first = back < ahead ? before : after;
-      if (isCodeword(first, to - from)) {
-        place.from = at[first];
-        place.to = at[first + ELEMENTS];
-        return true;
-      }
-      if (back < ahead) before -= 2;
-      else after += 2;
-    }
+    const back = low < 2 ? Infinity : from - at[low - 2];
+    const ahead = low < count ? at[low] - from : Infinity;
+    if (Math.min(back, ahead) >= reach) return false;
+    const first = back < ahead ? low - 2 : low;
+    if (!isCodeword(first, to - from)) return false;
+    place.from = at[first];
+    place.to = at[first + ELEMENTS];
+    return true;
   };
 };
 
