@@ -14,7 +14,7 @@ const UNSAID: Opening = { mode: null };
 const AS_TEXT: Opening = { mode: `text` };
 const AS_NUMBERS: Opening = { mode: `numeric` };
 
-/** Codewords for a group separator in the text of format 06. Only zxing-cpp's source says so, and none of the encoders write them. */
+/** Codewords for a group separator in the text of format 06, up to the first codeword that says how what follows is packed. zxing-cpp's reader takes them so and refuses them after that. None of the encoders write them. */
 const SEPARATORS = [903, 904, 905];
 
 const enveloped = (format: string): Opening["around"] => [
@@ -83,6 +83,8 @@ export const readMicroMessage = (
   }: Kind = kind ?? { opening: UNSAID, variant: 2 };
   const payload = readMessage(codewords, kind ? 1 : 0, count, opening);
   if (payload === null) return null;
+  // Nobody says whether each part of a message in several symbols has a header and an end of its own, or the first and the last share one.
+  if (opening.around && payload.structuredAppend) return null;
   let fnc1: QrFnc1 | undefined;
   if (position === 1) fnc1 = { position };
   if (position === 2) {

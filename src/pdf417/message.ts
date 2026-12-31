@@ -192,7 +192,7 @@ export interface Opening {
   readonly set?: CharacterSet;
   /** What goes before the text and after it, without being in the symbol. */
   readonly around?: readonly [before: string, after: string];
-  /** Codewords that stand for a group separator within text. */
+  /** Codewords that stand for a group separator, until a codeword says how what follows is packed. */
   readonly separators?: readonly number[];
 }
 
@@ -301,13 +301,14 @@ const readPart = (reader: CodewordReader): Pdf417StructuredAppend | null => {
 /** Walk the codewords, collecting segments. `null` if any of it is malformed. */
 const parse = (
   reader: CodewordReader,
-  { mode: first, set, separators }: Opening
+  { mode: first, set, separators = [] }: Opening
 ): Parsed | null => {
   const segments: RawSegment[] = [];
   let structuredAppend: Pdf417StructuredAppend | undefined;
   let eci: number | undefined;
   let mode = first;
   let text = new TextReader(set);
+  let isOpening = true;
   /** Fives of codewords still to come that are six bytes each. The rest are a byte each. */
   let groups = 0;
 
@@ -353,11 +354,12 @@ const parse = (
       continue;
     }
     text.drop();
-    if (mode === `text` && separators?.includes(codeword) === true) {
+    if (isOpening && separators.includes(codeword)) {
       // Like a byte among text, it leaves the set as it was.
       push(`text`, [GROUP_SEPARATOR]);
       continue;
     }
+    if (codeword !== ONE_BYTE) isOpening = false;
     if (codeword === TEXT) {
       mode = `text`;
       text = new TextReader();

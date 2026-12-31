@@ -316,6 +316,32 @@ describe(`what a MicroPDF417 symbol says`, () => {
     expect(six?.symbologyIdentifier).toBe(`]L2`);
   });
 
+  it(`takes 903 to 905 for separators in format 06 only until another codeword says how it is packed, because the one reader that knows them refuses them after that`, () => {
+    const [text, byte] = [1 * 30 + 2, 65];
+    expect(payloadOf(917, text, 913, byte, 905, text)?.value).toBe(
+      `[)>\u001E06\u001D12A\u001D12\u001E\u0004`
+    );
+    for (const separator of [903, 904, 905]) {
+      expect(payloadOf(917, separator, text)).not.toBeNull();
+      for (const latch of [TEXT_MODE, BYTES, DIGITS]) {
+        expect(payloadOf(917, text, latch, TWELVE, separator)).toBeNull();
+      }
+      // Going back to text does not make them separators again.
+      expect(
+        payloadOf(917, text, DIGITS, TWELVE, TEXT_MODE, text, separator, text)
+      ).toBeNull();
+    }
+  });
+
+  it(`is refused as a part of a longer message if it has a header and an end to put back, because nobody says which parts have them`, () => {
+    const part = [928, 111, 100, 17, 53, 922];
+    for (const first of [916, 917]) {
+      expect(payloadOf(first, TWELVE)).not.toBeNull();
+      expect(payloadOf(first, TWELVE, ...part)).toBeNull();
+      expect(payloadOf(first, ...part)).toBeNull();
+    }
+  });
+
   it.each([905, 912, 914, 915, 918, 920, 921])(
     `is refused if it starts with %i, whose data is packed in a way that would come out as other text`,
     (first) => {
