@@ -223,7 +223,7 @@ There are next to none. zxing-cpp's test images have eleven, most of them drawn 
 | Worked on | 7      | 7              | 7            | 0     |
 | Held out  | 4      | 4              | 3            | 0     |
 
-The held-out ones were scored when the decoder was finished, and nothing was changed for them. The one that was missed within 120 ms took about 200 ms on a machine that was busy with other work, and was missed on a quiet one too. So few images say little about labels in the wild.
+The held-out ones were scored when the decoder was finished, and nothing was changed for them. They were scored once more after changes to how codewords and the edges of an image are read, with the same result. The one that was missed within 120 ms took about 200 ms on a machine that was busy with other work, and was missed on a quiet one too. So few images say little about labels in the wild.
 
 ### Time
 
