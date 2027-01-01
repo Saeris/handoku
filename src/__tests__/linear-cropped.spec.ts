@@ -157,7 +157,7 @@ const SOURCES: Readonly<
     return [encodeLinear(`code11`, text, { includecheck: true }), text];
   },
   msi: (next) => {
-    const text = numbers(next, 3 + Math.floor(next() * 12)).join(``);
+    const text = numbers(next, 4 + Math.floor(next() * 12)).join(``);
     const options = { includecheck: true, checktype: `mod10` };
     return [encodeLinear(`msi`, text, options), text];
   },

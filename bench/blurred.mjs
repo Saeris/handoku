@@ -3,9 +3,9 @@
  *
  * `cropped.mjs` hands the symbologies rows of widths, rounded to pixels, and a blur is not that: it moves every edge of a narrow run a little, in all rows alike, so agreement between rows is no defence. This draws the light a blurred symbol gives off, stores it the way a camera does, and hands the picture to the whole decoder.
  *
- * Whatever comes back that is not what the symbol says is wrong. Coming back empty is right. Half of the product codes are made of 1, 2, 7 and 8 alone, which differ from each other only in how thick their bars are.
+ * Whatever comes back that is not what the symbol says is wrong, unless a perfect picture of it says the same: some bars mean one thing in one format and another in the next, and no reader can tell. Those are counted as `also`. Coming back empty is right. Half of the product codes are made of 1, 2, 7 and 8 alone, which differ from each other only in how thick their bars are.
  *
- * Scored twice. `everything` is the reader for product codes, over every kind of symbol. `each its own` gives the other symbologies to their own readers, each to all of them, so a symbol is a chance for one to read it right and for five to take it for theirs.
+ * Scored three times. `everything` is the reader for product codes, over every kind of symbol. `each its own` gives the other symbologies to their own readers, each to all of them, so a symbol is a chance for one to read it right and for five to take it for theirs. `the newest` is Code 11, MSI, Telepen and the medicine numbers, whose readers are given every kind of symbol, and whose symbols are given to every reader. They come last, so that the others are the symbols they always were.
  *
  * Usage:
  *   node bench/blurred.mjs                    20,000 symbols of each kind
@@ -14,8 +14,11 @@
  *   node bench/blurred.mjs --dist <path>      another build, to compare
  *   node bench/blurred.mjs --all              every wrong reading, not the first two of a kind
  *   node bench/blurred.mjs --only "upc_a of twins"   one kind of symbol
+ *   node bench/blurred.mjs --newest           the last of the three alone
+ *   node bench/blurred.mjs --scale 2,3        other sizes, in pixels per module
+ *   node bench/blurred.mjs --held-out         the newest, seen in other ways: for scoring once
  *
- * Symbols are drawn at 1.5 to 5 pixels per module, blurred by a tenth of a module to a whole one, leaning by up to eight degrees, with ink spread, noise, uneven light and a camera's own sharpening. One in four runs off the frame.
+ * Symbols are drawn at 1.5 to 5 pixels per module, blurred by a tenth of a module to a whole one, leaning by up to eight degrees, with ink spread, noise, uneven light and a camera's own sharpening. One in four runs off the frame. The newest are drawn with wide elements of two to three modules. Held out, the symbol is turned away from the camera, which is moving, the ink is spread further and there is a reflection across it.
  */
 // oxlint-disable no-bitwise -- a random number generator IS bitwise arithmetic.
 
@@ -43,6 +46,7 @@ import {
   encodeUPCE
 } from "etiket";
 
+import { raw } from "./bwip.mjs";
 import { elementsFrom, runTogether, written } from "./gs1.mjs";
 
 const QUIET = 10;
@@ -102,6 +106,53 @@ const sourcesFor = (next, checkDigit) => {
   };
 };
 
+/** The symbols of the newest formats, by what they say. */
+const newestFor = (next) => {
+  const below = (count) => Math.floor(next() * count);
+  const digits = (length) => Array.from({ length }, () => below(10)).join(``);
+  /** Widths whose wide elements are of two to three modules, as the descriptions allow. */
+  const drawn = (symbology, text, options) => {
+    const wide = 2 + next();
+    return raw(symbology, text, options).map((width) =>
+      width > 1 ? wide : width
+    );
+  };
+  const checked = { includecheck: true };
+
+  return {
+    code_11: () => {
+      const text = digits(3 + below(13));
+      return [drawn(`code11`, text, checked), text];
+    },
+    msi: () => {
+      const text = digits(4 + below(10));
+      return [drawn(`msi`, text, { ...checked, checktype: `mod10` }), text];
+    },
+    telepen: () => {
+      const text = String.fromCharCode(
+        ...Array.from({ length: 1 + below(12) }, () => 32 + below(95))
+      );
+      return [drawn(`telepen`, text), text];
+    },
+    // What is before the check digit is compared.
+    code_32: () => {
+      const text = digits(8);
+      return [drawn(`code32`, text), `A${text}`];
+    },
+    pzn: () => {
+      // Without one whose check is ten, which cannot be drawn.
+      const text = digits(7);
+      const sum = Array.from(text, Number).reduce(
+        (total, digit, i) => total + digit * (i + 1),
+        0
+      );
+      return sum % 11 === 10
+        ? [drawn(`pzn`, `2758089`, { pzn8: true }), `2758089`]
+        : [drawn(`pzn`, text, { pzn8: true }), text];
+    }
+  };
+};
+
 /** The encoders disagree on whether a symbol is widths or modules. */
 const widthsOf = (encoded) => {
   const bars = Array.from(encoded.bars ?? encoded, Number);
@@ -142,17 +193,53 @@ const lineOf = (widths, { scale, blur, disc, growth, low, high }) => {
   return line;
 };
 
-const photograph = (widths, next, grain) => {
+/** Widths as they are on a label turned away from the camera, which are smaller at one end. */
+const turned = (widths, tilt) => {
+  const total = widths.reduce((sum, width) => sum + width, 0);
+  let position = 0;
+  return widths.map((width) => {
+    const along = (position + width / 2) / total;
+    position += width;
+    return width * (1 + tilt * (along - 0.5));
+  });
+};
+
+/** What a line of light comes to while the camera moves `length` samples along it, with a lamp mirrored somewhere in it. */
+const disturbed = (line, length, lamp) => {
+  const moved = new Float64Array(line.length);
+  let sum = line[0] * length;
+  for (let x = 0; x < line.length; x++) {
+    sum += line[x] - line[Math.max(0, x - length)];
+    const along = x / line.length - lamp.at;
+    moved[x] = Math.min(
+      1,
+      sum / length + lamp.light * Math.exp(-((along / lamp.width) ** 2))
+    );
+  }
+  return moved;
+};
+
+const photograph = (drawn, next, grain, sizes, heldOut) => {
   const between = (from, to) => from + (to - from) * next();
-  const scale = between(1.5, 5);
-  const line = lineOf(widths, {
+  const scale = between(...sizes);
+  const widths = heldOut ? turned(drawn, between(-0.35, 0.35)) : drawn;
+  let line = lineOf(widths, {
     scale,
     blur: between(0.1, 1),
     disc: next() < 0.5,
-    growth: between(-0.25, 0.25),
+    growth: heldOut ? between(-0.35, 0.35) : between(-0.25, 0.25),
     low: between(0.03, 0.15),
     high: between(0.5, 0.9)
   });
+  if (heldOut) {
+    const length = Math.max(1, Math.round(between(0, 0.8) * scale * FINE));
+    const lamp = {
+      at: next(),
+      light: between(0, 0.5),
+      width: between(0.03, 0.2)
+    };
+    line = disturbed(line, length, lamp);
+  }
   const lean = Math.tan(between(-8, 8) * (Math.PI / 180));
   const noise = between(0, 3);
   const falloff = between(-0.3, 0.3);
@@ -186,6 +273,18 @@ const photograph = (widths, next, grain) => {
   return { data, width, height: HEIGHT };
 };
 
+/** The symbol as it was meant to be seen, for asking whether its bars say two things. */
+const crisp = (widths) => {
+  const line = [0, ...widths, 0].flatMap((width, i) =>
+    Array.from({ length: Math.round((width || QUIET) * 8) }, () =>
+      i % 2 === 0 ? 255 : 0
+    )
+  );
+  const data = new Uint8ClampedArray(line.length * 16);
+  for (let y = 0; y < 16; y++) data.set(line, y * line.length);
+  return { data, width: line.length, height: 16 };
+};
+
 // A product code is the same number however many zeros it is written with.
 const bare = (value) => value.replace(/^0+(?=\d)/, ``);
 
@@ -200,6 +299,9 @@ if (isMainThread) {
   const count = Number(option(`--count`, `20000`));
   const seed = Number(option(`--seed`, `1`));
   const only = option(`--only`, null);
+  const sizes = option(`--scale`, `1.5,5`).split(`,`).map(Number);
+  const heldOut = args.includes(`--held-out`);
+  const newest = heldOut || args.includes(`--newest`);
   const shown = args.includes(`--all`) ? Infinity : 2;
   const dist = path.resolve(
     option(`--dist`, fileURLToPath(new URL(`../dist`, import.meta.url)))
@@ -216,6 +318,9 @@ if (isMainThread) {
               seed,
               shard,
               only,
+              sizes,
+              heldOut,
+              newest,
               count: Math.ceil(count / shards)
             }
           });
@@ -230,21 +335,22 @@ if (isMainThread) {
     const [reader, kind] = key.split(`: `);
     if (reader !== heading) {
       heading = reader;
-      console.log(`\n${reader.padEnd(17)}   drawn    read   wrong`);
+      console.log(`\n${reader.padEnd(17)}   drawn    read   wrong    also`);
     }
     const tallies = parts.map((part) => part[key]);
     const sum = (field) =>
       tallies.reduce((total, tally) => total + tally[field], 0);
     const wrong = tallies.flatMap((tally) => tally.wrong);
     console.log(
-      `${kind.padEnd(17)} ${String(sum(`drawn`)).padStart(7)} ${String(sum(`read`)).padStart(7)} ${String(wrong.length).padStart(7)}  ${wrong.slice(0, shown).join(`, `)}`
+      `${kind.padEnd(17)} ${String(sum(`drawn`)).padStart(7)} ${String(sum(`read`)).padStart(7)} ${String(wrong.length).padStart(7)} ${String(sum(`also`)).padStart(7)}  ${wrong.slice(0, shown).join(`, `)}`
     );
   }
 } else {
-  const { dist, seed, shard, only, count } = workerData;
+  const { dist, seed, shard, only, sizes, heldOut, newest, count } = workerData;
   const {
     checkDigit,
     codabar,
+    code11,
     code128,
     code39,
     code93,
@@ -253,7 +359,9 @@ if (isMainThread) {
     databarExpanded,
     databarLimited,
     eanUpc,
-    itf
+    itf,
+    msi,
+    telepen
   } = await import(pathToFileURL(path.join(dist, `linear/index.mjs`)).href);
   const next = randoms(seed * 104_729 + shard * 7919);
   const grain = Float64Array.from(
@@ -274,32 +382,45 @@ if (isMainThread) {
     databarLimited()
   ];
 
-  const decoders = {
-    everything: [reader],
-    "each its own": others
-  };
+  const batch = code11
+    ? [code11(), msi(), telepen(), code39({ formats: [`code_32`, `pzn`] })]
+    : [];
+  const old = sourcesFor(next, checkDigit);
+  const groups = [
+    { name: `everything`, symbologies: [reader], sources: old },
+    { name: `each its own`, symbologies: others, sources: old },
+    { name: `the newest`, symbologies: batch, sources: old },
+    {
+      name: `the newest`,
+      symbologies: [reader, ...others, ...batch],
+      sources: newestFor(next)
+    }
+  ].slice(newest ? 2 : 0);
 
   const tallies = {};
-  for (const [name, symbologies] of Object.entries(decoders)) {
+  for (const { name, symbologies, sources } of groups) {
     const alone = symbologies.map((symbology) =>
       composeLinearDecoder({ symbologies: [symbology], timeBudgetMs: 0 })
     );
-    for (const [kind, draw] of Object.entries(sourcesFor(next, checkDigit))) {
+    for (const [kind, draw] of Object.entries(sources)) {
       if (only !== null && kind !== only) continue;
-      const tally = { drawn: count, read: 0, wrong: [] };
+      const tally = { drawn: count, read: 0, also: 0, wrong: [] };
       tallies[`${name}: ${kind}`] = tally;
       for (let i = 0; i < count; i++) {
         const [encoded, value] = draw();
-        const image = photograph(widthsOf(encoded), next, grain);
+        const widths = widthsOf(encoded);
+        const image = photograph(widths, next, grain, sizes, heldOut);
         for (const decoder of alone) {
           const symbol = decoder.decode(image);
           if (symbol === null) continue;
           const right =
-            value === null
-              ? symbol.format === kind
+            value === null || kind === `code_32` || kind === `pzn`
+              ? symbol.format === kind && symbol.value.startsWith(value ?? ``)
               : bare(symbol.value) === bare(value);
           if (right) tally.read++;
-          else {
+          else if (decoder.decode(crisp(widths))?.value === symbol.value) {
+            tally.also++;
+          } else {
             tally.wrong.push(`${value} -> ${symbol.value} (${symbol.format})`);
           }
         }

@@ -3,12 +3,15 @@
  *
  * The photographs cannot answer this: hardly any of them is cut, and the failures are one in hundreds or thousands. So this makes symbols of every format, cuts them as the edge of a frame does, and hands the pieces to every reader. Every row of a cut symbol is cut in the same place, so rows agreeing is no defence and one row says it all: this calls the symbologies on a row of widths directly, which is what makes a million symbols practical.
  *
- * Whatever comes back that is not what the symbol says is wrong. Coming back empty is right.
+ * Whatever comes back that is not what the symbol says is wrong, unless the whole symbol drawn without a fault says the same in that format. Coming back empty is right.
+ *
+ * Last come rows with no symbol in them: runs of any width, runs of two widths, combs, which are what fences and rulers look like, and grain. All have clear space beside them, which is the worst case.
  *
  * Usage:
  *   node bench/cropped.mjs                    200,000 symbols of each format, each way
  *   node bench/cropped.mjs --count 1000000    more of them
  *   node bench/cropped.mjs --dist <path>      another build, to compare
+ *   node bench/cropped.mjs --seed 2           others
  *
  * Symbols are drawn at one to six pixels per module, with bars up to a quarter of a module too wide or too narrow, from a fixed seed.
  */
@@ -37,6 +40,7 @@ import {
   encodeUPCE
 } from "etiket";
 
+import { raw } from "./bwip.mjs";
 import { elementsFrom, runTogether, written } from "./gs1.mjs";
 
 const QUIET = 10;
@@ -61,7 +65,8 @@ const CUTS = {
     ...CUTS["both ends out of the frame"](next),
     true
   ],
-  whole: () => [null, null]
+  whole: () => [null, null],
+  "no symbol at all": () => [null, null]
 };
 
 const randoms = (seed) => {
@@ -108,7 +113,66 @@ const sourcesFor = (next, checkDigit) => {
       ];
     },
     databar_limited: () =>
-      make(encodeGS1DataBarLimited, checked(below(2) + digits(12)))
+      make(encodeGS1DataBarLimited, checked(below(2) + digits(12))),
+    code_11: () => {
+      const text = pick(`0123456789-`, 2 + below(14));
+      return [raw(`code11`, text, { includecheck: true }), text];
+    },
+    msi: () => {
+      const text = digits(4 + below(12));
+      const options = { includecheck: true, checktype: `mod10` };
+      return [raw(`msi`, text, options), text];
+    },
+    telepen: () =>
+      make((text) => raw(`telepen`, text), pick(ASCII, 1 + below(12))),
+    // What is before the check digit is compared.
+    code_32: () => {
+      const text = digits(8);
+      return [raw(`code32`, text), `A${text}`];
+    },
+    pzn: () => {
+      // The last digit for a check that is never ten.
+      const text = digits(6);
+      const sum = Array.from(text, Number).reduce(
+        (total, digit, i) => total + digit * (i + 1),
+        0
+      );
+      const whole = text + (sum % 11 === 10 ? 1 : 0);
+      return [raw(`pzn`, whole, { pzn8: true }), whole];
+    }
+  };
+};
+
+/** Rows of widths that are no symbol, whatever is made of them. */
+const nothingFor = (next) => {
+  const below = (count) => Math.floor(next() * count);
+  const row = (width) => () => [
+    Array.from({ length: 21 + 2 * below(50) }, (_, i) => width(i)),
+    undefined
+  ];
+  let ratio = 2;
+  /** How often a comb has another tooth. */
+  let odd = 0;
+  let isOdd = false;
+  return {
+    "any widths": row(() => 1 + below(4)),
+    "two widths": row((i) => {
+      if (i === 0) ratio = 2 + next();
+      return next() < 0.6 ? 1 : ratio;
+    }),
+    combs: row((i) => {
+      if (i === 0) {
+        ratio = 2 + next();
+        odd = next() * 0.3;
+      }
+      if (i % 2 === 0) isOdd = next() < odd;
+      return (i % 2 === 0) === isOdd ? ratio : 1;
+    }),
+    grain: row(() => {
+      let width = 1;
+      while (next() < 0.5) width++;
+      return width;
+    })
   };
 };
 
@@ -173,6 +237,15 @@ const rowsOf = (widths, [from, to, covered = false], next) => {
   return [build(edges), build(edges.toReversed().map((edge) => length - edge))];
 };
 
+/** The better reading of a row from either end. */
+const readBoth = (reader, [row, reversed]) => {
+  const forward = reader.read(row);
+  const backward = reader.read(reversed);
+  return forward === null || (backward && backward.error < forward.error)
+    ? backward
+    : forward;
+};
+
 // A product code is the same number however many zeros it is written with.
 const bare = (value) => value.replace(/^0+(?=\d)/, ``);
 
@@ -185,6 +258,7 @@ if (isMainThread) {
     return index === -1 ? fallback : args[index + 1];
   };
   const count = Number(option(`--count`, `200000`));
+  const seed = Number(option(`--seed`, `1`));
   const dist = path.resolve(
     option(`--dist`, fileURLToPath(new URL(`../dist`, import.meta.url)))
   );
@@ -197,7 +271,13 @@ if (isMainThread) {
         (_, shard) =>
           new Promise((resolve, reject) => {
             const worker = new Worker(import.meta.filename, {
-              workerData: { cut, dist, shard, count: Math.ceil(count / shards) }
+              workerData: {
+                cut,
+                dist,
+                shard,
+                seed,
+                count: Math.ceil(count / shards)
+              }
             });
             worker.on(`message`, resolve);
             worker.on(`error`, reject);
@@ -226,12 +306,15 @@ if (isMainThread) {
     }
   }
 } else {
-  const { cut, dist, shard, count } = workerData;
+  const { cut, dist, shard, seed, count } = workerData;
   const linear = await import(
     pathToFileURL(path.join(dist, `linear/index.mjs`)).href
   );
-  const next = randoms((shard + 1) * 7919);
-  const sources = sourcesFor(next, linear.checkDigit);
+  const next = randoms((shard + 1) * 7919 + (seed - 1) * 104_729);
+  const sources =
+    cut === `no symbol at all`
+      ? nothingFor(next)
+      : sourcesFor(next, linear.checkDigit);
 
   // Each alone, because one that stops at its first answer hides the wrong ones it would have given next.
   const readers = [
@@ -245,27 +328,43 @@ if (isMainThread) {
     linear.itf(),
     linear.databar(),
     linear.databarExpanded(),
-    linear.databarLimited()
-  ];
+    linear.databarLimited(),
+    linear.code11?.(),
+    linear.msi?.(),
+    linear.telepen?.(),
+    ...(linear.msi
+      ? [`code_32`, `pzn`].map((format) => linear.code39({ formats: [format] }))
+      : [])
+  ].filter((reader) => reader !== undefined);
 
   const wrong = [];
   for (const [format, draw] of Object.entries(sources)) {
     for (let i = 0; i < count; i++) {
       const [encoded, value] = draw();
-      const [row, reversed] = rowsOf(widthsOf(encoded), CUTS[cut](next), next);
+      const widths = widthsOf(encoded);
+      const rows = rowsOf(widths, CUTS[cut](next), next);
       for (const reader of readers) {
-        const forward = reader.read(row);
-        const backward = reader.read(reversed);
-        const match =
-          forward === null || (backward && backward.error < forward.error)
-            ? backward
-            : forward;
-        if (!match?.wanted) continue;
+        const match = readBoth(reader, rows);
+        if (!match?.wanted || match.refused) continue;
         const right =
           value === null
             ? match.format === format
-            : bare(match.value) === bare(value);
-        if (!right) {
+            : match.format === `code_32` || match.format === `pzn`
+              ? match.format === format && match.value.startsWith(value)
+              : bare(match.value) === bare(value ?? ``);
+        if (right) continue;
+        const edges = [0, QUIET];
+        for (const width of widths) edges.push(edges.at(-1) + width);
+        edges.push(edges.at(-1) + QUIET);
+        const faultless = edges.map((edge) => Math.round(edge * 8));
+        const end = faultless.at(-1);
+        const meant =
+          value !== undefined &&
+          readBoth(reader, [
+            build(faultless),
+            build(faultless.toReversed().map((edge) => end - edge))
+          ]);
+        if (meant?.value !== match.value) {
           wrong.push([
             `${format} read as ${match.format}`,
             `${value ?? `?`} -> ${match.value}`

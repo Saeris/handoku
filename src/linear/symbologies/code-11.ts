@@ -5,7 +5,7 @@
  */
 
 import type { ScanRow, Symbology, SymbologyMatch } from "../symbology.js";
-import { readFramed } from "./framed.js";
+import { isDoubted, readFramed } from "./framed.js";
 
 const ALPHABET = `0123456789-`;
 
@@ -106,7 +106,8 @@ export const code11 = ({ checkCharacters }: Code11Options = {}): Symbology => {
       end: row.edges[end],
       error: 1 / codes.length,
       caution: 4,
-      wanted: true
+      wanted: true,
+      refused: isDoubted(row, at, symbol, true)
     };
   };
 

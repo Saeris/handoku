@@ -1,5 +1,10 @@
 import { encodeCode11, encodeMSI } from "etiket";
 import { describe, expect, it } from "vite-plus/test";
+import { composeLinearDecoder } from "../linear/compose.js";
+import {
+  createLinearDecoder,
+  type LinearDecoderOptions
+} from "../linear/decoder.js";
 import { createRowBuffer, reverseRow, rowOfBits } from "../linear/rows.js";
 import { code11 } from "../linear/symbologies/code-11.js";
 import { msi, type MsiCheck } from "../linear/symbologies/msi.js";
@@ -9,10 +14,11 @@ import type {
   Symbology,
   SymbologyMatch
 } from "../linear/symbology.js";
+import type { GrayImage } from "../types.js";
 import { encodeLinear } from "./helpers/bwip.js";
-import { randoms } from "./helpers/linear.js";
+import { photograph, randoms, renderWidths } from "./helpers/linear.js";
 
-// Widths to text, with no picture and no agreement between rows: what one line says.
+// Widths to text first, with no picture and no agreement between rows: what one line says. What the light says of it comes last.
 
 /** A line across widths, bar first, with clear space beside them, in modules. */
 const lineOf = (
@@ -118,6 +124,14 @@ describe(`code 11`, () => {
     }
   );
 
+  it(`refuses a wide gap between characters and an end that is not one, though the check would be right`, () => {
+    const good = encodeLinear(`code11`, `123456789`, CHECKED).join(``);
+    expect(valueOf(code11(), good)).toBe(`123456789`);
+    expect(read(code11(), withRuns(good, 11, `3`))).toBeNull();
+    // A 6, which is the same elements from the other end.
+    expect(read(code11(), withRuns(good, good.length - 5, `13311`))).toBeNull();
+  });
+
   it(`takes nothing but 1 or 2 for the number of checks, because without one a wrong digit is as good as a right one`, () => {
     // @ts-expect-error -- what a caller without types could pass
     expect(() => code11({ checkCharacters: 0 })).toThrow(
@@ -125,6 +139,10 @@ describe(`code 11`, () => {
     );
   });
 });
+
+/** An MSI as it is when nothing is said about its check digit. */
+const drawMsi = (value: string): number[] =>
+  encodeLinear(`msi`, value, { ...CHECKED, checktype: `mod10` });
 
 describe(`mSI`, () => {
   it.each([
@@ -211,6 +229,30 @@ describe(`mSI`, () => {
       expect(valueOf(reader, bars)).toBe(same ? undefined : String(number));
     }
     expect(asked).toBeGreaterThan(0);
+  });
+
+  it(`reads four digits or more, or the lengths it was given and no other, because a piece of a number is a shorter number`, () => {
+    expect(read(msi(), drawMsi(`123`))).toBeNull();
+    expect(valueOf(msi(), drawMsi(`1234`))).toBe(`1234`);
+    const reader = msi({ lengths: [3, 8] });
+    expect(valueOf(reader, drawMsi(`123`))).toBe(`123`);
+    expect(valueOf(reader, drawMsi(`12345678`))).toBe(`12345678`);
+    expect(read(reader, drawMsi(`1234`))).toBeNull();
+    for (const lengths of [[], [0], [2.5]]) {
+      expect(() => msi({ lengths })).toThrow(/handoku: msi lengths/);
+    }
+  });
+
+  it(`refuses bars that are no digit and an end that is not one, though the check would be right`, () => {
+    // 12345 and its check digit, which is 5.
+    const good = drawMsi(`12345`).join(``);
+    expect(valueOf(msi(), good)).toBe(`12345`);
+    // The last of the four bits of the 2, which is a 0, as two narrow runs.
+    expect(read(msi(), withRuns(good, 2 + 8 + 6, `11`))).toBeNull();
+    // 1011 for the 2, which is eleven, and that adds up to the same.
+    expect(read(msi(), withRuns(good, 2 + 8, `21122121`))).toBeNull();
+    // The last bar, which closes the symbol, as wide as the first.
+    expect(read(msi(), `${good.slice(0, -1)}2`)).toBeNull();
   });
 
   it(`requires a check digit, because every row of narrow and wide pairs is some number`, () => {
@@ -345,6 +387,24 @@ describe(`telepen`, () => {
     });
   });
 
+  it(`refuses pairs that spell no character, and ends that do not belong together, because the sum can be right all the same`, () => {
+    const [start, stop] = [`111111111133`, `33111111111`];
+    // An R and the check it has.
+    const [letter, check] = [`33331111`, `1113131131`];
+    expect(valueOf(telepen(), start + letter + check + stop)).toBe(`R`);
+    // The bits of an R, with a wide bar where only narrow ones can be.
+    expect(read(telepen(), `${start}1331131111${check}${stop}`)).toBeNull();
+    // Two zeros that belong together, one in each of two characters.
+    expect(
+      read(
+        telepen(),
+        `${start}${`11`.repeat(6)}1313${`11`.repeat(6)}333133${stop}`
+      )
+    ).toBeNull();
+    // The end of a symbol that starts with digits.
+    expect(read(telepen(), `${start}${letter}${check}31131111111`)).toBeNull();
+  });
+
   it(`refuses a symbol with any one character replaced, because the check is over all of them`, () => {
     const good = charactersOf(`Tp-07`);
     expect(valueOf(telepen(), good.join(``))).toBe(`Tp-07`);
@@ -373,15 +433,7 @@ describe(`symbols between clear spaces`, () => {
       code11(),
       (length) => encodeLinear(`code11`, digitsFrom(next, length), CHECKED)
     ],
-    [
-      `MSI`,
-      msi(),
-      (length) =>
-        encodeLinear(`msi`, digitsFrom(next, length), {
-          ...CHECKED,
-          checktype: `mod10`
-        })
-    ],
+    [`MSI`, msi(), (length) => drawMsi(digitsFrom(next, length))],
     [
       `Telepen`,
       telepen(),
@@ -397,6 +449,21 @@ describe(`symbols between clear spaces`, () => {
       expect(read(symbology, bars, [7, 7])).not.toBeNull();
       expect(read(symbology, bars, [5, 7])).toBeNull();
       expect(read(symbology, bars, [7, 5])).toBeNull();
+    }
+  );
+
+  it.each(SYMBOLS)(
+    `reads a %s only if its bars and spaces are of two sizes, because artwork is of any`,
+    (_, symbology, encode) => {
+      const bars = encode(10).map((width) => 10 * width);
+      expect(read(symbology, bars, [120, 120])).not.toBeNull();
+      // Every second pair is nearer to the middle, though on the right side of it.
+      const [narrow, wide] = [Math.min(...bars), Math.max(...bars)];
+      const off = (wide - narrow) * 0.4;
+      const scattered = bars.map((width, i) =>
+        i % 4 < 2 ? width : width + (width === narrow ? off : -off)
+      );
+      expect(read(symbology, scattered, [120, 120])).toBeNull();
     }
   );
 
@@ -423,6 +490,109 @@ describe(`symbols between clear spaces`, () => {
       for (let trial = 0; trial < 200; trial++) {
         expect(readBackwards(symbology, encode(4 + (trial % 16)))).toBeNull();
       }
+    }
+  );
+});
+
+const decode = (symbology: Symbology, image: GrayImage): string | undefined =>
+  composeLinearDecoder({ timeBudgetMs: 0, symbologies: [symbology] }).decode(
+    image
+  )?.value;
+
+/** A symbol with three thin bars beside it that are `tone`, two modules apart. */
+const withBarsBeside = (
+  bars: readonly number[],
+  side: "before" | "after",
+  tone: number
+): GrayImage => {
+  const image = renderWidths(bars, { scale: 3, quiet: 12 });
+  const end = 12 + bars.reduce((sum, width) => sum + width, 0);
+  for (let y = 0; y < image.height; y++) {
+    for (let bar = 1; bar <= 3; bar++) {
+      const module = side === `after` ? end + 3 * bar - 1 : 12 - 3 * bar;
+      const from = y * image.width + module * 3;
+      image.data.fill(tone, from, from + 3);
+    }
+  }
+  return image;
+};
+
+describe(`the options of a decoder that takes names`, () => {
+  it.each([
+    [
+      `code_11`,
+      encodeLinear(`code11`, `123-45`, CHECKED),
+      { code11: { checkCharacters: 2 } }
+    ],
+    [
+      `msi`,
+      encodeLinear(`msi`, `12345`, { ...CHECKED, checktype: `mod10` }),
+      { msi: { checkDigits: `mod_10_10` } }
+    ],
+    [
+      `telepen`,
+      encodeLinear(`telepennumeric`, `1234`),
+      { telepen: { numeric: true } }
+    ]
+  ] as const)(
+    `reach the reader of %s, or a caller who says what the labels are is not heard`,
+    (format, bars, options) => {
+      const readWith = (given: LinearDecoderOptions): string | undefined =>
+        createLinearDecoder({
+          timeBudgetMs: 0,
+          formats: [format],
+          ...given
+        }).decode(renderWidths(bars))?.value;
+      expect(readWith({})).toBeDefined();
+      expect(readWith(options)).not.toBe(readWith({}));
+    }
+  );
+});
+
+describe(`what the light says of a symbol between clear spaces`, () => {
+  it.each([
+    [`MSI`, msi(), drawMsi(`12345`), `12345`],
+    [`Telepen`, telepen(), encodeLinear(`telepen`, `AB-1`), `AB-1`]
+  ])(
+    `is that %s does not start or end beside bars too faint for the threshold, because a blurred symbol would be read as its first half`,
+    (_, symbology, bars, value) => {
+      // WHY: 2924580 came back as 29245. Its last digits are thin bars between wide spaces, and in a blurred picture those are hardly grey.
+      for (const side of [`before`, `after`] as const) {
+        const faint = withBarsBeside(bars, side, 150);
+        expect(decode(symbology, faint)).toBeUndefined();
+        // Marks on the paper are not bars.
+        const marks = withBarsBeside(bars, side, 230);
+        expect(decode(symbology, marks)).toBe(value);
+      }
+    }
+  );
+
+  it.each([
+    [`4279055`, `427905-`, code11(), `code11`, 2.1, 2.3],
+    [`11204879`, `9120-879`, code11(), `code11`, 2.7, 3.3],
+    [`718813`, `718993`, msi(), `msi`, 3, 4]
+  ] as const)(
+    `is that %s is not %s, whose check digit is right as well, because the bars do not hold the ink it would have`,
+    (value, mistaken, symbology, encoder, scale, soft) => {
+      // WHY: where edges are this soft a run comes out a pixel wider or narrower in every row, and two such runs make two other digits.
+      const options =
+        encoder === `msi` ? { ...CHECKED, checktype: `mod10` } : CHECKED;
+      const bars = encodeLinear(encoder, value, options);
+      const narrow = bars.map((width) => Math.min(width, 2));
+      const image = photograph(narrow, { scale, soft });
+      const believing: Symbology = {
+        ...symbology,
+        read: (row) => {
+          const match = symbology.read(row);
+          return match && { ...match, refused: false };
+        }
+      };
+      expect(decode(believing, image)).toBe(mistaken);
+      expect(decode(symbology, image)).toBeUndefined();
+      // In focus it is read.
+      expect(decode(symbology, photograph(narrow, { scale, soft: 1 }))).toBe(
+        value
+      );
     }
   );
 });

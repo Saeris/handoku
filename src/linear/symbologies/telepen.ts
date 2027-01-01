@@ -7,7 +7,7 @@
  */
 
 import type { ScanRow, Symbology, SymbologyMatch } from "../symbology.js";
-import { readFramed } from "./framed.js";
+import { isDoubted, readFramed } from "./framed.js";
 
 /** What opens a symbol and what closes it. The last space of the closing one is clear space already. */
 interface Frame {
@@ -141,7 +141,8 @@ export const telepen = ({
       end: row.edges[end],
       error: 1 / codes.length,
       caution: 2,
-      wanted: true
+      wanted: true,
+      refused: isDoubted(row, at, symbol, false)
     };
   };
 

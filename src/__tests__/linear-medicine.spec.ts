@@ -63,9 +63,18 @@ describe(`code 32`, () => {
   });
 
   it(`refuses letters and lengths it does not have, and a number of ten digits`, () => {
-    // Its alphabet has no vowels. ZZZZZZ is 1073741823.
-    for (const text of [`3PRA8N`, `3PRM8`, `03PRM8N`, `ZZZZZZ`]) {
+    // The last is 1000000010, whose first nine digits would pass.
+    for (const text of [`3PRM8`, `03PRM8N`, `XTPLJB`]) {
       expect(read(encodeCode39(text), ITALIAN)).toBeNull();
+    }
+    // Its alphabet has no vowels, and each is somewhere a digit could pass the check.
+    for (const vowel of `AEIO`) {
+      for (let at = 0; at < 6; at++) {
+        for (const good of [`3PRM8N`, `0B0TSD`]) {
+          const text = good.slice(0, at) + vowel + good.slice(at + 1);
+          expect(read(encodeCode39(text), ITALIAN)).toBeNull();
+        }
+      }
     }
   });
 });
@@ -119,7 +128,7 @@ describe(`pZN`, () => {
   });
 
   it(`refuses a code without the dash, or with letters in it`, () => {
-    for (const text of [`12345678`, `-1234567A`, `-123456789`]) {
+    for (const text of [`12345678`, `91234562`, `-1234567A`, `-123456789`]) {
       expect(read(encodeCode39(text), GERMAN)).toBeNull();
     }
   });

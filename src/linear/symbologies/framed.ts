@@ -4,6 +4,7 @@
  * Their characters say too little to be sorted one at a time. A digit of MSI differs from another by where one edge lies, and a character of Telepen can be narrow all through. But a whole symbol of any of them always has both sizes in both colours, and clear space before and after it. So the clear space is looked for first, and everything between is sorted by all of it.
  */
 
+import { isInked, isPaper, lightOf, type Stretch } from "../light.js";
 import { isApart } from "../quiet-zone.js";
 import type { ScanRow } from "../symbology.js";
 import {
@@ -25,6 +26,8 @@ export interface Framed {
   readonly runs: string;
   /** The clear space after the last one. */
   readonly end: number;
+  /** How wide a narrow element is on average, in pixels. */
+  readonly narrow: number;
 }
 
 /**
@@ -60,5 +63,65 @@ export const readFramed = (
     narrow++;
     sum += widths[i];
   }
-  return isApart(row, at, end, (QUIET * sum) / narrow) ? { runs, end } : null;
+  const unit = sum / narrow;
+  return isApart(row, at, end, QUIET * unit)
+    ? { runs, end, narrow: unit }
+    : null;
+};
+
+/** Narrow elements beside a bar that its own blur may darken. */
+const BLURRED = 1.5;
+
+/** How far the ink in a bar and the space beside it may be from what they are taken for, in narrow elements. Of the wrong readings of a soft symbol that were looked at, all were out by 0.3 or more, and of the right ones one in fifteen. */
+const INK_MISFIT = 0.3;
+
+/** Every bar with the space after it, and how much of the two is ink. */
+const pairsOf = (
+  { edges }: ScanRow,
+  at: number,
+  { runs, end, narrow }: Framed
+): Stretch[] => {
+  const wides = runs.split(`3`).length - 1;
+  // How many narrow elements a wide one is, which is for whoever prints it to choose.
+  const wide =
+    ((edges[end] - edges[at]) / narrow - (runs.length - wides)) / wides;
+  return Array.from({ length: runs.length >> 1 }, (_, i) => {
+    const dark = runs[2 * i] === `3` ? wide : 1;
+    const modules = dark + (runs[2 * i + 1] === `3` ? wide : 1);
+    // None is beyond doubt, but a few that are wrong do not change what the others say of the light.
+    return {
+      from: at + 2 * i,
+      runs: 2,
+      modules,
+      dark,
+      sure: true,
+      limit: INK_MISFIT
+    };
+  });
+};
+
+/**
+ * Whether the light says that the widths are not to be believed.
+ *
+ * A bar too faint to be one of the runs can stand where the clear space should be. In a picture that is out of focus a narrow bar between two wide spaces is sometimes lighter than the threshold, and what is before it then passes for a whole symbol.
+ *
+ * `weighed` asks about the ink as well, for a symbology whose characters and check let a run that was misjudged through.
+ */
+export const isDoubted = (
+  row: ScanRow,
+  at: number,
+  symbol: Framed,
+  weighed: boolean
+): boolean => {
+  const light = lightOf(row, at, symbol.end);
+  // A row of bits never had any.
+  if (light === null) return false;
+  const { end, narrow } = symbol;
+  const [near, far] = [narrow * BLURRED, narrow * QUIET];
+  const [start, stop] = [row.edges[at], row.edges[end]];
+  return (
+    !isPaper(light, start - far, start - near) ||
+    !isPaper(light, stop + near, stop + far) ||
+    (weighed && !isInked(row, light, at, end, narrow, pairsOf(row, at, symbol)))
+  );
 };

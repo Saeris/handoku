@@ -5,15 +5,14 @@
  */
 
 import type { ScanRow, Symbology, SymbologyMatch } from "../symbology.js";
-import { readFramed } from "./framed.js";
+import { isDoubted, readFramed } from "./framed.js";
 
 const START = `31`;
 const STOP = `131`;
 /** Runs to a digit. */
 const ELEMENTS = 8;
-/** Digits below which ordinary artwork reads as a symbol too often, checks included. */
+/** Digits below which a number has to be asked for by its length. Nearly half of the wrong numbers that come from a piece of a longer one are of three. */
 const MINIMUM_LENGTH = 4;
-const MINIMUM_RUNS = START.length + MINIMUM_LENGTH * ELEMENTS + STOP.length;
 
 /** The digits without the check digits at their end, or `null` if those are wrong. */
 type Strip = (digits: readonly number[]) => readonly number[] | null;
@@ -83,21 +82,41 @@ export interface MsiOptions {
    * Say which, if it is not that one. A symbol does not, and its check digits look like the rest of it: read as `mod_10`, one that was made with two check digits comes back with the first of them on its end. There is no way to read symbols without any, because then nothing would tell a right number from a wrong one.
    */
   checkDigits?: MsiCheck;
+  /**
+   * How many digits a number may have, without the check digits. Four or more by default.
+   *
+   * Name the lengths in use where they are known. MSI has no fixed one, and a symbol whose ends are covered by something light is a shorter symbol, which passes its check digit one time in ten.
+   */
+  lengths?: readonly number[];
 }
 
 /** Read MSI. */
-export const msi = ({ checkDigits = `mod_10` }: MsiOptions = {}): Symbology => {
+export const msi = ({
+  checkDigits = `mod_10`,
+  lengths
+}: MsiOptions = {}): Symbology => {
   const names = Object.keys(SCHEMES);
   if (!names.includes(checkDigits)) {
     throw new RangeError(
       `handoku: msi checkDigits must be one of ${names.join(`, `)}, got ${checkDigits}`
     );
   }
+  if (
+    lengths?.length === 0 ||
+    lengths?.some((length) => !Number.isSafeInteger(length) || length < 1)
+  ) {
+    throw new RangeError(
+      `handoku: msi lengths must be numbers of digits, got ${lengths.join(`, `) || `none`}`
+    );
+  }
   const strip: Strip = SCHEMES[checkDigits];
+  const shortest = lengths ? Math.min(...lengths) : MINIMUM_LENGTH;
+  // At least one check digit comes after them.
+  const minimumRuns = START.length + (shortest + 1) * ELEMENTS + STOP.length;
 
   const readFrom = (row: ScanRow, at: number): SymbologyMatch | null => {
     const symbol = readFramed(row, at, START.length, 4);
-    if (symbol === null || symbol.runs.length < MINIMUM_RUNS) return null;
+    if (symbol === null || symbol.runs.length < minimumRuns) return null;
     const { runs, end } = symbol;
     if (!runs.startsWith(START) || !runs.endsWith(STOP)) return null;
 
@@ -115,7 +134,9 @@ export const msi = ({ checkDigits = `mod_10` }: MsiOptions = {}): Symbology => {
     }
 
     const value = strip(digits)?.join(``) ?? ``;
-    if (value === ``) return null;
+    if (lengths ? !lengths.includes(value.length) : value.length < shortest) {
+      return null;
+    }
     return {
       value,
       format: `msi`,
@@ -125,14 +146,15 @@ export const msi = ({ checkDigits = `mod_10` }: MsiOptions = {}): Symbology => {
       end: row.edges[end],
       error: 1 / digits.length,
       caution: 4,
-      wanted: true
+      wanted: true,
+      refused: isDoubted(row, at, symbol, true)
     };
   };
 
   return {
-    minimumRuns: MINIMUM_RUNS,
+    minimumRuns,
     read: (row) => {
-      for (let at = 1; at + MINIMUM_RUNS <= row.count; at += 2) {
+      for (let at = 1; at + minimumRuns <= row.count; at += 2) {
         const match = readFrom(row, at);
         if (match !== null) return match;
       }

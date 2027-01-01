@@ -19,6 +19,7 @@ import {
 } from "../linear/decoder.js";
 import { rankOf } from "../linear/symbologies/databar-characters.js";
 import type { DecodedSymbol, GrayImage } from "../types.js";
+import { encodeLinear } from "./helpers/bwip.js";
 import {
   crop,
   encodeCode128Raw,
@@ -423,7 +424,15 @@ describe(`asking for formats`, () => {
     code_93: encodeCode93(`HELLO93`),
     databar: encodeGS1DataBarOmni(`2001234567890`),
     databar_expanded: encodeGS1DataBarExpanded(`(01)20012345678909(10)AB1`),
-    databar_limited: encodeGS1DataBarLimited(`0950110153000`).slice(0, 45)
+    databar_limited: encodeGS1DataBarLimited(`0950110153000`).slice(0, 45),
+    code_11: encodeLinear(`code11`, `12345678901`, { includecheck: true }),
+    msi: encodeLinear(`msi`, `12345678`, {
+      includecheck: true,
+      checktype: `mod10`
+    }),
+    telepen: encodeLinear(`telepen`, `HELLO-T`),
+    code_32: encodeLinear(`code32`, `12345678`),
+    pzn: encodeLinear(`pzn`, `1234567`, { pzn8: true })
   } as const;
   const names = Object.keys(samples) as (keyof typeof samples)[];
 
@@ -436,7 +445,9 @@ describe(`asking for formats`, () => {
     for (const present of names) {
       expect(read(samples[present], { formats: names })?.format).toBe(present);
       for (const asked of names) {
-        if (asked === present) continue;
+        // A medicine number is a Code 39, and comes back as one from a decoder that was asked for nothing else.
+        const isCode39 = present === `code_32` || present === `pzn`;
+        if (asked === present || (isCode39 && asked === `code_39`)) continue;
         expect(
           read(samples[present], { formats: [asked], agreement: 1 })
         ).toBeNull();
