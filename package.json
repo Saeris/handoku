@@ -1,7 +1,7 @@
 {
   "name": "@saeris/handoku",
   "version": "0.2.0",
-  "description": "Zero-dependency QR code, Micro QR, rMQR, Data Matrix, Aztec, MaxiCode, PDF417, MicroPDF417 and linear barcode (UPC/EAN, Code 128, ITF, Code 39 and more) reader for the browser, workers, and Node.js",
+  "description": "Zero-dependency QR code, Micro QR, rMQR, Data Matrix, Aztec, MaxiCode, PDF417, MicroPDF417, Han Xin and linear barcode (UPC/EAN, Code 128, ITF, Code 39 and more) reader for the browser, workers, and Node.js",
   "keywords": [
     "qr-code",
     "qrcode",
@@ -16,6 +16,7 @@
     "maxicode",
     "micropdf417",
     "pdf417",
+    "han-xin",
     "barcode",
     "barcode-reader",
     "barcode-scanner",
@@ -69,6 +70,13 @@
         "@saeris/handoku-source": "./src/datamatrix/index.ts",
         "types": "./dist/datamatrix/index.d.mts",
         "default": "./dist/datamatrix/index.mjs"
+      }
+    },
+    "./hanxin": {
+      "import": {
+        "@saeris/handoku-source": "./src/hanxin/index.ts",
+        "types": "./dist/hanxin/index.d.mts",
+        "default": "./dist/hanxin/index.mjs"
       }
     },
     "./linear": {
@@ -135,6 +143,7 @@
     "bench:cropped": "node bench/cropped.mjs",
     "bench:datamatrix": "node bench/datamatrix.mjs",
     "bench:deal": "node bench/deal.mjs",
+    "bench:hanxin": "node bench/hanxin.mjs",
     "bench:linear": "node bench/symbologies.mjs",
     "bench:linear-cost": "node bench/linear-cost.mjs",
     "bench:maxicode": "node bench/maxicode.mjs",
@@ -158,6 +167,7 @@
     "corpus:datamatrix": "node scripts/fetch-data-matrix.mjs",
     "corpus:microqr": "node scripts/fetch-micro-qr.mjs",
     "corpus:deal": "node scripts/fetch-deal.mjs",
+    "corpus:hanxin": "node scripts/fetch-han-xin.mjs",
     "corpus:maxicode": "node scripts/fetch-maxicode.mjs",
     "corpus:pdf417": "node scripts/fetch-pdf417.mjs",
     "corpus:rmqr": "node scripts/fetch-rmqr.mjs",

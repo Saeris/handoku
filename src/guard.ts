@@ -8,6 +8,7 @@
 
 import type { AztecDecoderOptions } from "./aztec/decoder.js";
 import type { DataMatrixDecoderOptions } from "./datamatrix/decoder.js";
+import type { HanXinDecoderOptions } from "./hanxin/decoder.js";
 import type { MaxiCodeDecoderOptions } from "./maxicode/decoder.js";
 import type { MicroPdf417DecoderOptions } from "./micropdf417/decoder.js";
 import type { MicroQrDecoderOptions } from "./microqr/decoder.js";
@@ -211,6 +212,28 @@ export const assertMicroQrOptions = ({
       );
     }
   }
+};
+
+const UNDECLARED: readonly string[] = [`gb18030`, `iso-8859-1`, `utf-8`];
+
+/** Throw on a character set for undeclared bytes that a Han Xin reader does not take. */
+export const assertUndeclaredCharset = (charset: string | undefined): void => {
+  if (charset !== undefined && !UNDECLARED.includes(charset)) {
+    throw new RangeError(
+      `handoku: undeclaredCharset must be ${UNDECLARED.join(`, `)}, got ${charset}`
+    );
+  }
+};
+
+/** Throw on Han Xin decoder options that would fail later, or be ignored. */
+export const assertHanXinOptions = ({
+  polarity,
+  timeBudgetMs,
+  undeclaredCharset
+}: HanXinDecoderOptions): void => {
+  assertBudget(timeBudgetMs);
+  assertPolarity(polarity);
+  assertUndeclaredCharset(undeclaredCharset);
 };
 
 /** Throw on PDF417 decoder options that would fail later, or be ignored. */

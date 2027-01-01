@@ -84,6 +84,7 @@ const SOURCES: Readonly<
       | "pdf417"
       | "maxi_code"
       | "micro_pdf417"
+      | "han_xin"
     >,
     (next: () => number) => readonly [readonly number[], string]
   >

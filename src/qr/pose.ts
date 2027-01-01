@@ -131,15 +131,28 @@ const templateOf = (samples: readonly Sample[]): Template => {
   };
 };
 
+/** A pattern to look for, sampled closely and, for a first look, once in each module. */
+export interface Pattern {
+  readonly fine: Template;
+  readonly coarse: Template;
+}
+
+/** What a module of a pattern is: light (1) or dark (-1), and how much it counts. */
+interface Cell {
+  readonly value: number;
+  readonly weight: number;
+}
+
 const template = (
   reach: number,
   offsets: readonly number[],
-  module: (ring: number) => { value: number; weight: number }
+  module: (column: number, row: number) => Cell | null
 ): Template => {
   const samples: Sample[] = [];
   for (let row = -reach; row <= reach; row++) {
     for (let column = -reach; column <= reach; column++) {
-      const cell = module(Math.max(Math.abs(row), Math.abs(column)));
+      const cell = module(column, row);
+      if (cell === null) continue;
       for (const dy of offsets) {
         for (const dx of offsets) {
           samples.push({ x: column + dx, y: row + dy, ...cell });
@@ -150,20 +163,31 @@ const template = (
   return templateOf(samples);
 };
 
-// The ring past the finder is its separator, but on a symbol without a quiet zone two sides of it are not light, so it counts for less.
-const finderModule = (ring: number): { value: number; weight: number } => ({
-  value: ring === 2 || ring === 4 ? 1 : -1,
-  weight: ring === 4 ? 0.3 : 1
-});
-const alignmentModule = (ring: number): { value: number; weight: number } => ({
-  value: ring === 1 ? 1 : -1,
-  weight: 1
+/** The pattern that has these modules up to `reach` from its middle, each of them sampled `spread` to either side of its own. What `module` gives no answer for does not count. */
+export const patternOf = (
+  reach: number,
+  spread: number,
+  module: (column: number, row: number) => Cell | null
+): Pattern => ({
+  fine: template(reach, [-spread, spread], module),
+  coarse: template(reach, [0], module)
 });
 
-const FINDER = template(4, [-0.25, 0.25], finderModule);
-const FINDER_COARSE = template(4, [0], finderModule);
-const ALIGNMENT = template(2, [-0.22, 0.22], alignmentModule);
-const ALIGNMENT_COARSE = template(2, [0], alignmentModule);
+const ringOf = (column: number, row: number): number =>
+  Math.max(Math.abs(row), Math.abs(column));
+
+// The ring past the finder is its separator, but on a symbol without a quiet zone two sides of it are not light, so it counts for less.
+const FINDER = patternOf(4, 0.25, (column, row) => {
+  const ring = ringOf(column, row);
+  return {
+    value: ring === 2 || ring === 4 ? 1 : -1,
+    weight: ring === 4 ? 0.3 : 1
+  };
+});
+const ALIGNMENT = patternOf(2, 0.22, (column, row) => ({
+  value: ringOf(column, row) === 1 ? 1 : -1,
+  weight: 1
+}));
 
 /** Scratch space for {@link correlate}, larger than any template. */
 const SAMPLES = new Float64Array(400);
@@ -281,11 +305,12 @@ const climb = (
   };
 };
 
-/** Move a pose onto the finder it is near. */
+/** Move a pose onto the finder it is near, which is one of QR's unless another pattern is given. */
 export const refineFinder = (
   image: GrayImage,
-  start: Omit<Pose, "score">
-): Pose => climb(image, FINDER, FINDER_FLOOR, start, FINDER_SEARCH);
+  start: Omit<Pose, "score">,
+  { fine }: Pattern = FINDER
+): Pose => climb(image, fine, FINDER_FLOOR, start, FINDER_SEARCH);
 
 /** A pose from the threshold alone: the candidate's centre, its axes pointed at the other two finders. */
 const facing = (
@@ -586,35 +611,37 @@ const sweep = (
   return peaks.toSorted((a, b) => b.score - a.score);
 };
 
-/** Look for a finder near where one is expected. */
+/** Look for a finder near where one is expected, which is one of QR's unless another pattern is given. */
 export const seekFinder = (
   image: GrayImage,
   expected: Omit<Pose, "score">,
-  reach: number
+  reach: number,
+  pattern: Pattern = FINDER
 ): Pose[] =>
   sweep(
     image,
-    FINDER_COARSE,
+    pattern.coarse,
     FINDER_FLOOR,
     expected,
     { reach, step: 0.7 },
     { threshold: 0.4, apart: 2 }
   )
     .slice(0, 2)
-    .map(({ x, y }) => refineFinder(image, { ...expected, x, y }))
+    .map(({ x, y }) => refineFinder(image, { ...expected, x, y }, pattern))
     .filter(({ score }) => score > 0.5);
 
-/** Look for alignment patterns near where one is expected. Data can imitate one, so this returns several for the caller to try. */
+/** Look for alignment patterns near where one is expected, which are QR's unless others are given. Data can imitate one, so this returns several for the caller to try. */
 export const seekAlignment = (
   image: GrayImage,
   expected: Omit<Pose, "score">,
-  reach: number
+  reach: number,
+  { fine, coarse }: Pattern = ALIGNMENT
 ): Pose[] => {
   const found: Pose[] = [];
   const module = moduleSize(expected);
   const peaks = sweep(
     image,
-    ALIGNMENT_COARSE,
+    coarse,
     ALIGNMENT_FLOOR,
     expected,
     { reach, step: 0.34 },
@@ -623,7 +650,7 @@ export const seekAlignment = (
   for (const { x, y } of peaks.slice(0, 6)) {
     const pose = climb(
       image,
-      ALIGNMENT,
+      fine,
       ALIGNMENT_FLOOR,
       { ...expected, x, y },
       ALIGNMENT_SEARCH
