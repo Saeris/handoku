@@ -326,7 +326,7 @@ import { code128, composeLinearDecoder, eanUpc } from "@saeris/handoku/linear";
 const decoder = composeLinearDecoder({ symbologies: [eanUpc(), code128()] });
 ```
 
-Product barcodes alone are 14 kB minified, 6.4 kB gzipped.
+Product barcodes alone are 14 kB minified, 6.5 kB gzipped.
 
 ### What a product code says
 
@@ -350,9 +350,9 @@ The [ArTe-Lab Medium 1D corpus][artelab] is photographs of EAN-13 barcodes taken
 
 | Subset            | Images | Correct   | Misread |
 | ----------------- | ------ | --------- | ------- |
-| With autofocus    | 214    | **91.1%** | 0       |
+| With autofocus    | 214    | **92.5%** | 0       |
 | Without autofocus | 213    | **32.9%** | 0       |
-| Total             | 427    | **62.1%** | 0       |
+| Total             | 427    | **62.8%** | 0       |
 
 The corpus has 430 photographs. Three have an empty truth file, so nothing can be right or wrong about them, and they are left out. Earlier versions of this page counted them as misses. One other truth file is corrected, because its photograph shows a different number.
 
@@ -391,11 +391,11 @@ Small symbols are where a barcode comes back with the wrong digits. Of two milli
 | `codabar`                           | 100,545 | 13    | A piece of the symbol, as a shorter one |
 | `code_93`, `itf`, `databar` as such | 308,546 | 0     |                                         |
 
-Product codes used to be the worst of them: about one in 1,200 of those read came back as another number, with a 1 for a 7 or a 2 for an 8, two at a time, so the check digit passed. Once the reader has read one with soft edges it now weighs how much ink is in each digit. If that is not what the digit should hold it returns nothing, and does not take those bars for another number on other rows either. Of 422,400 product codes made up in the four formats since, 147,825 were read right and one came back wrong, and of 316,800 more made of those four digits alone, 94,894 were read right and one came back wrong.
+Product codes used to be the worst of them: about one in 1,200 of those read came back as another number, with a 1 for a 7 or a 2 for an 8, two at a time, so the check digit passed. Once the reader has read one with soft edges it now weighs how much ink is in each digit. If that is not what the digit should hold it does not believe that row, and does not take those bars for another number either unless more than twice as many rows agree on it. A second barcode above, below or beside one that is not believed can be missed for the same reason. Of 422,400 product codes made up in the four formats since, 148,050 were read right and one came back wrong, and of 316,800 more made of those four digits alone, 97,121 were read right and one came back wrong.
 
-**They can still come back wrong**, mostly where a reflection or the edge of a shadow lies over a part of the symbol, and sometimes in a picture that has only a few shades of grey, or that was enlarged or sharpened. A second set of drawings was written apart from this reader to look for that. It has thirteen conditions, among them those, and many numbers made of 1, 2, 7 and 8. Before, 5,670 of the 727,786 numbers returned were wrong, and now 39 of 591,610 are, 32 of them under a reflection or a shadow. These are rates for that mix of conditions, chosen to be hard, and not what to expect of a camera.
+**They can still come back wrong**, mostly where a reflection or the edge of a shadow lies over a part of the symbol, and sometimes in a picture that has only a few shades of grey, or that was enlarged or reduced. A second set of drawings was written apart from this reader to look for that. It has thirteen conditions, among them those, and many numbers made of 1, 2, 7 and 8. Before, 5,670 of the 727,786 numbers returned were wrong, and now 42 of 596,793 are, 36 of them under a reflection or a shadow. These are rates for that mix of conditions, chosen to be hard, and not what to expect of a camera.
 
-The price is symbols that would have been read correctly. Where the light is nearly even it is about one in 170 of the blurred `ean_13`, `upc_a` and `ean_8`, one in 17 `upc_e`, and one in seven of the numbers made of those four digits. Where it is not, it is far more: the drawings with a reflection lost 56% of their reads, those with the edge of a shadow 58%, and those in focus at one end only 41%.
+The price is symbols that would have been read correctly. Where the light is nearly even it is about one in 290 of the blurred `ean_13`, `upc_a` and `ean_8`, one in 17 `upc_e`, and one in eight of the numbers made of those four digits. Where it is not, it is far more: the drawings with a reflection lost 56% of their reads, those with the edge of a shadow 58%, and those in focus at one end only 41%.
 
 No photograph in the collections does any of this, the half of ArTe-Lab without autofocus included, so these figures are for made-up symbols and say how often it can happen, not how often it does. `yarn bench:blurred` reproduces them, but for the second set of product codes, which is not in the repository. The two newer DataBars are not in the table: 19,144 `databar_expanded` and 14,436 `databar_limited` were read in a smaller run, and none was wrong.
 
