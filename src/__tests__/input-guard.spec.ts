@@ -11,6 +11,7 @@ import {
   toGray,
   type QrDecoderOptions
 } from "../index.js";
+import { createHanXinDecoder } from "../hanxin/index.js";
 import { createLinearDecoder } from "../linear/index.js";
 import { createMicroPdf417Decoder } from "../micropdf417/index.js";
 import type { GrayImage } from "../types.js";
@@ -26,6 +27,7 @@ const ENTRIES: readonly [string, (input: GrayImage) => unknown][] = [
   [`QR decoder`, (input) => createQrDecoder().decode(input)],
   [`linear decoder`, (input) => createLinearDecoder().decode(input)],
   [`MicroPDF417 decoder`, (input) => createMicroPdf417Decoder().decode(input)],
+  [`Han Xin decoder`, (input) => createHanXinDecoder().decode(input)],
   [`progressive scanner`, (input) => createProgressiveScanner().scan(input)]
 ];
 

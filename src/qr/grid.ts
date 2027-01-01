@@ -26,6 +26,7 @@ import {
   FINDER_CENTER,
   sampleGray,
   seekAlignment,
+  type Pattern,
   type Pose,
   type Trio
 } from "./pose.js";
@@ -208,29 +209,67 @@ const MAX_OFF = 0.5;
 const MAX_TIMES = 2.5;
 const TRIMS = 4;
 
+/** Where an alignment pattern should be. */
+export interface AlignmentPlace extends Omit<Anchor, "pose"> {
+  /** What is there, if it is not QR's. */
+  readonly pattern?: Pattern;
+}
+
 /** Every alignment pattern that shows near where a grid has it, or `null` if `expired` turns true on the way. */
-const seekAll = (
+export const seekAll = (
   image: GrayImage,
   grid: Grid,
+  places: Iterable<AlignmentPlace>,
   expired: () => boolean
 ): Anchor[] | null => {
-  const centers = alignmentCentersFor((grid.columns - 17) / 4);
-  const last = centers.length - 1;
   const found: Anchor[] = [];
+  for (const { pattern, ...at } of places) {
+    if (expired()) return null;
+    const expected = poseOn(grid, at.column, at.row);
+    const poses = seekAlignment(image, expected, REACH, pattern).slice(0, 1);
+    found.push(...poses.map((pose) => ({ pose, ...at })));
+  }
+  return found;
+};
+
+/** The places of QR's, apart from those where the finders are. */
+function* alignmentPlaces(size: number): Generator<AlignmentPlace> {
+  const centers = alignmentCentersFor((size - 17) / 4);
+  const last = centers.length - 1;
   for (const [j, y] of centers.entries()) {
     for (const [i, x] of centers.entries()) {
-      // The finders are there.
       if ((i === 0 && (j === 0 || j === last)) || (i === last && j === 0)) {
         continue;
       }
-      if (expired()) return null;
-      const at = { column: x + 0.5, row: y + 0.5, reach: ALIGNMENT_REACH };
-      const expected = poseOn(grid, at.column, at.row);
-      const poses = seekAlignment(image, expected, REACH).slice(0, 1);
-      found.push(...poses.map((pose) => ({ pose, ...at })));
+      yield { column: x + 0.5, row: y + 0.5, reach: ALIGNMENT_REACH };
     }
   }
-  return found;
+}
+
+/** The grid that comes nearest to most of these patterns. A piece of data can pass for one, and where there are others to go by, they show it. */
+export const laidThroughMost = (
+  image: GrayImage,
+  all: readonly Anchor[],
+  size: number,
+  shape: Shape | null
+): Grid | null => {
+  let kept = all;
+  let grid = laidThrough(image, kept, size, shape);
+  for (let trim = 0; trim < TRIMS && grid !== null; trim++) {
+    const from = grid;
+    const scale = scaleOf(from);
+    const off = all.map(({ pose, column, row }) => {
+      const at = placeOn(from, column, row);
+      return Math.hypot(at.x - pose.x - 0.5, at.y - pose.y - 0.5) / scale;
+    });
+    const usual = off.toSorted((a, b) => a - b)[off.length >> 1];
+    const most = Math.max(MAX_OFF, MAX_TIMES * usual);
+    const next = all.filter((_, i) => off[i] <= most);
+    if (next.length === kept.length) break;
+    kept = next;
+    grid = laidThrough(image, kept, size, shape);
+  }
+  return grid;
 };
 
 /**
@@ -252,25 +291,9 @@ export const createLayers = (
     anchors: readonly Anchor[],
     shape: Shape | null
   ): Settled | null => {
-    // A piece of data can pass for a finder too, and where there are other patterns to go by, they show it.
     const all = [...findersOf(trio, size), ...anchors];
-    let kept = all;
-    let grid = laidThrough(image, kept, size, shape);
-    for (let trim = 0; trim < TRIMS && grid !== null; trim++) {
-      if (anchors.length < 2) break;
-      const from = grid;
-      const scale = scaleOf(from);
-      const off = all.map(({ pose, column, row }) => {
-        const at = placeOn(from, column, row);
-        return Math.hypot(at.x - pose.x - 0.5, at.y - pose.y - 0.5) / scale;
-      });
-      const usual = off.toSorted((a, b) => a - b)[off.length >> 1];
-      const most = Math.max(MAX_OFF, MAX_TIMES * usual);
-      const next = all.filter((_, i) => off[i] <= most);
-      if (next.length === kept.length) break;
-      kept = next;
-      grid = laidThrough(image, kept, size, shape);
-    }
+    const lay = anchors.length < 2 ? laidThrough : laidThroughMost;
+    const grid = lay(image, all, size, shape);
     return grid === null ? null : settle(image, grid, pairs, contrast);
   };
 
@@ -284,7 +307,7 @@ export const createLayers = (
     .filter((settled) => settled !== null)
     .toSorted((a, b) => b.score - a.score);
   if (laid.length === 0) return [];
-  const anchors = seekAll(image, laid[0].grid, expired);
+  const anchors = seekAll(image, laid[0].grid, alignmentPlaces(size), expired);
   if (anchors === null) return [];
   return [(shape) => layBy(anchors, shape)];
 };

@@ -140,11 +140,13 @@ describe(`the payload of a decoded symbol`, () => {
         `import type { GrayImage, QrSegment } from "../index.js";
          import { createAztecDecoder, type AztecSegment } from "../aztec/index.js";
          import { createDataMatrixDecoder, type DataMatrixSegment } from "../datamatrix/index.js";
+         import { createHanXinDecoder, type HanXinSegment } from "../hanxin/index.js";
          import { createMicroQrDecoder, type MicroQrVersion } from "../microqr/index.js";
          import { createRmqrDecoder, type RmqrVersion } from "../rmqr/index.js";
          declare const image: GrayImage;
          export const aztec: readonly AztecSegment[] | undefined = createAztecDecoder().decode(image)?.segments;
          export const dm: readonly DataMatrixSegment[] | undefined = createDataMatrixDecoder().decode(image)?.segments;
+         export const hanXin: readonly HanXinSegment[] | undefined = createHanXinDecoder().decode(image)?.segments;
          export const microQr: readonly QrSegment[] | undefined = createMicroQrDecoder().decode(image)?.segments;
          export const version: MicroQrVersion | undefined = createMicroQrDecoder().decode(image)?.version;
          export const rmqr: readonly QrSegment[] | undefined = createRmqrDecoder().decode(image)?.segments;
@@ -160,6 +162,7 @@ describe(`the payload of a decoded symbol`, () => {
         `import type { DecodedSymbol, QrSegment, QrSymbol } from "../index.js";
          import type { AztecSegment, AztecSymbol } from "../aztec/index.js";
          import type { DataMatrixSegment, DataMatrixSymbol } from "../datamatrix/index.js";
+         import type { HanXinSegment, HanXinSymbol } from "../hanxin/index.js";
          import type { MaxiCodeSegment, MaxiCodeSymbol } from "../maxicode/index.js";
          import type { MicroPdf417Symbol } from "../micropdf417/index.js";
          import type { MicroQrSymbol } from "../microqr/index.js";
@@ -169,6 +172,7 @@ describe(`the payload of a decoded symbol`, () => {
          const isQr = (s: DecodedSymbol): s is QrSymbol => s.format === "qr_code";
          const isDataMatrix = (s: DecodedSymbol): s is DataMatrixSymbol => s.format === "data_matrix";
          const isAztec = (s: DecodedSymbol): s is AztecSymbol => s.format === "aztec";
+         const isHanXin = (s: DecodedSymbol): s is HanXinSymbol => s.format === "han_xin";
          const isMaxiCode = (s: DecodedSymbol): s is MaxiCodeSymbol => s.format === "maxi_code";
          const isMicroQr = (s: DecodedSymbol): s is MicroQrSymbol => s.format === "micro_qr_code";
          const isRmqr = (s: DecodedSymbol): s is RmqrSymbol => s.format === "rm_qr_code";
@@ -177,6 +181,7 @@ describe(`the payload of a decoded symbol`, () => {
          export const qr: readonly QrSegment[] | undefined = isQr(symbol) ? symbol.segments : undefined;
          export const dm: readonly DataMatrixSegment[] | undefined = isDataMatrix(symbol) ? symbol.segments : undefined;
          export const aztec: readonly AztecSegment[] | undefined = isAztec(symbol) ? symbol.segments : undefined;
+         export const hanXin: readonly HanXinSegment[] | undefined = isHanXin(symbol) ? symbol.segments : undefined;
          export const microQr: readonly QrSegment[] | undefined = isMicroQr(symbol) ? symbol.segments : undefined;
          export const rmqr: readonly QrSegment[] | undefined = isRmqr(symbol) ? symbol.segments : undefined;
          export const pdf417: readonly Pdf417Segment[] | undefined = isPdf417(symbol) ? symbol.segments : undefined;

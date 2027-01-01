@@ -4,7 +4,7 @@
 
 [![CI status][ci_badge]][ci] [![npm][npm_badge]][npm] [![License][license_badge]][license]
 
-A QR code, Micro QR, rMQR, Data Matrix, Aztec, PDF417, MicroPDF417, MaxiCode and product barcode reader with no dependencies: pixels in, string out.
+A QR code, Micro QR, rMQR, Data Matrix, Aztec, PDF417, MicroPDF417, MaxiCode, Han Xin Code and product barcode reader with no dependencies: pixels in, string out.
 
 </div>
 
@@ -23,6 +23,7 @@ A QR code, Micro QR, rMQR, Data Matrix, Aztec, PDF417, MicroPDF417, MaxiCode and
 | `@saeris/handoku/pdf417`      | PDF417: driving licences, boarding passes and parcels    |
 | `@saeris/handoku/micropdf417` | MicroPDF417: parts, medical devices and small labels     |
 | `@saeris/handoku/maxicode`    | MaxiCode: parcel labels                                  |
+| `@saeris/handoku/hanxin`      | Han Xin Code: text in Chinese, mostly in China           |
 | `@saeris/handoku/worker`      | `serveDecoder`, to run decoding off the main thread      |
 
 ## 📦 Install
@@ -956,6 +957,105 @@ yarn bench:maxicode --false-reads --sample 1000 # images without one
 
 How it finds a symbol, and what was tried, is in [plan/maxicode.md](plan/maxicode.md).
 
+## 🀄 Han Xin Code
+
+`@saeris/handoku/hanxin` reads Han Xin Code, 汉信码, the square symbol made in China for text in Chinese. It has the same shape as the other decoders and is a separate entry point: 60 kB minified, 25 kB gzipped, of which 11 kB is new to an app that has the QR decoder already.
+
+```ts
+import { createHanXinDecoder } from "@saeris/handoku/hanxin";
+import { toGray } from "@saeris/handoku";
+
+const decoder = createHanXinDecoder();
+const symbol = decoder.decode(toGray(rgba, width, height));
+
+symbol?.value; // "汉信码 4207"
+symbol?.version; // 7, of 84, and symbol.errorCorrectionLevel, "L1" to "L4"
+symbol?.cornerPoints; // its outer corners, clockwise from its own top left
+```
+
+It is a `SymbolDecoder`, so it runs in the worker scanner alone or beside the others, as [above](#scanning-with-a-camera).
+
+### What it reads
+
+All 84 versions, from 23 to 189 modules along a side, at all four levels of error correction and with every mask. Digits, text, bytes, all four ways of packing Chinese, ECI and GS1. Text in GB 18030 is decoded by the platform's `TextDecoder`, so there is no table. Turned any way, mirrored, seen at a slant, on a gentle curve, dark on light or light on dark. A symbol that is alone in the picture also reads with one corner covered.
+
+Two rarer ways of packing, for Unicode and for web addresses, are described in public but written by none of the encoders we have. There was nothing to check them against, so a symbol with either returns `null`.
+
+```ts
+createHanXinDecoder({
+  polarity: "dark-on-light", // both by default
+  undeclaredCharset: "iso-8859-1", // see below
+  timeBudgetMs: 1000 // 120 by default, and 0 for no limit
+});
+```
+
+**Text that does not say what it is in is a guess.** A symbol can declare a character set, and most do not. Bytes that declare none are read as UTF-8 if they are valid UTF-8, or else as GB 18030 if they are valid as that, or else as ISO-8859-1. Only that decides, and not whether the text makes sense, so these come out wrong:
+
+| What was written, without saying so                       | Reads as                 | For example                                                         |
+| --------------------------------------------------------- | ------------------------ | ------------------------------------------------------------------- |
+| Latin-1 with a letter after each sign and accented letter | Chinese                  | `25°C` as `25癈`, `10µm` as `10祄`, `Größe` as `Gr鲞e`              |
+| GB 18030 whose bytes are also valid UTF-8                 | other letters            | a lone `元` as `Ԫ`, and a pair like `医药` as `ҽҩ`                  |
+| Shift JIS, Big5, EUC-KR, Windows-1251 or Windows-1252     | Chinese or Latin letters | `日本` in Shift JIS as `擔杮`, `Привет` in Windows-1251 as `橡桠弪` |
+
+Latin-1 with a digit, a space or nothing after any of them, like `±5` and `café`, is mostly not valid GB 18030, and then comes out right. If you know what your symbols hold, set `undeclaredCharset` to `"gb18030"`, `"iso-8859-1"` or `"utf-8"`, and that is what such bytes are read as. Text that is not valid in it has U+FFFD in it and `textComplete: false`. The option cannot name the sets in the last row, but `bytes` always has what the symbol holds, and `charset` in each of the `segments` says what it was taken for. What is packed as Chinese is GB 18030 whatever you set, and so is everything undeclared beside it. Where the runtime's `TextDecoder` has no GB 18030, text that would be read as that has U+FFFD in it and `textComplete: false` too.
+
+`decodeHanXin(matrix)` is exported as well, for modules you have sampled yourself. It guesses in the same way, and takes the same option: `decodeHanXin(matrix, undefined, { undeclaredCharset: "iso-8859-1" })`. The second argument is a mask of modules not to trust.
+
+### How well it reads
+
+**We found no photograph of a Han Xin symbol that may be used, so all of this is from made-up symbols**, and says little about how well it does before a camera. With no time budget. The first group was looked at while the decoder was written, so those figures flatter it. The second was not, and was scored when the decoder was finished.
+
+| Set                                                                 | Symbols | Read    | Misread |
+| ------------------------------------------------------------------- | ------- | ------- | ------- |
+| _Worked on:_ little wrong with it                                   | 100     | 100     | 0       |
+| _Worked on:_ seen at a slant                                        | 100     | 99      | 0       |
+| _Worked on:_ in a mirror                                            | 100     | 100     | 0       |
+| _Worked on:_ light on dark                                          | 100     | 100     | 0       |
+| _Worked on:_ little contrast                                        | 100     | 100     | 0       |
+| _Worked on:_ light that falls off across it                         | 100     | 100     | 0       |
+| _Worked on:_ ink that ran, or did not cover                         | 100     | 96      | 0       |
+| _Worked on:_ grain                                                  | 100     | 91      | 0       |
+| _Worked on:_ modules of 1.5 to 2 pixels                             | 100     | 90      | 0       |
+| _Worked on:_ a part covered                                         | 100     | 76      | 0       |
+| _Worked on:_ on a curve                                             | 100     | 72      | 0       |
+| _Worked on:_ out of focus                                           | 100     | 32      | 0       |
+| **Held out:** a corner covered                                      | 100     | **100** | 0       |
+| **Held out:** slanted, smeared, grainy and saved as JPEG            | 100     | **93**  | 0       |
+| **Held out:** a shadow across it                                    | 100     | **90**  | 0       |
+| **Held out:** modules of 1.6 to 2.4 pixels                          | 100     | **92**  | 0       |
+| **Held out:** light on dark, and in a mirror                        | 100     | **85**  | 0       |
+| **Held out:** on a curve that goes any way                          | 100     | **64**  | 0       |
+| **Held out:** three to ten scratches                                | 100     | **53**  | 0       |
+| **Held out:** ink that ran, a little blur, much grain, low contrast | 100     | **28**  | 0       |
+
+That is 1,056 of 1,200 and 605 of 800. The second group had been scored twice before, with earlier versions that read 607 of it. Seven drawings that others published, by [HanXinCodec][hanxincodec] and [hanxin-sdk-demo][hanxin-sdk-demo], all read, but only three of them say what they hold.
+
+**Nothing was read that was not there** in 1,500 images picked from our other sets, which hold QR codes, barcodes and product photographs. That is a sample, so it says that false reads are rare and not that there are none.
+
+### Limits
+
+- **It is untried on real photographs**, as said above. If you have some, we would like to know how it does.
+- **It has to be in focus.** Most symbols that are more than slightly blurred are missed, and so are most with ink that ran on grainy paper.
+- **Modules need about one and a half pixels**, and two to be safe.
+- **Tight curves and scratches** are missed often, between three and five in ten.
+- **The default 120ms is not enough for most of the largest symbols.** On a desktop, 187 of the 203 up to version 10 in the first group read within it, but only 38 of the 104 from version 58 on, where five in six do without a limit. For still images, or if you know that yours are large, set a second or two.
+- **The budget can be overrun by the length of one step.** Patterns made up to be slow ran over by up to 18ms up to two megapixels, and by up to 64ms at twelve, because thresholding an image that large is a single step.
+- **Without a budget** half of the images that hold no symbol took under 0.1s and the worst 7s.
+- **Two labels in one grid can read as a mixture of both.** That takes one stuck over part of another of the same version, level and mask, and lined up with it module for module. Of 600,000 such mixtures made up, 42 read as a text that is on neither.
+- **What bytes are in is a guess where a symbol does not say**, and a wrong one for much Latin-1 and some Chinese, as [above](#what-it-reads-9). An encoder that packs UTF-8 as if it were Chinese, as zint does when told to, makes an `é` read as `茅`.
+- **A covered corner** is only made up for in a symbol that stands alone. Among others close by it is often not found.
+- **It returns one symbol per image**, the first that reads.
+- **Nothing was checked against the standard**, which is sold. What the format is was taken from public descriptions and from what three encoders write.
+
+```bash
+yarn corpus:hanxin                             # fetch the few that others published
+yarn bench:hanxin                              # the ones worked on
+yarn bench:hanxin --held-out                   # the ones held out
+yarn bench:hanxin --false-reads --sample 1500  # images without one
+```
+
+How it finds a symbol, and what was tried, is in [plan/han-xin.md](plan/han-xin.md).
+
 ## 🤝 Pairing with hanko
 
 [`@saeris/hanko`][hanko] implements the OAuth 2.0 Device Authorization Grant: a device shows a QR, and someone approves it from their phone. handoku can read that QR. hanko's approval client takes any scanner by injection, so neither package depends on the other, and [hanko's README][hanko] covers the adapter between them.
@@ -994,6 +1094,7 @@ A phone needs the second one: a camera only opens over HTTPS or on `localhost`. 
 | PDF417         | `yarn bench:pdf417`          | Photographs and made-up images; lists every misread.               |
 | MicroPDF417    | `yarn bench:micropdf417`     | Eleven images, mostly made up; lists every misread.                |
 | MaxiCode       | `yarn bench:maxicode`        | Photographs and made-up images; lists every misread.               |
+| Han Xin        | `yarn bench:hanxin`          | Made-up images, drawn as it goes; lists every misread.             |
 | Decode profile | `yarn bench`                 | Still images, for `deoptkit`.                                      |
 | False reads    | `node bench/false-reads.mjs` | QR symbols read from photographs that have none.                   |
 
@@ -1009,9 +1110,10 @@ yarn corpus:microqr   # two Micro QR sets (~5 MB, Apache-2.0 and CC BY 4.0)
 yarn corpus:rmqr      # what few rMQR images there are (8 small sets, ~8 MB; most Apache-2.0, MIT or CC0, two without a stated licence)
 yarn corpus:pdf417    # three small PDF417 sets (19 images, ~37 MB on disk after ~100 MB of downloads, of which 66 MB is the test sheet's archive; CC BY 4.0, CC BY-SA 2.5 and one without a stated licence)
 yarn corpus:maxicode  # photographs of parcel labels (~290 MB, CC BY 4.0)
+yarn corpus:hanxin    # seven drawings of Han Xin symbols (~0.2 MB, MIT)
 ```
 
-The design and coverage notes are in [`plan/`](plan): [the QR decoder's design](plan/qr-decoder.md), [QR coverage](plan/qr-coverage.md), [linear coverage](plan/linear-coverage.md), [Data Matrix](plan/data-matrix.md), [Aztec](plan/aztec.md), [Micro QR](plan/micro-qr.md), [rMQR](plan/rmqr.md), [PDF417](plan/pdf417.md), [MicroPDF417](plan/micropdf417.md), [MaxiCode](plan/maxicode.md) and [the method](plan/method.md).
+The design and coverage notes are in [`plan/`](plan): [the QR decoder's design](plan/qr-decoder.md), [QR coverage](plan/qr-coverage.md), [linear coverage](plan/linear-coverage.md), [Data Matrix](plan/data-matrix.md), [Aztec](plan/aztec.md), [Micro QR](plan/micro-qr.md), [rMQR](plan/rmqr.md), [PDF417](plan/pdf417.md), [MicroPDF417](plan/micropdf417.md), [MaxiCode](plan/maxicode.md), [Han Xin Code](plan/han-xin.md) and [the method](plan/method.md).
 
 ## 🥂 License
 
@@ -1026,6 +1128,8 @@ The design and coverage notes are in [`plan/`](plan): [the QR decoder's design](
 [cobra]: https://zenodo.org/records/22656451
 [rrmqr]: https://github.com/Safari77/rrmqr
 [rmqr-payloads]: https://github.com/edoardottt/malicious-rMQR-Codes
+[hanxincodec]: https://github.com/CPPU-ISA/HanXinCodec
+[hanxin-sdk-demo]: https://github.com/barning2grace-hash/hanxin-sdk-demo
 [dynamsoft]: https://github.com/Dynamsoft/datasets-from-dynamsoft
 [dynamsoft-sheet]: https://www.dynamsoft.com/barcode-test-sheet
 [se-barcode]: https://zenodo.org/records/18775177
