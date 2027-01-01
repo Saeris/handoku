@@ -55,7 +55,7 @@ export interface Point {
  *
  * The three `databar` names are this package's own, because the BarcodeDetector specification has none for them. There are no others for the stacked kinds: a symbol printed on several rows has the name of the same symbol on one. `micro_qr_code`, `rm_qr_code` and `maxi_code` are not in the specification either, and are what the ZXing-based polyfills of that API use. `micro_pdf417` and `han_xin` are not in it either, and are spelled like those. Nor are `code_11`, `msi`, `telepen`, `code_32` and `pzn`. The last two are numbers printed as a Code 39, and have names because what comes back is the number and not what the Code 39 says.
  *
- * `dx_film_edge` is not in the specification either.
+ * `dx_film_edge` is not in the specification either. Nor are the postal ones, from `usps_imb` on, which are named after the post office or by the name that they are best known by.
  */
 export type BarcodeFormat =
   | `qr_code`
@@ -84,7 +84,13 @@ export type BarcodeFormat =
   | `msi`
   | `telepen`
   | `code_32`
-  | `pzn`;
+  | `pzn`
+  | `usps_imb`
+  | `postnet`
+  | `planet`
+  | `rm4scc`
+  | `australia_post`
+  | `japan_post`;
 
 /** The data modes a QR symbol's payload is built from: the four of ISO/IEC 18004, and the Chinese mode of GB/T 18284. */
 export type QrMode = `numeric` | `alphanumeric` | `byte` | `kanji` | `hanzi`;
@@ -436,7 +442,7 @@ export interface DecodedSymbol extends Partial<
   /**
    * Where the symbol is, in pixels of the image passed in.
    *
-   * For a QR symbol, the four outer corners of its outline, without the quiet zone. They run clockwise as seen in the image and start at the symbol's own top-left, the corner between its other two finders, so a symbol that is upside down starts at the bottom right of the image. A Data Matrix is the same, with the top-left the end of its solid left edge that is not the corner of the two. So is an Aztec symbol, with the top-left the corner nearest the one of its orientation marks that is dark all through, and a Micro QR or an rMQR, with the top-left the corner that has the finder. And so are a PDF417 and a MicroPDF417 symbol, with the top-left where the first row starts. So is a Han Xin symbol, with the bottom-left the corner whose pattern does not point outward like the other three. A MaxiCode symbol's are the corners of its rows and columns, from the one before its first module.
+   * For a QR symbol, the four outer corners of its outline, without the quiet zone. They run clockwise as seen in the image and start at the symbol's own top-left, the corner between its other two finders, so a symbol that is upside down starts at the bottom right of the image. A Data Matrix is the same, with the top-left the end of its solid left edge that is not the corner of the two. So is an Aztec symbol, with the top-left the corner nearest the one of its orientation marks that is dark all through, and a Micro QR or an rMQR, with the top-left the corner that has the finder. And so are a PDF417 and a MicroPDF417 symbol, with the top-left where the first row starts. So is a Han Xin symbol, with the bottom-left the corner whose pattern does not point outward like the other three. A MaxiCode symbol's are the corners of its rows and columns, from the one before its first module. A postal symbol's run round its bars, from the top left of the symbol the right way up.
    *
    * A linear symbol's run clockwise too, but start from the corner nearest the image's top left, whichever way up the symbol is.
    */

@@ -5,7 +5,7 @@
  * inverses, which is what let the whole matrix layer be proven by round trip
  * before a single pixel was involved.
  *
- * Scope is deliberately narrow: QR only here, versions 1-40, every ISO/IEC 18004 data mode. There are no character-set tables, which are what make general-purpose decoders large: the platform's `TextDecoder` supplies them. Micro QR, rMQR, Data Matrix, Aztec, MaxiCode, PDF417, MicroPDF417, Han Xin and linear barcodes have entry points of their own, `@saeris/handoku/microqr`, `@saeris/handoku/rmqr`, `@saeris/handoku/datamatrix`, `@saeris/handoku/aztec`, `@saeris/handoku/maxicode`, `@saeris/handoku/pdf417`, `@saeris/handoku/micropdf417`, `@saeris/handoku/hanxin` and `@saeris/handoku/linear`, to stay out of the way of those who only want QR.
+ * Scope is deliberately narrow: QR only here, versions 1-40, every ISO/IEC 18004 data mode. There are no character-set tables, which are what make general-purpose decoders large: the platform's `TextDecoder` supplies them. Micro QR, rMQR, Data Matrix, Aztec, MaxiCode, PDF417, MicroPDF417, Han Xin, postal and linear barcodes have entry points of their own, `@saeris/handoku/microqr`, `@saeris/handoku/rmqr`, `@saeris/handoku/datamatrix`, `@saeris/handoku/aztec`, `@saeris/handoku/maxicode`, `@saeris/handoku/pdf417`, `@saeris/handoku/micropdf417`, `@saeris/handoku/hanxin`, `@saeris/handoku/postal` and `@saeris/handoku/linear`, to stay out of the way of those who only want QR.
  */
 
 export { createQrDecoder } from "./qr-decoder.js";

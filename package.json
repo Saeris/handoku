@@ -1,7 +1,7 @@
 {
   "name": "@saeris/handoku",
   "version": "0.2.0",
-  "description": "Zero-dependency QR code, Micro QR, rMQR, Data Matrix, Aztec, MaxiCode, PDF417, MicroPDF417, Han Xin and linear barcode (UPC/EAN, Code 128, ITF, Code 39 and more) reader for the browser, workers, and Node.js",
+  "description": "Zero-dependency QR code, Micro QR, rMQR, Data Matrix, Aztec, MaxiCode, PDF417, MicroPDF417, Han Xin, postal and linear barcode (UPC/EAN, Code 128, ITF, Code 39 and more) reader for the browser, workers, and Node.js",
   "keywords": [
     "qr-code",
     "qrcode",
@@ -29,6 +29,9 @@
     "code-39",
     "codabar",
     "code-93",
+    "postal-barcode",
+    "intelligent-mail",
+    "rm4scc",
     "gs1-databar",
     "code-11",
     "msi",
@@ -118,6 +121,13 @@
         "default": "./dist/pdf417/index.mjs"
       }
     },
+    "./postal": {
+      "import": {
+        "@saeris/handoku-source": "./src/postal/index.ts",
+        "types": "./dist/postal/index.d.mts",
+        "default": "./dist/postal/index.mjs"
+      }
+    },
     "./rmqr": {
       "import": {
         "@saeris/handoku-source": "./src/rmqr/index.ts",
@@ -158,6 +168,7 @@
     "bench:independent": "node bench/independent.mjs",
     "bench:independent-report": "node bench/independent-report.mjs",
     "bench:pdf417": "node bench/pdf417.mjs",
+    "bench:postal": "node bench/postal.mjs",
     "bench:rmqr": "node bench/rmqr.mjs",
     "build": "vp pack",
     "check": "vp check",
@@ -175,6 +186,7 @@
     "corpus:hanxin": "node scripts/fetch-han-xin.mjs",
     "corpus:maxicode": "node scripts/fetch-maxicode.mjs",
     "corpus:pdf417": "node scripts/fetch-pdf417.mjs",
+    "corpus:postal": "node scripts/fetch-postal.mjs",
     "corpus:rmqr": "node scripts/fetch-rmqr.mjs",
     "demo": "vp pack && yarn workspace @saeris/handoku-example-astro run dev",
     "demo:share": "vp pack && yarn workspace @saeris/handoku-example-astro run share",

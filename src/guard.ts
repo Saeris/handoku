@@ -13,6 +13,7 @@ import type { MaxiCodeDecoderOptions } from "./maxicode/decoder.js";
 import type { MicroPdf417DecoderOptions } from "./micropdf417/decoder.js";
 import type { MicroQrDecoderOptions } from "./microqr/decoder.js";
 import type { Pdf417DecoderOptions } from "./pdf417/decoder.js";
+import type { PostalDecoderOptions } from "./postal/decoder.js";
 import type { QrDecoderOptions } from "./qr/decoder.js";
 import type { RmqrDecoderOptions } from "./rmqr/decoder.js";
 import type { GrayImage } from "./types.js";
@@ -243,6 +244,62 @@ export const assertPdf417Options = ({
 }: Pdf417DecoderOptions): void => {
   assertBudget(timeBudgetMs);
   assertPolarity(polarity);
+};
+
+const POSTAL_FORMATS: readonly string[] = [
+  `usps_imb`,
+  `postnet`,
+  `planet`,
+  `rm4scc`,
+  `australia_post`,
+  `japan_post`
+];
+
+/** Throw on lengths that no symbol of a format has. */
+const assertLengths = (
+  format: string,
+  lengths: readonly number[] | undefined,
+  known: readonly number[]
+): void => {
+  if (lengths === undefined) return;
+  if (
+    !Array.isArray(lengths) ||
+    lengths.length === 0 ||
+    lengths.some((length) => !known.includes(length))
+  ) {
+    throw new RangeError(
+      `handoku: ${format} lengths must be an array of ${known.join(`, `)}, got ${String(lengths) || `none`}`
+    );
+  }
+};
+
+/** Throw on postal decoder options that would fail later, or be ignored. */
+export const assertPostalOptions = (
+  { formats, planet, polarity, postnet, timeBudgetMs }: PostalDecoderOptions,
+  known: Readonly<Record<"postnet" | "planet", readonly number[]>>
+): void => {
+  assertBudget(timeBudgetMs);
+  assertPolarity(polarity);
+  assertLengths(`postnet`, postnet?.lengths, known.postnet);
+  assertLengths(`planet`, planet?.lengths, known.planet);
+  if (formats === undefined) return;
+  // A string has `includes` and a `Set` has no `length`, so neither would fail by itself.
+  if (!Array.isArray(formats)) {
+    throw new TypeError(
+      `handoku: formats must be an array of formats, as in ["usps_imb", "rm4scc"]`
+    );
+  }
+  // An empty list would be a decoder that never finds anything, with no sign of why.
+  if (formats.length === 0) {
+    throw new RangeError(`handoku: formats must name at least one format`);
+  }
+  for (const format of formats) {
+    if (!POSTAL_FORMATS.includes(format)) {
+      throw new RangeError(
+        `handoku: the postal decoder does not read ${format}, only ${POSTAL_FORMATS.join(`, `)}`
+      );
+    }
+  }
 };
 
 /** Throw on rMQR decoder options that would fail later, or be ignored. */

@@ -167,6 +167,7 @@ describe(`the payload of a decoded symbol`, () => {
          import type { MicroPdf417Symbol } from "../micropdf417/index.js";
          import type { MicroQrSymbol } from "../microqr/index.js";
          import type { Pdf417Segment, Pdf417Symbol } from "../pdf417/index.js";
+         import type { AustraliaPostCustomerInformation, PostalSymbol } from "../postal/index.js";
          import type { RmqrSymbol } from "../rmqr/index.js";
          declare const symbol: DecodedSymbol;
          const isQr = (s: DecodedSymbol): s is QrSymbol => s.format === "qr_code";
@@ -178,6 +179,8 @@ describe(`the payload of a decoded symbol`, () => {
          const isRmqr = (s: DecodedSymbol): s is RmqrSymbol => s.format === "rm_qr_code";
          const isPdf417 = (s: DecodedSymbol): s is Pdf417Symbol => s.format === "pdf417";
          const isMicroPdf417 = (s: DecodedSymbol): s is MicroPdf417Symbol => s.format === "micro_pdf417";
+         const isAustraliaPost = (s: DecodedSymbol): s is PostalSymbol => s.format === "australia_post";
+         export const customer: AustraliaPostCustomerInformation | undefined = isAustraliaPost(symbol) ? symbol.customerInformation : undefined;
          export const qr: readonly QrSegment[] | undefined = isQr(symbol) ? symbol.segments : undefined;
          export const dm: readonly DataMatrixSegment[] | undefined = isDataMatrix(symbol) ? symbol.segments : undefined;
          export const aztec: readonly AztecSegment[] | undefined = isAztec(symbol) ? symbol.segments : undefined;
