@@ -30,7 +30,7 @@ const { createLinearDecoder } = await import(
   pathToFileURL(join(dist, `linear/index.mjs`)).href
 );
 
-const ALL = `ean_13,ean_8,upc_a,upc_e,code_128,itf,code_39,codabar,code_93,databar,databar_expanded,databar_limited,code_11,msi,telepen,code_32,pzn`;
+const ALL = `ean_13,ean_8,upc_a,upc_e,code_128,itf,code_39,codabar,code_93,databar,databar_expanded,databar_limited,code_11,msi,telepen,code_32,pzn,dx_film_edge`;
 const asked = option(`formats`, ``);
 const formats =
   asked === `` ? undefined : (asked === `all` ? ALL : asked).split(`,`);

@@ -64,7 +64,9 @@ const FORMATS = [
   `telepen`,
   `telepen:numeric`,
   `code_32`,
-  `pzn`
+  `pzn`,
+  `dx_film_edge`,
+  `dx_film_edge:alone`
 ];
 
 /** The EAN/UPC names are one symbology, so an image of one legitimately answers a request for another. */
@@ -83,6 +85,7 @@ const VARIANTS = {
   "code_39:ascii": { code39: { fullAscii: true } },
   "code_39:check": { code39: { checkCharacter: true } },
   "telepen:numeric": { telepen: { numeric: true } },
+  "dx_film_edge:alone": { dxFilmEdge: { alone: true } },
   // It is not read without. Dynamsoft's are of 8 to 11 digits, and a few more lengths are as many more ways to be wrong.
   msi: { msi: { lengths: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16] } }
 };
@@ -112,6 +115,7 @@ const FOLDERS = [
   [/^(?:rss14-|databar(?:Omni|Stk)-)/, `databar`],
   [/^databarltd-/, `databar_limited`],
   [/^telepen-/, `telepen`],
+  [/^dxfilmedge-/, `dx_film_edge`],
   [/^(?:rssexpanded(?:stacked)?-|databarExp(?:Stk)?-)/, `databar_expanded`]
 ];
 
@@ -136,7 +140,9 @@ const HELD_OUT = {
   // All there is of these too. There are no pictures of a Code 11.
   telepen: [`zxing-cpp/telepen-1`],
   code_32: [`zxing-cpp/medicine`],
-  pzn: [`zxing-cpp/medicine`]
+  pzn: [`zxing-cpp/medicine`],
+  // All there is in these sets. The reader was written against encoders, and tried on other photographs.
+  dx_film_edge: [`zxing-cpp/dxfilmedge-1`]
 };
 
 /** The pictures of a Code 39 that is a medicine number, which are scored under both names: as what it says in the folder it is in, and as the number in a set of their own. */
@@ -168,7 +174,9 @@ const ALSO_PRESENT = new Map([
   [`zxing/code128-2/38.png`, `9004`],
   [`zxing/code128-2/39.png`, `9004`],
   [`zxing/code128-2/40.png`, `9004`],
-  [`zxing-cpp/code128-2/37!f.webp`, `9004`]
+  [`zxing-cpp/code128-2/37!f.webp`, `9004`],
+  // Two symbols of one strip, by its own label, which is read as the first.
+  [`zxing-cpp/dxfilmedge-1/1.jpg`, `36-2/20A`]
 ]);
 
 /** Truth files that disagree with their own photograph. The reason is in `barcodes.mjs`. */

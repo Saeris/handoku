@@ -33,6 +33,7 @@
     "code-11",
     "msi",
     "telepen",
+    "dx-film-edge",
     "decoder",
     "zero-dependency"
   ],
@@ -153,6 +154,7 @@
     "bench:micropdf417": "node bench/micropdf417.mjs",
     "bench:microqr": "node bench/microqr.mjs",
     "bench:stacked": "node bench/stacked.mjs",
+    "bench:film": "node bench/film.mjs",
     "bench:independent": "node bench/independent.mjs",
     "bench:independent-report": "node bench/independent-report.mjs",
     "bench:pdf417": "node bench/pdf417.mjs",
