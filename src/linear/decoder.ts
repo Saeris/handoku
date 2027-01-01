@@ -31,7 +31,7 @@ export interface LinearDecoderOptions extends SweepOptions {
    *
    * Defaults to the three printed on nearly everything sold — `ean_13`, `upc_a` and `ean_8`. The rest are asked for by name, because each one added is another way for a picture of something else to be read as a number, and because a caller that looks products up has no use for the text on a shipping label.
    *
-   * `plan/linear-coverage.md` has what each one was measured to cost. In short: `code_128`, `code_93`, `databar` and `databar_expanded` carry checks of their own and are safe to add. The two DataBars are also read where they are stacked, that is, printed on several rows. `databar_limited` has less: one check character in 89, paper on its right, and bars that have to fit, because it has no finder to tell it from other barcodes. That has been proven mostly on made-up symbols, so ask for it where it is expected. `code_39` and `codabar` carry none, so ask for them where those codes are expected. `itf` reads only fourteen-digit shipping codes until told otherwise. `telepen` carries a check over everything in it. `code_11` has one or two check characters in 11 and `msi` one check digit in ten, which is not much, and neither has a fixed length, so ask for them where they are expected and say how they are checked. `code_32` and `pzn` are the medicine numbers of Italy and Germany, printed as a Code 39 with a check digit in it. None of those five has been tried on photographs to speak of. `upc_e` is six digits and a parity pattern, thin enough evidence to be worth asking for only where the packaging warrants it: a bottle neck, a small carton, anywhere a full UPC-A does not fit.
+   * `plan/linear-coverage.md` has what each one was measured to cost. In short: `code_128`, `code_93`, `databar` and `databar_expanded` carry checks of their own and are safe to add. The two DataBars are also read where they are stacked, that is, printed on several rows. `databar_limited` has less: one check character in 89, paper on its right, and bars that have to fit, because it has no finder to tell it from other barcodes. That has been proven mostly on made-up symbols, so ask for it where it is expected. `code_39` and `codabar` carry none, so ask for them where those codes are expected. `itf` reads only fourteen-digit shipping codes until told otherwise. `telepen` carries a check over everything in it. `code_11` has one or two check characters in 11 and `msi` one check digit in ten, which is not much, and neither has a fixed length, so ask for them where they are expected, say how they are checked and name their lengths, without which `msi` is not read at all. `code_32` and `pzn` are the medicine numbers of Italy and Germany, printed as a Code 39 with a check digit in it. None of those five has been tried on photographs to speak of. `upc_e` is six digits and a parity pattern, thin enough evidence to be worth asking for only where the packaging warrants it: a bottle neck, a small carton, anywhere a full UPC-A does not fit.
    */
   formats?: readonly BarcodeFormat[];
   /** How to read `itf`: which lengths, and whether the check digit is required. */
@@ -42,7 +42,7 @@ export interface LinearDecoderOptions extends SweepOptions {
   codabar?: CodabarOptions;
   /** How to read `code_11`: how many check characters there are. */
   code11?: Code11Options;
-  /** How to read `msi`: which check digits there are, and which lengths. */
+  /** How to read `msi`: which lengths, and which check digits there are. Asking for `msi` without `lengths` throws, because a part of a longer one reads as a shorter one. */
   msi?: MsiOptions;
   /** How to read `telepen`: whether it holds text or numbers. */
   telepen?: TelepenOptions;
@@ -99,7 +99,7 @@ export const createLinearDecoder = ({
     ],
     [`codabar`, () => codabar(codabarOptions)],
     [`code_11`, () => code11(code11Options)],
-    [`msi`, () => msi(msiOptions)],
+    [`msi`, () => msi(msiOptions ?? { lengths: [] })],
     [`telepen`, () => telepen(telepenOptions)]
   ]);
 

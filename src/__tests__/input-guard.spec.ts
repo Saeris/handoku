@@ -30,7 +30,8 @@ const ENTRIES: readonly [string, (input: GrayImage) => unknown][] = [
     `linear decoder asked for other formats`,
     (input) =>
       createLinearDecoder({
-        formats: [`code_11`, `msi`, `telepen`, `code_32`, `pzn`]
+        formats: [`code_11`, `msi`, `telepen`, `code_32`, `pzn`],
+        msi: { lengths: [8] }
       }).decode(input)
   ],
   [`MicroPDF417 decoder`, (input) => createMicroPdf417Decoder().decode(input)],

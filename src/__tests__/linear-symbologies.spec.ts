@@ -435,6 +435,7 @@ describe(`asking for formats`, () => {
     pzn: encodeLinear(`pzn`, `1234567`, { pzn8: true })
   } as const;
   const names = Object.keys(samples) as (keyof typeof samples)[];
+  const msi = { lengths: [8] };
 
   it(`reads none of them by default, because a caller looking up products cannot use a shipping label`, () => {
     for (const name of names) expect(read(samples[name], {})).toBeNull();
@@ -443,13 +444,15 @@ describe(`asking for formats`, () => {
   it(`never reads one symbology as another, alone or all together`, () => {
     // WHY: a fragment of one matching inside another is where every misread this decoder has had came from.
     for (const present of names) {
-      expect(read(samples[present], { formats: names })?.format).toBe(present);
+      expect(read(samples[present], { formats: names, msi })?.format).toBe(
+        present
+      );
       for (const asked of names) {
         // A medicine number is a Code 39, and comes back as one from a decoder that was asked for nothing else.
         const isCode39 = present === `code_32` || present === `pzn`;
         if (asked === present || (isCode39 && asked === `code_39`)) continue;
         expect(
-          read(samples[present], { formats: [asked], agreement: 1 })
+          read(samples[present], { formats: [asked], agreement: 1, msi })
         ).toBeNull();
       }
     }

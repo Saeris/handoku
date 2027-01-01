@@ -4,7 +4,13 @@
  * Their characters say too little to be sorted one at a time. A digit of MSI differs from another by where one edge lies, and a character of Telepen can be narrow all through. But a whole symbol of any of them always has both sizes in both colours, and clear space before and after it. So the clear space is looked for first, and everything between is sorted by all of it.
  */
 
-import { isInked, isPaper, lightOf, type Stretch } from "../light.js";
+import {
+  isInked,
+  isPaper,
+  lightOf,
+  type Light,
+  type Stretch
+} from "../light.js";
 import { isApart } from "../quiet-zone.js";
 import type { ScanRow } from "../symbology.js";
 import {
@@ -33,22 +39,24 @@ export interface Framed {
 /**
  * Sort the runs from `at` to the next clear space, or `null` if they are not a symbol of narrow and wide between clear spaces.
  *
- * `length` runs open the symbol and are `modules` narrow elements wide at the most, which is what the clear space is judged by until the symbol has been sorted.
+ * `length` runs open the symbol and are `modules` narrow elements wide at the most, which is what the clear space is judged by until the symbol has been sorted. `longest` is the most runs a symbol has. Without it a line made up of openings with no end to them would be walked to its end from every one.
  */
 export const readFramed = (
   row: ScanRow,
   at: number,
   length: number,
-  modules: number
+  modules: number,
+  longest: number
 ): Framed | null => {
   const { widths, edges, count } = row;
   if (at + length >= count) return null;
   const needed = (QUIET * (edges[at + length] - edges[at])) / modules;
   if (widths[at - 1] < needed) return null;
 
+  const last = Math.min(count - 1, at + longest);
   let end = at + 1;
-  while (end < count && widths[end] < needed) end += 2;
-  if (end >= count || !measure(row, at, end - at, limits)) return null;
+  while (end <= last && widths[end] < needed) end += 2;
+  if (end > last || !measure(row, at, end - at, limits)) return null;
   forget();
   note(row, at, end - at, limits);
   if (!isTwoSizes()) return null;
@@ -101,9 +109,26 @@ const pairsOf = (
 };
 
 /**
- * Whether the light says that the widths are not to be believed.
+ * Whether what is beside the runs from `at` up to `end` is paper, where a narrow element is `narrow` pixels.
  *
  * A bar too faint to be one of the runs can stand where the clear space should be. In a picture that is out of focus a narrow bar between two wide spaces is sometimes lighter than the threshold, and what is before it then passes for a whole symbol.
+ */
+export const isOnPaper = (
+  { edges, count }: ScanRow,
+  light: Light,
+  at: number,
+  end: number,
+  narrow: number
+): boolean => {
+  const [near, far] = [narrow * BLURRED, narrow * QUIET];
+  return (
+    isPaper(light, Math.max(0, edges[at] - far), edges[at] - near) &&
+    isPaper(light, edges[end] + near, Math.min(edges[count], edges[end] + far))
+  );
+};
+
+/**
+ * Whether the light says that the widths are not to be believed.
  *
  * `weighed` asks about the ink as well, for a symbology whose characters and check let a run that was misjudged through.
  */
@@ -117,11 +142,8 @@ export const isDoubted = (
   // A row of bits never had any.
   if (light === null) return false;
   const { end, narrow } = symbol;
-  const [near, far] = [narrow * BLURRED, narrow * QUIET];
-  const [start, stop] = [row.edges[at], row.edges[end]];
   return (
-    !isPaper(light, start - far, start - near) ||
-    !isPaper(light, stop + near, stop + far) ||
+    !isOnPaper(row, light, at, end, narrow) ||
     (weighed && !isInked(row, light, at, end, narrow, pairsOf(row, at, symbol)))
   );
 };

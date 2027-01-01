@@ -220,7 +220,8 @@ describe(`agreement`, () => {
       const decoder = createLinearDecoder({
         timeBudgetMs: 0,
         agreement: 5,
-        formats: [format]
+        formats: [format],
+        msi: { lengths: [7] }
       });
       expect(decoder.decode(glimpsed(widths, rows))?.format).toBe(format);
       expect(decoder.decode(glimpsed(widths, rows - 1))).toBeNull();
@@ -433,7 +434,8 @@ describe(`where a symbol is`, () => {
       };
       const decoder = createLinearDecoder({
         timeBudgetMs: 0,
-        formats: [format]
+        formats: [format],
+        msi: { lengths: [7] }
       });
 
       for (const turn of [0, 90, 180, 270]) {

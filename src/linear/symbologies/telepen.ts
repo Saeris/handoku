@@ -41,6 +41,8 @@ const START_RUNS = 12;
 const MODULES = 16;
 /** Start, one character, its check and stop. The shortest character has three pairs. */
 const MINIMUM_RUNS = START_RUNS + 6 + 6 + 11;
+/** More than any label holds: 140 characters, their check, start and stop, of eight pairs each at the most. Encoders stop at 69. */
+const MAXIMUM_RUNS = (140 + 3) * MODULES;
 
 /** DLE, the character that ends the first part of a symbol with two. */
 const SWITCH = 16;
@@ -77,7 +79,8 @@ const readCharacters = (runs: string): number[] | null => {
 const digitsOf = (codes: readonly number[]): string | null => {
   let text = ``;
   for (const code of codes) {
-    if (code <= SWITCH) return null;
+    // There are characters for 00 to 99, and the last there is comes after them.
+    if (code <= SWITCH || code > 126) return null;
     text += code < 27 ? `${code - 17}X` : String(code - 27).padStart(2, `0`);
   }
   return text;
@@ -101,7 +104,7 @@ export const telepen = ({
   numeric = false
 }: TelepenOptions = {}): Symbology => {
   const readFrom = (row: ScanRow, at: number): SymbologyMatch | null => {
-    const symbol = readFramed(row, at, START_RUNS, MODULES);
+    const symbol = readFramed(row, at, START_RUNS, MODULES, MAXIMUM_RUNS);
     if (symbol === null || symbol.runs.length < MINIMUM_RUNS) return null;
     const { runs, end } = symbol;
     const frame = FRAMES.find(

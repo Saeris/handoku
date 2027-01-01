@@ -132,6 +132,33 @@ describe(`code 11`, () => {
     expect(read(code11(), withRuns(good, good.length - 5, `13311`))).toBeNull();
   });
 
+  it(`reads four characters or more with the check, because fewer are what artwork spells`, () => {
+    for (const checkCharacters of [undefined, 1] as const) {
+      const reader = code11({ checkCharacters });
+      expect(read(reader, encodeLinear(`code11`, `12`, CHECKED))).toBeNull();
+      expect(valueOf(reader, encodeLinear(`code11`, `123`, CHECKED))).toBe(
+        `123`
+      );
+    }
+  });
+
+  it(`reads the lengths it was given and no other, because a label covered at one end is a shorter one`, () => {
+    // WHY: under a reflection 9796 came back as 979. Its last digit is the check that 979 would have.
+    const covered = encodeLinear(`code11`, `9796`).join(``);
+    expect(valueOf(code11(), covered)).toBe(`979`);
+    expect(read(code11({ lengths: [4] }), covered)).toBeNull();
+    const reader = code11({ lengths: [2, 4, 12] });
+    for (const value of [`12`, `9795`, `123456789012`]) {
+      expect(valueOf(reader, encodeLinear(`code11`, value, CHECKED))).toBe(
+        value
+      );
+    }
+    expect(read(reader, encodeLinear(`code11`, `12345`, CHECKED))).toBeNull();
+    for (const lengths of [[], [0], [2.5]]) {
+      expect(() => code11({ lengths })).toThrow(/handoku: code11 lengths/);
+    }
+  });
+
   it(`takes nothing but 1 or 2 for the number of checks, because without one a wrong digit is as good as a right one`, () => {
     // @ts-expect-error -- what a caller without types could pass
     expect(() => code11({ checkCharacters: 0 })).toThrow(
@@ -139,6 +166,9 @@ describe(`code 11`, () => {
     );
   });
 });
+
+/** Every length there is a test with. */
+const LENGTHS = Array.from({ length: 60 }, (_, i) => i + 4);
 
 /** An MSI as it is when nothing is said about its check digit. */
 const drawMsi = (value: string): number[] =>
@@ -156,7 +186,7 @@ describe(`mSI`, () => {
     `verifies and removes %s as an encoder adds it, and refuses every other digit in its place`,
     (checkDigits, checktype) => {
       const next = randoms(7);
-      const reader = msi({ checkDigits });
+      const reader = msi({ checkDigits, lengths: LENGTHS });
       const options = {
         ...CHECKED,
         checktype,
@@ -207,14 +237,18 @@ describe(`mSI`, () => {
       ]
     ];
     for (const [checkDigits, bars] of drawn) {
-      expect(valueOf(msi({ checkDigits }), bars)).toBe(`1234567890`);
+      expect(valueOf(msi({ checkDigits, lengths: LENGTHS }), bars)).toBe(
+        `1234567890`
+      );
     }
-    expect(valueOf(msi(), encodeMSI(`1234567`))).toBe(`1234567`);
+    expect(valueOf(msi({ lengths: LENGTHS }), encodeMSI(`1234567`))).toBe(
+      `1234567`
+    );
   });
 
   it(`takes both digits of a modulo 11 check of ten off the value, and reads nothing where a last 0 could be a check of its own`, () => {
     const options = { ...CHECKED, checktype: `mod11`, badmod11: true };
-    const reader = msi({ checkDigits: `mod_11` });
+    const reader = msi({ checkDigits: `mod_11`, lengths: LENGTHS });
     expect(valueOf(reader, encodeLinear(`msi`, `2211`, options))).toBe(`2211`);
 
     // WHY: 51 followed by a check of 0 and 5 followed by one of 10 are the same bars.
@@ -231,34 +265,44 @@ describe(`mSI`, () => {
     expect(asked).toBeGreaterThan(0);
   });
 
-  it(`reads four digits or more, or the lengths it was given and no other, because a piece of a number is a shorter number`, () => {
-    expect(read(msi(), drawMsi(`123`))).toBeNull();
-    expect(valueOf(msi(), drawMsi(`1234`))).toBe(`1234`);
+  it(`reads the lengths it was given and no other, and has to be given some, because a piece of a number is a shorter number`, () => {
     const reader = msi({ lengths: [3, 8] });
     expect(valueOf(reader, drawMsi(`123`))).toBe(`123`);
     expect(valueOf(reader, drawMsi(`12345678`))).toBe(`12345678`);
     expect(read(reader, drawMsi(`1234`))).toBeNull();
     for (const lengths of [[], [0], [2.5]]) {
-      expect(() => msi({ lengths })).toThrow(/handoku: msi lengths/);
+      expect(() => msi({ lengths })).toThrow(/handoku: msi needs lengths/);
     }
+    // @ts-expect-error -- what a caller without types could pass
+    expect(() => msi()).toThrow(/because a part of a longer one/);
+    // @ts-expect-error -- the same
+    expect(() => msi({ checkDigits: `mod_10` })).toThrow(/needs lengths/);
+    expect(() => createLinearDecoder({ formats: [`ean_13`, `msi`] })).toThrow(
+      /handoku: msi needs lengths/
+    );
   });
 
   it(`refuses bars that are no digit and an end that is not one, though the check would be right`, () => {
     // 12345 and its check digit, which is 5.
     const good = drawMsi(`12345`).join(``);
-    expect(valueOf(msi(), good)).toBe(`12345`);
+    const reader = msi({ lengths: [5] });
+    expect(valueOf(reader, good)).toBe(`12345`);
     // The last of the four bits of the 2, which is a 0, as two narrow runs.
-    expect(read(msi(), withRuns(good, 2 + 8 + 6, `11`))).toBeNull();
+    expect(read(reader, withRuns(good, 2 + 8 + 6, `11`))).toBeNull();
     // 1011 for the 2, which is eleven, and that adds up to the same.
-    expect(read(msi(), withRuns(good, 2 + 8, `21122121`))).toBeNull();
+    expect(read(reader, withRuns(good, 2 + 8, `21122121`))).toBeNull();
+    // The first bar and space, which open the symbol, as the two of a 0.
+    expect(read(reader, withRuns(good, 0, `12`))).toBeNull();
     // The last bar, which closes the symbol, as wide as the first.
-    expect(read(msi(), `${good.slice(0, -1)}2`)).toBeNull();
+    expect(read(reader, `${good.slice(0, -1)}2`)).toBeNull();
   });
 
   it(`requires a check digit, because every row of narrow and wide pairs is some number`, () => {
-    expect(read(msi(), encodeLinear(`msi`, `1234567`))).toBeNull();
+    expect(
+      read(msi({ lengths: LENGTHS }), encodeLinear(`msi`, `1234567`))
+    ).toBeNull();
     // @ts-expect-error -- what a caller without types could pass
-    expect(() => msi({ checkDigits: `none` })).toThrow(
+    expect(() => msi({ checkDigits: `none`, lengths: [8] })).toThrow(
       /handoku: msi checkDigits/
     );
   });
@@ -387,6 +431,23 @@ describe(`telepen`, () => {
     });
   });
 
+  it(`reads no digits from the last character there is, because they come in pairs and the pairs end with 99`, () => {
+    const reader = telepen({ numeric: true });
+    for (const text of [`\u007F`, `AB\u007F`]) {
+      expect(valueOf(telepen(), encodeLinear(`telepen`, text))).toBe(text);
+      expect(read(reader, encodeLinear(`telepen`, text))).toBeNull();
+    }
+    expect(valueOf(reader, encodeLinear(`telepen`, `~`))).toBe(`99`);
+  });
+
+  it(`refuses a symbol that changes from digits to text before it has any, because its value would be empty or half of what is there`, () => {
+    const reader = telepen({ numeric: true });
+    for (const text of [`\u0010`, `\u0010AB`]) {
+      expect(read(reader, encodeLinear(`telepen`, text))).toBeNull();
+    }
+    expect(valueOf(reader, encodeLinear(`telepen`, `~\u0010AB`))).toBe(`99AB`);
+  });
+
   it(`refuses pairs that spell no character, and ends that do not belong together, because the sum can be right all the same`, () => {
     const [start, stop] = [`111111111133`, `33111111111`];
     // An R and the check it has.
@@ -433,7 +494,11 @@ describe(`symbols between clear spaces`, () => {
       code11(),
       (length) => encodeLinear(`code11`, digitsFrom(next, length), CHECKED)
     ],
-    [`MSI`, msi(), (length) => drawMsi(digitsFrom(next, length))],
+    [
+      `MSI`,
+      msi({ lengths: LENGTHS }),
+      (length) => drawMsi(digitsFrom(next, length))
+    ],
     [
       `Telepen`,
       telepen(),
@@ -494,6 +559,42 @@ describe(`symbols between clear spaces`, () => {
   );
 });
 
+describe(`a line made to keep a reader busy`, () => {
+  it.each([
+    [`code 11`, code11(), 5, 9],
+    [`MSI`, msi({ lengths: [8] }), 2, 4],
+    [`Telepen`, telepen(), 12, 16]
+  ])(
+    `is not walked to its end by %s from every place that could open a symbol, because nothing looks at the clock on the way`,
+    (_, symbology, length, modules) => {
+      // Openings beside clear spaces that are smaller each time, so that none of them ends the symbol before it. After them comes no clear space at all.
+      const line = Array.from({ length: 100 }, (__, i) => {
+        const narrow = 100 - i;
+        return [
+          6 * narrow,
+          modules * narrow - length + 1,
+          // The rest of the opening, and where that ends with a space a bar before the next one.
+          ...Array.from({ length: length - (length % 2) }, () => 1)
+        ];
+      }).flat();
+      for (let i = 0; i < 40_001; i++) line.push(1);
+      const edges = new Int32Array(line.length + 1);
+      for (const [i, width] of line.entries()) edges[i + 1] = edges[i] + width;
+
+      let looks = 0;
+      const widths = new Proxy(Int32Array.from(line), {
+        get: (target, key) => {
+          looks++;
+          return Reflect.get(target, key) as unknown;
+        }
+      });
+      const row = { count: line.length, widths, edges };
+      expect(symbology.read(row)).toBeNull();
+      expect(looks / line.length).toBeLessThan(6);
+    }
+  );
+});
+
 const decode = (symbology: Symbology, image: GrayImage): string | undefined =>
   composeLinearDecoder({ timeBudgetMs: 0, symbologies: [symbology] }).decode(
     image
@@ -527,7 +628,7 @@ describe(`the options of a decoder that takes names`, () => {
     [
       `msi`,
       encodeLinear(`msi`, `12345`, { ...CHECKED, checktype: `mod10` }),
-      { msi: { checkDigits: `mod_10_10` } }
+      { msi: { checkDigits: `mod_10_10`, lengths: [5] } }
     ],
     [
       `telepen`,
@@ -543,15 +644,16 @@ describe(`the options of a decoder that takes names`, () => {
           formats: [format],
           ...given
         }).decode(renderWidths(bars))?.value;
-      expect(readWith({})).toBeDefined();
-      expect(readWith(options)).not.toBe(readWith({}));
+      const usual = { msi: { lengths: [5] } };
+      expect(readWith(usual)).toBeDefined();
+      expect(readWith(options)).not.toBe(readWith(usual));
     }
   );
 });
 
 describe(`what the light says of a symbol between clear spaces`, () => {
   it.each([
-    [`MSI`, msi(), drawMsi(`12345`), `12345`],
+    [`MSI`, msi({ lengths: LENGTHS }), drawMsi(`12345`), `12345`],
     [`Telepen`, telepen(), encodeLinear(`telepen`, `AB-1`), `AB-1`]
   ])(
     `is that %s does not start or end beside bars too faint for the threshold, because a blurred symbol would be read as its first half`,
@@ -567,10 +669,28 @@ describe(`what the light says of a symbol between clear spaces`, () => {
     }
   );
 
+  it(`is that one faint bar close to its end is enough, because the next one may be lighter still`, () => {
+    const bars = encodeLinear(`telepen`, `AB-1`);
+    const image = renderWidths(bars, { scale: 4, quiet: 12 });
+    const end = 4 * (12 + bars.reduce((sum, width) => sum + width, 0));
+    expect(decode(telepen(), image)).toBe(`AB-1`);
+    for (let y = 0; y < image.height; y++) {
+      const from = y * image.width + end + 7;
+      image.data.fill(150, from, from + 4);
+    }
+    expect(decode(telepen(), image)).toBeUndefined();
+  });
+
+  it(`is not whether the ink of a Telepen adds up, because its check has no need of that and small ones would be lost`, () => {
+    const bars = encodeLinear(`telepen`, `AB-1`);
+    const image = photograph(bars, { scale: 1.6, soft: 2.6 });
+    expect(decode(telepen(), image)).toBe(`AB-1`);
+  });
+
   it.each([
     [`4279055`, `427905-`, code11(), `code11`, 2.1, 2.3],
     [`11204879`, `9120-879`, code11(), `code11`, 2.7, 3.3],
-    [`718813`, `718993`, msi(), `msi`, 3, 4]
+    [`718813`, `718993`, msi({ lengths: LENGTHS }), `msi`, 3, 4]
   ] as const)(
     `is that %s is not %s, whose check digit is right as well, because the bars do not hold the ink it would have`,
     (value, mistaken, symbology, encoder, scale, soft) => {

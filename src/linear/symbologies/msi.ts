@@ -11,8 +11,12 @@ const START = `31`;
 const STOP = `131`;
 /** Runs to a digit. */
 const ELEMENTS = 8;
-/** Digits below which a number has to be asked for by its length. Nearly half of the wrong numbers that come from a piece of a longer one are of three. */
-const MINIMUM_LENGTH = 4;
+/** The most check digits there are: one modulo 10 after a ten modulo 11. */
+const MOST_CHECKS = 3;
+
+/** How many runs so many digits are, with what opens and closes the symbol. */
+const runsOf = (digits: number): number =>
+  START.length + digits * ELEMENTS + STOP.length;
 
 /** The digits without the check digits at their end, or `null` if those are wrong. */
 type Strip = (digits: readonly number[]) => readonly number[] | null;
@@ -79,22 +83,22 @@ export interface MsiOptions {
   /**
    * Which check digits the symbols have: one modulo 10 by default. They are required, and taken off the value.
    *
-   * Say which, if it is not that one. A symbol does not, and its check digits look like the rest of it: read as `mod_10`, one that was made with two check digits comes back with the first of them on its end. There is no way to read symbols without any, because then nothing would tell a right number from a wrong one.
+   * Say which, if it is not that one. A symbol does not, and its check digits look like the rest of it. Three of the other schemes end in a digit modulo 10 as well, so read as `mod_10` one of those comes back with its other check on its end, wherever that length is one of `lengths`. One without a check digit comes back without its last digit one time in ten. There is no way to ask for those, because then nothing would tell a right number from a wrong one.
    */
   checkDigits?: MsiCheck;
   /**
-   * How many digits a number may have, without the check digits. Four or more by default.
+   * How many digits a number may have, without the check digits. There is no default.
    *
-   * Name the lengths in use where they are known. MSI has no fixed one, and a symbol whose ends are covered by something light is a shorter symbol, which passes its check digit one time in ten.
+   * An MSI cannot tell that it was read in part. Where a label is covered or washed out at one end, what is left is a shorter MSI, whose last digit is a right check digit one time in ten. So name the lengths in use and only those: every one added is another length a longer number can be misread as.
    */
-  lengths?: readonly number[];
+  lengths: readonly number[];
 }
 
 /** Read MSI. */
-export const msi = ({
-  checkDigits = `mod_10`,
-  lengths
-}: MsiOptions = {}): Symbology => {
+export const msi = (options: MsiOptions): Symbology => {
+  // A caller without types can leave all of it out.
+  const given: Partial<MsiOptions> = { ...options };
+  const { checkDigits = `mod_10`, lengths = [] } = given;
   const names = Object.keys(SCHEMES);
   if (!names.includes(checkDigits)) {
     throw new RangeError(
@@ -102,20 +106,20 @@ export const msi = ({
     );
   }
   if (
-    lengths?.length === 0 ||
-    lengths?.some((length) => !Number.isSafeInteger(length) || length < 1)
+    lengths.length === 0 ||
+    lengths.some((length) => !Number.isSafeInteger(length) || length < 1)
   ) {
     throw new RangeError(
-      `handoku: msi lengths must be numbers of digits, got ${lengths.join(`, `) || `none`}`
+      `handoku: msi needs lengths, how many digits its numbers have, because a part of a longer one reads as a shorter one; got ${lengths.join(`, `) || `none`}`
     );
   }
   const strip: Strip = SCHEMES[checkDigits];
-  const shortest = lengths ? Math.min(...lengths) : MINIMUM_LENGTH;
   // At least one check digit comes after them.
-  const minimumRuns = START.length + (shortest + 1) * ELEMENTS + STOP.length;
+  const minimumRuns = runsOf(Math.min(...lengths) + 1);
+  const longest = runsOf(Math.max(...lengths) + MOST_CHECKS);
 
   const readFrom = (row: ScanRow, at: number): SymbologyMatch | null => {
-    const symbol = readFramed(row, at, START.length, 4);
+    const symbol = readFramed(row, at, START.length, 4, longest);
     if (symbol === null || symbol.runs.length < minimumRuns) return null;
     const { runs, end } = symbol;
     if (!runs.startsWith(START) || !runs.endsWith(STOP)) return null;
@@ -134,9 +138,7 @@ export const msi = ({
     }
 
     const value = strip(digits)?.join(``) ?? ``;
-    if (lengths ? !lengths.includes(value.length) : value.length < shortest) {
-      return null;
-    }
+    if (!lengths.includes(value.length)) return null;
     return {
       value,
       format: `msi`,

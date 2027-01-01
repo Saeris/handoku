@@ -187,15 +187,21 @@ const SOURCES: Readonly<
 
 const FORMATS = Object.keys(SOURCES) as (keyof typeof SOURCES)[];
 
+/** Every length an MSI is drawn with here, which is the most a caller could let through. */
+const MSI = { lengths: Array.from({ length: 12 }, (_, i) => i + 4) };
+
 /** The decoder as it comes, one with everything, and one for each format on its own, which has nothing to outvote a wrong reading. */
 const DECODERS = [
   [`the default formats`, createLinearDecoder({ timeBudgetMs: 0 })],
-  [`every format`, createLinearDecoder({ timeBudgetMs: 0, formats: FORMATS })],
+  [
+    `every format`,
+    createLinearDecoder({ timeBudgetMs: 0, formats: FORMATS, msi: MSI })
+  ],
   ...FORMATS.map(
     (format) =>
       [
         `${format} alone`,
-        createLinearDecoder({ timeBudgetMs: 0, formats: [format] })
+        createLinearDecoder({ timeBudgetMs: 0, formats: [format], msi: MSI })
       ] as const
   )
 ] as const;
@@ -271,7 +277,8 @@ describe(`a symbol held too close to fit the frame`, () => {
       const whole = renderWidths(widths, { scale, height: 20 });
       const decoder = createLinearDecoder({
         timeBudgetMs: 0,
-        formats: [format]
+        formats: [format],
+        msi: MSI
       });
       const cut = (QUIET - 1) * scale;
       expect(decoder.decode(whole)?.value).toBe(value);

@@ -28,7 +28,13 @@ const FRAME = `11331`;
 const ELEMENTS = 5;
 /** Characters below which ordinary artwork reads as a symbol too often, checks included. */
 const MINIMUM_LENGTH = 4;
-const MINIMUM_RUNS = (MINIMUM_LENGTH + 2) * (ELEMENTS + 1) - 1;
+/** Characters of the longest symbol encoders make, checks included. */
+const MAXIMUM_LENGTH = 142;
+
+/** How many runs so many characters are, between the two that open and close the symbol. */
+const runsOf = (characters: number): number =>
+  (characters + 2) * (ELEMENTS + 1) - 1;
+
 /** The most characters a symbol with one check character has, that one included. Encoders add the second from ten characters of data, or from eleven, and a symbol of ten and one is the same length whichever it was. */
 const SHORT = 11;
 
@@ -51,18 +57,40 @@ export interface Code11Options {
   /**
    * How many check characters the symbols have. They are required, and taken off the value.
    *
-   * Left out, it goes by length, as most encoders do: one up to ten characters of data and two from there on. Some print two whatever the length, and a short symbol with two is always a right one with one as well. So a short symbol that could be either is not read until this says which, and that is also one in eleven of those that have one.
+   * Left out, it goes by length, as most encoders do: one up to ten characters of data and two from there on. Some print two whatever the length, and a short symbol with two is always a right one with one as well. So a short symbol that could be either is not read until this says which, and that is also one in eleven of those that have one. A long symbol with one comes back without its last character about one time in a hundred, where that one and the check happen to be right as two.
    */
   checkCharacters?: 1 | 2;
+  /**
+   * How many characters a value may have, without the check characters. Any number by default, as long as there are four with them.
+   *
+   * Name the lengths in use where they are known. Where a label is covered or washed out at one end, what is left can be a shorter Code 11, whose last character is a right check one time in eleven.
+   */
+  lengths?: readonly number[];
 }
 
 /** Read Code 11. */
-export const code11 = ({ checkCharacters }: Code11Options = {}): Symbology => {
+export const code11 = ({
+  checkCharacters,
+  lengths
+}: Code11Options = {}): Symbology => {
   if (![undefined, 1, 2].includes(checkCharacters)) {
     throw new RangeError(
       `handoku: code11 checkCharacters must be 1 or 2, got ${String(checkCharacters)}`
     );
   }
+  if (
+    lengths?.length === 0 ||
+    lengths?.some((length) => !Number.isSafeInteger(length) || length < 1)
+  ) {
+    throw new RangeError(
+      `handoku: code11 lengths must be numbers of characters, got ${lengths.join(`, `) || `none`}`
+    );
+  }
+  // At least one check comes after them, and two at the most.
+  const minimumRuns = runsOf(
+    lengths ? Math.min(...lengths) + 1 : MINIMUM_LENGTH
+  );
+  const longest = runsOf(lengths ? Math.max(...lengths) + 2 : MAXIMUM_LENGTH);
   const table = new Map(PATTERNS.map((pattern, code) => [pattern, code]));
 
   /** How many characters at the end are checks, or none if they are wrong or it cannot be told. */
@@ -74,8 +102,8 @@ export const code11 = ({ checkCharacters }: Code11Options = {}): Symbology => {
   };
 
   const readFrom = (row: ScanRow, at: number): SymbologyMatch | null => {
-    const symbol = readFramed(row, at, ELEMENTS, 9);
-    if (symbol === null || symbol.runs.length < MINIMUM_RUNS) return null;
+    const symbol = readFramed(row, at, ELEMENTS, 9, longest);
+    if (symbol === null || symbol.runs.length < minimumRuns) return null;
     const { runs, end } = symbol;
     if (
       (runs.length + 1) % (ELEMENTS + 1) !== 0 ||
@@ -96,6 +124,7 @@ export const code11 = ({ checkCharacters }: Code11Options = {}): Symbology => {
 
     const checks = countChecks(codes);
     if (checks === 0) return null;
+    if (lengths && !lengths.includes(codes.length - checks)) return null;
     return {
       value: codes
         .slice(0, -checks)
@@ -112,9 +141,9 @@ export const code11 = ({ checkCharacters }: Code11Options = {}): Symbology => {
   };
 
   return {
-    minimumRuns: MINIMUM_RUNS,
+    minimumRuns,
     read: (row) => {
-      for (let at = 1; at + MINIMUM_RUNS <= row.count; at += 2) {
+      for (let at = 1; at + minimumRuns <= row.count; at += 2) {
         const match = readFrom(row, at);
         if (match !== null) return match;
       }
