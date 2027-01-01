@@ -318,7 +318,7 @@ ITF has no way to notice that it read half of a longer code, which is why it tak
 
 ### Shipping only what you use
 
-`createLinearDecoder` takes names, so every symbology comes with it: 36 kB minified, 15.5 kB gzipped. If you know the formats when you build, pass the symbologies themselves and a bundler leaves out the others:
+`createLinearDecoder` takes names, so every symbology comes with it: 39 kB minified, 17 kB gzipped. If you know the formats when you build, pass the symbologies themselves and a bundler leaves out the others:
 
 ```ts
 import { code128, composeLinearDecoder, eanUpc } from "@saeris/handoku/linear";
@@ -326,7 +326,7 @@ import { code128, composeLinearDecoder, eanUpc } from "@saeris/handoku/linear";
 const decoder = composeLinearDecoder({ symbologies: [eanUpc(), code128()] });
 ```
 
-Product barcodes alone are 10.8 kB minified, 5 kB gzipped.
+Product barcodes alone are 14 kB minified, 6.5 kB gzipped.
 
 ### What a product code says
 
@@ -350,9 +350,9 @@ The [ArTe-Lab Medium 1D corpus][artelab] is photographs of EAN-13 barcodes taken
 
 | Subset            | Images | Correct   | Misread |
 | ----------------- | ------ | --------- | ------- |
-| With autofocus    | 214    | **93.5%** | 0       |
+| With autofocus    | 214    | **92.5%** | 0       |
 | Without autofocus | 213    | **32.9%** | 0       |
-| Total             | 427    | **63.2%** | 0       |
+| Total             | 427    | **62.8%** | 0       |
 
 The corpus has 430 photographs. Three have an empty truth file, so nothing can be right or wrong about them, and they are left out. Earlier versions of this page counted them as misses. One other truth file is corrected, because its photograph shows a different number.
 
@@ -360,9 +360,9 @@ The other formats are measured on the test images of [ZXing][zxing] and [zxing-c
 
 | Format             | Images | Correct | Misread |
 | ------------------ | ------ | ------- | ------- |
-| `upc_a`            | 243    | 165     | 0       |
+| `upc_a`            | 243    | 157     | 0       |
 | `ean_8`            | 17     | 10      | 0       |
-| `upc_e`            | 84     | 73      | 0       |
+| `upc_e`            | 84     | 71      | 0       |
 | `code_128`         | 71     | 58      | 0       |
 | `itf`              | 48     | 44      | 0       |
 | `code_39`          | 31     | 29      | 0       |
@@ -382,26 +382,26 @@ Symbols cut by the edge of the frame were tested apart, because hardly any photo
 
 Small symbols are where a barcode comes back with the wrong digits. Of two million made up in each format, from one to six pixels per module, none did. The price is that small ones are refused: a product code under one and a half pixels per module, and most `code_128`, `code_93` and `databar` symbols under about the same. `databar_expanded`, `databar_limited` and the stacked kinds were tested on their own, with 170,000 or more read of each at one to 2.2 pixels per module, and none was wrong either.
 
-**That holds for a symbol in focus. A small one that is also out of focus can still come back wrong.** Of 300,000 made up in each format, at one and a half to five pixels per module and blurred by a tenth of a module to a whole one, with every product format asked for:
+**That holds for a symbol in focus and evenly lit. A small one that is out of focus can still come back wrong, and so can a product code under a reflection or the edge of a shadow.** Of 300,000 made up in each of the other formats, at one and a half to five pixels per module and blurred by a tenth of a module to a whole one:
 
-| Format                              | Read    | Wrong | What came back                                   |
-| ----------------------------------- | ------- | ----- | ------------------------------------------------ |
-| `ean_13`                            | 105,572 | 82    | Another EAN-13, or a `upc_e` when that was asked |
-| `upc_a`                             | 105,564 | 96    | Another UPC-A                                    |
-| `ean_8`                             | 107,968 | 80    | Another EAN-8                                    |
-| `upc_e`                             | 109,855 | 0     |                                                  |
-| `code_128`                          | 108,885 | 2     | Two digits wrong                                 |
-| `code_39`                           | 96,522  | 63    | A piece of the symbol, as a shorter one          |
-| `codabar`                           | 100,545 | 13    | A piece of the symbol, as a shorter one          |
-| `code_93`, `itf`, `databar` as such | 308,546 | 0     |                                                  |
+| Format                              | Read    | Wrong | What came back                          |
+| ----------------------------------- | ------- | ----- | --------------------------------------- |
+| `code_128`                          | 108,885 | 2     | Two digits wrong                        |
+| `code_39`                           | 96,522  | 63    | A piece of the symbol, as a shorter one |
+| `codabar`                           | 100,545 | 13    | A piece of the symbol, as a shorter one |
+| `code_93`, `itf`, `databar` as such | 308,546 | 0     |                                         |
 
-That is about one blurred product code in 1,200 of those read. The wrong digits are a 1 for a 7 or a 2 for an 8, two at a time, so the check digit passes. A number made only of those four digits came back wrong between once in 50 and once in 150. One `databar` in 300,000 came back as a `upc_e`. A blur moves the edges the same way in every row, so the rows agree on the wrong digits.
+Product codes used to be the worst of them: about one in 1,200 of those read came back as another number, with a 1 for a 7 or a 2 for an 8, two at a time, so the check digit passed. Once the reader has read one with soft edges it now weighs how much ink is in each digit. If that is not what the digit should hold it does not believe that row, and does not take those bars for another number either unless more than twice as many rows agree on it. A second barcode above, below or beside one that is not believed can be missed for the same reason. Of 422,400 product codes made up in the four formats since, 148,050 were read right and one came back wrong, and of 316,800 more made of those four digits alone, 97,121 were read right and one came back wrong.
 
-No photograph in the collections does any of this, the half of ArTe-Lab without autofocus included, so these figures are for made-up symbols and say how often it can happen, not how often it does. `yarn bench:blurred` reproduces them. The two newer DataBars are not in the table: 19,144 `databar_expanded` and 14,436 `databar_limited` were read in a smaller run, and none was wrong.
+**They can still come back wrong**, mostly where a reflection or the edge of a shadow lies over a part of the symbol, and sometimes in a picture that has only a few shades of grey, or that was enlarged or reduced. A second set of drawings was written apart from this reader to look for that. It has thirteen conditions, among them those, and many numbers made of 1, 2, 7 and 8. Before, 5,670 of the 727,786 numbers returned were wrong, and now 42 of 596,793 are, 36 of them under a reflection or a shadow. These are rates for that mix of conditions, chosen to be hard, and not what to expect of a camera.
+
+The price is symbols that would have been read correctly. Where the light is nearly even it is about one in 290 of the blurred `ean_13`, `upc_a` and `ean_8`, one in 17 `upc_e`, and one in eight of the numbers made of those four digits. Where it is not, it is far more: the drawings with a reflection lost 56% of their reads, those with the edge of a shadow 58%, and those in focus at one end only 41%.
+
+No photograph in the collections does any of this, the half of ArTe-Lab without autofocus included, so these figures are for made-up symbols and say how often it can happen, not how often it does. `yarn bench:blurred` reproduces them, but for the second set of product codes, which is not in the repository. The two newer DataBars are not in the table: 19,144 `databar_expanded` and 14,436 `databar_limited` were read in a smaller run, and none was wrong.
 
 A misread is the number to watch. A QR symbol reconstructs or it does not. A barcode has no error correction, so it can come back wrong, and a confident wrong answer is far worse than none.
 
-The lever for blur is **sampling more rows**, not processing any one row harder: the half without autofocus reads 20% at 24 rows, 27% at 64, 32% at 128 and 33% at the default 256.
+The lever for blur is **sampling more rows**, not processing any one row harder: the half without autofocus reads 20% at 24 rows, 26% at 64, 32% at 128 and 33% at the default 256.
 
 ### Why it asks two rows to agree
 
@@ -415,7 +415,7 @@ It is two and not more because each row now has to vouch for itself first: every
 
 `timeBudgetMs` is 120 by default and is a limit: the decoder checks it on every row and while it prepares a pass. On a desktop it stopped within 4 ms of it on pictures of twelve megapixels made up to be slow, and within 16 ms on lines of 120,000 pixels. The first pictures a program decodes can take longer, by 14 ms at the most that was seen, and one run in 1,400 ran over by 56. `0` means no limit. A frame with no barcode in it takes about 40 ms on a desktop, with all the formats or with three.
 
-At 120 ms on that desktop nothing is lost from the table above. A phone is several times slower, so in a worker, where a slow frame does not stall the preview, give it 500.
+At 120 ms on that desktop nothing is lost from the table above with eight photographs decoding at once, and two of ArTe-Lab are with sixteen. A phone is several times slower, so in a worker, where a slow frame does not stall the preview, give it 500.
 
 ```bash
 yarn corpus:barcodes   # fetch the ArTe-Lab corpus (~226 MB, CC BY 3.0)

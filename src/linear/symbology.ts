@@ -9,6 +9,13 @@
 import type { BarcodeFormat } from "../types.js";
 import type { RowSource } from "./rows.js";
 
+/** Where the pixels of a line across the image are: pixel `x` is `data[offset + x * stride]`. */
+export interface PixelLine {
+  readonly data: Uint8ClampedArray;
+  readonly offset: number;
+  readonly stride: number;
+}
+
 /**
  * One line across the image, as alternating light and dark widths.
  *
@@ -21,6 +28,8 @@ export interface ScanRow {
   readonly widths: Int32Array;
   /** Where each run starts, in pixels. One entry past the last run holds the end of the row. */
   readonly edges: Int32Array;
+  /** The pixels the widths were counted in. Absent in a row that never had any, which is then judged by its widths alone. */
+  readonly line?: PixelLine;
 }
 
 /** A symbol read from one row. */
@@ -47,6 +56,12 @@ export interface SymbologyMatch {
    * A symbol that was recognised but not asked for is still worth knowing about: it is the answer to what those bars are, so it stops a weaker reading of the same bars from being believed.
    */
   readonly wanted: boolean;
+  /**
+   * Whether the symbology does not believe this reading itself.
+   *
+   * It is never returned and does not count towards agreement. It is handed over because a different reading that overlaps it along the line is then not accepted either, until it was read on more than twice as many rows as were refused. That is mostly another reading of the same bars, and sometimes a symbol above or below it. A symbol put together from several printed rows is returned all the same.
+   */
+  readonly refused?: boolean;
 }
 
 /** A symbol put together from several printed rows, with the first and the last line of the image that crossed it. */
