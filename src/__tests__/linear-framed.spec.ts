@@ -265,6 +265,13 @@ describe(`mSI`, () => {
     expect(asked).toBeGreaterThan(0);
   });
 
+  it(`reads the longest number it was told of with every check digit a scheme can add, which is three`, () => {
+    const options = { ...CHECKED, checktype: `mod1110`, badmod11: true };
+    // 2211 has a modulo 11 check of ten, and a modulo 10 one after that.
+    const reader = msi({ checkDigits: `mod_11_10`, lengths: [4] });
+    expect(valueOf(reader, encodeLinear(`msi`, `2211`, options))).toBe(`2211`);
+  });
+
   it(`reads the lengths it was given and no other, and has to be given some, because a piece of a number is a shorter number`, () => {
     const reader = msi({ lengths: [3, 8] });
     expect(valueOf(reader, drawMsi(`123`))).toBe(`123`);

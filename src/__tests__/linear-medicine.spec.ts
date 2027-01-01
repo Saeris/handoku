@@ -179,19 +179,26 @@ describe(`what is beside a medicine number`, () => {
 });
 
 describe(`a medicine number near the edge of the frame`, () => {
-  it(`is judged by the paper in the frame, and not by what the line above ends with`, () => {
-    const bars = encodeLinear(`pzn`, `1234567`, { pzn8: true });
-    // Six modules of paper at one end, and something dark far from the other.
-    const symbol = renderWidths([...bars, 12, 6], { scale: 4, quiet: 6 });
-    const width = symbol.width - 6 * 4;
-    const data = new Uint8ClampedArray(width * symbol.height);
-    for (let y = 0; y < symbol.height; y++) {
-      const from = y * symbol.width;
-      data.set(symbol.data.subarray(from, from + width), y * width);
+  const BARS = encodeLinear(`pzn`, `1234567`, { pzn8: true });
+
+  // Six modules of paper at one end, and something dark far from the other, up to the frame.
+  it.each([
+    [`the line above ends with`, [...BARS, 12, 6], 0],
+    [`the line below starts with`, [6, 12, ...BARS], 6 * 4]
+  ])(
+    `is judged by the paper in the frame, and not by what %s`,
+    (_, widths, skipped) => {
+      const symbol = renderWidths(widths, { scale: 4, quiet: 6 });
+      const width = symbol.width - 6 * 4;
+      const data = new Uint8ClampedArray(width * symbol.height);
+      for (let y = 0; y < symbol.height; y++) {
+        const from = y * symbol.width + skipped;
+        data.set(symbol.data.subarray(from, from + width), y * width);
+      }
+      const image = { data, width, height: symbol.height };
+      expect(decode(`pzn`, image)).toBe(`12345678`);
     }
-    const image = { data, width, height: symbol.height };
-    expect(decode(`pzn`, image)).toBe(`12345678`);
-  });
+  );
 });
 
 describe(`medicine numbers beside other Code 39s`, () => {
