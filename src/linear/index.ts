@@ -32,9 +32,11 @@ export { composeLinearDecoder } from "./compose.js";
 export type { ComposeOptions, SweepOptions } from "./compose.js";
 export { codabar } from "./symbologies/codabar.js";
 export type { CodabarOptions } from "./symbologies/codabar.js";
+export { code11 } from "./symbologies/code-11.js";
+export type { Code11Options } from "./symbologies/code-11.js";
 export { code128 } from "./symbologies/code-128.js";
 export { code39 } from "./symbologies/code-39.js";
-export type { Code39Options } from "./symbologies/code-39.js";
+export type { Code39Format, Code39Options } from "./symbologies/code-39.js";
 export { code93 } from "./symbologies/code-93.js";
 export { databar } from "./symbologies/databar.js";
 export { databarExpanded } from "./symbologies/databar-expanded.js";
@@ -43,6 +45,10 @@ export { eanUpc } from "./symbologies/ean-upc.js";
 export type { EanUpcFormat, EanUpcOptions } from "./symbologies/ean-upc.js";
 export { itf } from "./symbologies/itf.js";
 export type { ItfOptions } from "./symbologies/itf.js";
+export { msi } from "./symbologies/msi.js";
+export type { MsiCheck, MsiOptions } from "./symbologies/msi.js";
+export { telepen } from "./symbologies/telepen.js";
+export type { TelepenOptions } from "./symbologies/telepen.js";
 export type {
   PixelLine,
   ScanRow,

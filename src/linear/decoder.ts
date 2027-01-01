@@ -7,14 +7,21 @@
 import type { BarcodeFormat, DecodedSymbol, GrayImage } from "../types.js";
 import { composeLinearDecoder, type SweepOptions } from "./compose.js";
 import { codabar, type CodabarOptions } from "./symbologies/codabar.js";
+import { code11, type Code11Options } from "./symbologies/code-11.js";
 import { code128 } from "./symbologies/code-128.js";
-import { code39, type Code39Options } from "./symbologies/code-39.js";
+import {
+  code39,
+  type Code39Format,
+  type Code39Options
+} from "./symbologies/code-39.js";
 import { code93 } from "./symbologies/code-93.js";
 import { databar } from "./symbologies/databar.js";
 import { databarExpanded } from "./symbologies/databar-expanded.js";
 import { databarLimited } from "./symbologies/databar-limited.js";
 import { eanUpc, type EanUpcFormat } from "./symbologies/ean-upc.js";
 import { itf, type ItfOptions } from "./symbologies/itf.js";
+import { msi, type MsiOptions } from "./symbologies/msi.js";
+import { telepen, type TelepenOptions } from "./symbologies/telepen.js";
 import type { Symbology } from "./symbology.js";
 
 /** Options for {@link createLinearDecoder}. */
@@ -29,10 +36,16 @@ export interface LinearDecoderOptions extends SweepOptions {
   formats?: readonly BarcodeFormat[];
   /** How to read `itf`: which lengths, and whether the check digit is required. */
   itf?: ItfOptions;
-  /** How to read `code_39`: whether there is a check character, and whether it spells full ASCII. */
-  code39?: Code39Options;
+  /** How to read `code_39`: whether there is a check character, and whether it spells full ASCII. `code_32` and `pzn` are named in `formats`. */
+  code39?: Omit<Code39Options, "formats">;
   /** How to read `codabar`: whether to keep the start and stop letters. */
   codabar?: CodabarOptions;
+  /** How to read `code_11`: how many check characters there are. */
+  code11?: Code11Options;
+  /** How to read `msi`: which check digits there are. */
+  msi?: MsiOptions;
+  /** How to read `telepen`: whether it holds text or numbers. */
+  telepen?: TelepenOptions;
 }
 
 const EAN_UPC: ReadonlySet<BarcodeFormat> = /* @__PURE__ */ new Set([
@@ -40,6 +53,12 @@ const EAN_UPC: ReadonlySet<BarcodeFormat> = /* @__PURE__ */ new Set([
   `ean_8`,
   `upc_a`,
   `upc_e`
+]);
+
+const CODE_39: ReadonlySet<BarcodeFormat> = /* @__PURE__ */ new Set([
+  `code_39`,
+  `code_32`,
+  `pzn`
 ]);
 
 /**
@@ -52,12 +71,18 @@ export const createLinearDecoder = ({
   itf: itfOptions,
   code39: code39Options,
   codabar: codabarOptions,
+  code11: code11Options,
+  msi: msiOptions,
+  telepen: telepenOptions,
   ...sweep
 }: LinearDecoderOptions = {}): {
   decode(image: GrayImage): DecodedSymbol | null;
 } => {
   const products = formats.filter((format): format is EanUpcFormat =>
     EAN_UPC.has(format)
+  );
+  const labels = formats.filter((format): format is Code39Format =>
+    CODE_39.has(format)
   );
 
   const others = new Map<BarcodeFormat, () => Symbology>([
@@ -67,13 +92,20 @@ export const createLinearDecoder = ({
     [`databar_limited`, databarLimited],
     [`code_93`, code93],
     [`itf`, () => itf(itfOptions)],
-    [`code_39`, () => code39(code39Options)],
-    [`codabar`, () => codabar(codabarOptions)]
+    // One reader under three names, so it goes by whichever of them was given.
+    [
+      labels[0] ?? `code_39`,
+      () => code39({ ...code39Options, formats: labels })
+    ],
+    [`codabar`, () => codabar(codabarOptions)],
+    [`code_11`, () => code11(code11Options)],
+    [`msi`, () => msi(msiOptions)],
+    [`telepen`, () => telepen(telepenOptions)]
   ]);
 
   // A name nothing here reads would otherwise be a decoder that never finds anything, with no sign of why.
   for (const format of formats) {
-    if (!EAN_UPC.has(format) && !others.has(format)) {
+    if (!EAN_UPC.has(format) && !CODE_39.has(format) && !others.has(format)) {
       throw new RangeError(
         `handoku: the linear decoder does not read ${format}`
       );

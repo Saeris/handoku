@@ -20,6 +20,7 @@ import {
   expandUpcE
 } from "../linear/patterns.js";
 import type { BarcodeFormat, GrayImage } from "../types.js";
+import { encodeLinear } from "./helpers/bwip.js";
 import { randoms, renderWidths, widthsOf } from "./helpers/linear.js";
 
 /** Clear space on either side of every picture here, in modules. */
@@ -150,6 +151,37 @@ const SOURCES: Readonly<
     const digits = withCheck([Math.floor(next() * 2), ...numbers(next, 12)]);
     const text = digits.join(``);
     return [encodeGS1DataBarLimited(text).slice(0, 45), text];
+  },
+  code_11: (next) => {
+    const text = numbers(next, 4 + Math.floor(next() * 12)).join(``);
+    return [encodeLinear(`code11`, text, { includecheck: true }), text];
+  },
+  msi: (next) => {
+    const text = numbers(next, 3 + Math.floor(next() * 12)).join(``);
+    const options = { includecheck: true, checktype: `mod10` };
+    return [encodeLinear(`msi`, text, options), text];
+  },
+  telepen: (next) => {
+    const text = letters(next, 1 + Math.floor(next() * 12), 95);
+    return [encodeLinear(`telepen`, text), text];
+  },
+  code_32: (next) => {
+    const digits = numbers(next, 8);
+    let sum = 0;
+    for (const [i, digit] of digits.entries()) {
+      sum += i % 2 === 0 ? digit : 2 * digit - (digit > 4 ? 9 : 0);
+    }
+    const text = digits.join(``);
+    return [encodeLinear(`code32`, text), `A${text}${sum % 10}`];
+  },
+  pzn: (next) => {
+    // The last digit for a check that is never ten.
+    const digits = [...numbers(next, 6), 0];
+    const weighed = digits.reduce((sum, digit, i) => sum + digit * (i + 1), 0);
+    digits[6] = weighed % 11 === 10 ? 1 : 0;
+    const text = digits.join(``);
+    const check = (weighed + 7 * digits[6]) % 11;
+    return [encodeLinear(`pzn`, text, { pzn8: true }), `${text}${check}`];
   }
 };
 
@@ -171,7 +203,7 @@ const DECODERS = [
 /**
  * Each picked because the decoder got a frame of it wrong when the edge of the frame still counted as clear space.
  *
- * All but `upc_e`: in a hundred seeds nothing read a piece of one as something else, being the shortest symbol there is. The two after `databar` are later than that, and theirs are any.
+ * All but `upc_e`: in a hundred seeds nothing read a piece of one as something else, being the shortest symbol there is. The ones after `databar` are later than that, and theirs are any.
  */
 const SEEDS: Readonly<Record<keyof typeof SOURCES, number>> = {
   ean_13: 2,
@@ -185,7 +217,12 @@ const SEEDS: Readonly<Record<keyof typeof SOURCES, number>> = {
   itf: 212,
   databar: 42,
   databar_expanded: 1,
-  databar_limited: 1
+  databar_limited: 1,
+  code_11: 1,
+  msi: 1,
+  telepen: 1,
+  code_32: 1,
+  pzn: 1
 };
 
 describe(`a symbol held too close to fit the frame`, () => {
