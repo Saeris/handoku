@@ -263,12 +263,17 @@ Three formats are on by default. The rest are asked for by name, because each on
 | `code_93`          | logistics, electronics                                                            | opt in  | two check characters, one in 47 each                                                     |
 | `code_39`          | asset tags, automotive, defence                                                   | opt in  | nothing, unless you say there is a check character                                       |
 | `codabar`          | libraries, blood banks, airbills                                                  | opt in  | nothing                                                                                  |
+| `telepen`          | libraries, mostly in the United Kingdom                                           | opt in  | a check character, one in 127; tried on made-up symbols and four pictures only           |
+| `code_11`          | telephone equipment                                                               | opt in  | one or two check characters, one in 11 each; tried on made-up symbols only               |
+| `msi`              | shelf labels, stock boxes                                                         | opt in  | a check digit, one in ten; tried on made-up symbols only                                 |
+| `code_32`          | medicine in Italy                                                                 | opt in  | a check digit in a Code 39; tried on made-up symbols and one picture only                |
+| `pzn`              | medicine in Germany                                                               | opt in  | a check digit in a Code 39; tried on made-up symbols and one picture only                |
 
 ```ts
 createLinearDecoder({ formats: ["ean_13", "upc_a", "code_128"] });
 ```
 
-Not read: the two- and five-digit supplements beside magazine and book codes. A UPC-E comes back as the twelve digits it stands for rather than the ones printed. `databar` and `databar_limited` come back as a fourteen-digit GTIN. The W3C `BarcodeDetector` has no names for the DataBars. The three here are this library's own choice, and a symbol printed on several rows has the name of the same symbol on one.
+Not read: the two- and five-digit supplements beside magazine and book codes. A UPC-E comes back as the twelve digits it stands for rather than the ones printed. `databar` and `databar_limited` come back as a fourteen-digit GTIN. The W3C `BarcodeDetector` has no names for the DataBars. The three here are this library's own choice, and a symbol printed on several rows has the name of the same symbol on one. It has none for the last five in the table either. Pharmacode, the bars on medicine cartons that packing machines read, is not read: it has no start, no stop and no check, and is another number from the other end.
 
 **The whole symbol has to be in the picture, with some clear space at both ends.** Less than its specification asks for is enough, from two and a half times the narrowest bar for an EAN-13 to about six for an ITF. The edge of the frame does not count as clear space: the middle of a UPC-A held too close is a valid EAN-8, so a symbol that touches the edge is not read. If you crop to a guide box before decoding, leave a margin. `databar` and `databar_expanded` have no clear space by design and are the exception. `databar_limited` needs four and a half modules of it on its right, and on its left two from other print or one from the edge of the picture. The bars have to fit it closely as well, because it has no pattern of its own to be known by.
 
@@ -317,9 +322,42 @@ createLinearDecoder({
 
 ITF has no way to notice that it read half of a longer code, which is why it takes lengths. Name the ones you print.
 
+### Code 11, MSI and Telepen
+
+Three older codes whose labels do not say how they were made, so say it. For an MSI you have to:
+
+```ts
+createLinearDecoder({
+  formats: ["code_11", "msi", "telepen"],
+  code11: { checkCharacters: 2, lengths: [6, 10] }, // both can be left out
+  msi: { lengths: [8], checkDigits: "mod_10" }, // one check digit, modulo 10, is the default
+  telepen: { numeric: true } // two digits to a character; text by default
+});
+```
+
+**`code_11`** holds digits and dashes, and its `value` leaves the check characters out. Left to itself the reader takes one for a symbol with up to ten characters of data and two for a longer one, as most printers do. Some print two on every symbol, and a short one of those is also a right symbol with one. So a short symbol that could be either is not read until `checkCharacters` says which, and by chance that is also one in eleven of the short ones with one. A long one that was printed with a single check character is refused, or about one time in a hundred comes back without its last character: `checkCharacters: 1` is what those need. In made-up pictures with a reflection at one end, three readings were wrong beside 3,395 right ones, as `979` for `9796`. So name `lengths`, in characters without the checks, where you know them: a part of a label is then only taken for one of those. It does not help where a digit itself is misread, as happened once in 3,197 readings of that kind.
+
+**`msi`** holds digits, and its `value` leaves the check digits out. `lengths` says how many digits a value may have, and asking for `msi` without it throws. An MSI has no way to notice that it read a part of a longer one: where a label is covered or washed out at one end, what is left is a shorter MSI, and one in ten of those has a right check digit. With one length named that cannot happen. With several, one of them can still be a part of another. With 6, 8 and 12 named, about one label in 900 that had one end covered came back as a shorter one, and with a reflection at one end about one reading in 56 was wrong. So name as few as you can.
+
+Its check digits are `mod_10` unless you name `mod_10_10`, `mod_11`, `mod_11_10`, `ncr_mod_11` or `ncr_mod_11_10`, and a label does not say which it has. What comes of naming the wrong one depends on it. `mod_10_10`, `mod_11_10` and `ncr_mod_11_10` end in a digit modulo 10 as well, so read as `mod_10` they nearly always come back, with their other check digit on the end. Of labels with `mod_11` or `ncr_mod_11` about one in a hundred does, and of labels with no check digit at all about one in ten, without its last digit. All of those values are a digit longer or shorter than they should be, so a single length in `lengths` stops them too. There is no option to read labels without a check digit, because nothing would tell a right number from a wrong one.
+
+**`telepen`** holds any ASCII text. A number packed two digits to a character looks the same as text, so without `numeric` the number 1234 comes back as `'=`. The newer start characters that do say which it is are read as they say. `symbologyIdentifier` is `]B0` for text, `]B1` for numbers, and `]B2` or `]B4` for a symbol with both.
+
+### Medicine numbers in a Code 39
+
+`code_32` is the Italian Pharmacode and `pzn` the German Pharmazentralnummer, of seven digits or eight. Both are printed as a Code 39 with a check digit in it. Ask for them by name and the number comes back as it is printed under the bars:
+
+```ts
+createLinearDecoder({ formats: ["code_39", "code_32", "pzn"] });
+// { format: "code_32", value: "A123456788" }, where the Code 39 says 3PRM8N
+// { format: "pzn", value: "12345678" }, where the Code 39 says -12345678
+```
+
+With `code_39` beside them every other Code 39 is returned as well, under that name. Without it nothing else is. Only the check digit tells these from any other Code 39 written the same way, so about one in ten of those with six digits and consonants, or a dash and seven or eight digits, is taken for a medicine. Ask for them where medicine is expected. They need clear space of six times the narrowest bar at both ends, which is more than a plain `code_39` does.
+
 ### Shipping only what you use
 
-`createLinearDecoder` takes names, so every symbology comes with it: 39 kB minified, 17 kB gzipped. If you know the formats when you build, pass the symbologies themselves and a bundler leaves out the others:
+`createLinearDecoder` takes names, so every symbology comes with it: 46 kB minified, 19 kB gzipped. If you know the formats when you build, pass the symbologies themselves and a bundler leaves out the others:
 
 ```ts
 import { code128, composeLinearDecoder, eanUpc } from "@saeris/handoku/linear";
@@ -377,6 +415,8 @@ The `itf` row accepts every even length from 6 to 20. Only a few of those images
 
 The DataBar rows mix pictures that were worked on with pictures kept apart. Of pictures not used while writing the reader, counted once, 14 of 29 `databar` and 85 of 89 `databar_expanded` were read and none wrongly; many of the others were. Most of those 29 are of one set, `rss14-2`, that an earlier reader had been scored on before. The two pictures of a `databar_limited` are no test of that kind. Both were refused at first, the reason was known when the rule behind it was changed, and what else is known about that format comes from symbols that were made up.
 
+**No photograph is behind `code_11`, `msi`, `telepen`, `code_32` and `pzn`.** None of a `code_11` was found. The others have been tried on a few pictures by other people, drawn by a program or taken off a page: 3 of 4 `telepen`, the one `code_32`, the one `pzn` and 143 of 268 `msi` were read, and none wrongly. What else is known of them is from symbols that were made up, and is in [plan/linear-older-codes.md](plan/linear-older-codes.md).
+
 Every format was also run over all 2,984 images in the three collections, QR photographs and other barcodes included. **None of them reported a code that was not there.**
 
 Symbols cut by the edge of the frame were tested apart, because hardly any photograph has one. Of 40 million made up in the formats other than `databar_expanded` and `databar_limited`, and cut at one end or both, none was read as something it was not. Nor was any of 14 million in all twelve formats, 1.2 million of each. A symbol whose two ends are covered by something light is another matter: what is left can be another valid symbol, exactly, and a UPC-A came back as an `ean_8` once in 7,500 of those. With `databar_limited` asked for, an EAN-13 or a UPC-A came back as one 3 times in 1.2 million.
@@ -410,11 +450,11 @@ A check digit passes one wrong reading in ten. A real barcode is many pixels tal
 
 It is two and not more because each row now has to vouch for itself first: every digit has to fit, and to fit clearly better than the next number that could be meant. Rows are no substitute for that. In a small or compressed picture neighbouring rows are alike to the pixel, and agree on a wrong number as readily as on a right one.
 
-`ean_8`, `upc_e`, `code_128`, `code_93` and the DataBars need twice as many rows, and `itf`, `code_39` and `codabar` four times as many: they have less to vouch for them, or have not been shown to do with fewer. Lower `agreement` only where a wrong answer costs nothing.
+`ean_8`, `upc_e`, `code_128`, `code_93`, `telepen` and the DataBars need twice as many rows, and `itf`, `code_39`, `codabar`, `code_11`, `msi`, `code_32` and `pzn` four times as many: they have less to vouch for them, or have not been shown to do with fewer. Lower `agreement` only where a wrong answer costs nothing.
 
 ### Time
 
-`timeBudgetMs` is 120 by default and is a limit: the decoder checks it on every row and while it prepares a pass. On a desktop it stopped within 4 ms of it on pictures of twelve megapixels made up to be slow, and within 16 ms on lines of 120,000 pixels. The first pictures a program decodes can take longer, by 14 ms at the most that was seen, and one run in 1,400 ran over by 56. `0` means no limit. A frame with no barcode in it takes about 40 ms on a desktop, with all the formats or with three.
+`timeBudgetMs` is 120 by default and is a limit: the decoder checks it on every row and while it prepares a pass. On a desktop it stopped within 4 ms of it on pictures of twelve megapixels made up to be slow. Very long lines take longer, because a row is read to its end: on lines of 120,000 pixels it ran over by up to 35 ms with the three default formats and by up to 40 with all of them, and on lines of a million by up to 9 and 191. The first pictures a program decodes can take longer, by 14 ms at the most that was seen, and one run in 1,400 ran over by 56. `0` means no limit. A frame with no barcode in it takes about 40 ms on a desktop with three formats and about 60 with all of them.
 
 At 120 ms on that desktop nothing is lost from the table above with eight photographs decoding at once, and two of ArTe-Lab are with sixteen. A phone is several times slower, so in a worker, where a slow frame does not stall the preview, give it 500.
 
@@ -427,6 +467,7 @@ yarn bench:linear-cost # time per frame
 yarn bench:cropped     # cut, covered and very small symbols, made up
 yarn bench:blurred     # small symbols out of focus, made up
 yarn bench:stacked     # sheets of stacked DataBars, made up
+yarn corpus:dynamsoft  # fetch drawn symbols, for the MSI in bench:linear
 yarn corpus:deal       # fetch the DEAL photographs, for a check nothing is tuned on
 yarn bench:deal        # score them
 ```
@@ -1113,7 +1154,7 @@ yarn corpus:maxicode  # photographs of parcel labels (~290 MB, CC BY 4.0)
 yarn corpus:hanxin    # seven drawings of Han Xin symbols (~0.2 MB, MIT)
 ```
 
-The design and coverage notes are in [`plan/`](plan): [the QR decoder's design](plan/qr-decoder.md), [QR coverage](plan/qr-coverage.md), [linear coverage](plan/linear-coverage.md), [Data Matrix](plan/data-matrix.md), [Aztec](plan/aztec.md), [Micro QR](plan/micro-qr.md), [rMQR](plan/rmqr.md), [PDF417](plan/pdf417.md), [MicroPDF417](plan/micropdf417.md), [MaxiCode](plan/maxicode.md), [Han Xin Code](plan/han-xin.md) and [the method](plan/method.md).
+The design and coverage notes are in [`plan/`](plan): [the QR decoder's design](plan/qr-decoder.md), [QR coverage](plan/qr-coverage.md), [linear coverage](plan/linear-coverage.md), [Code 11, MSI, Telepen and the medicine numbers](plan/linear-older-codes.md), [Data Matrix](plan/data-matrix.md), [Aztec](plan/aztec.md), [Micro QR](plan/micro-qr.md), [rMQR](plan/rmqr.md), [PDF417](plan/pdf417.md), [MicroPDF417](plan/micropdf417.md), [MaxiCode](plan/maxicode.md), [Han Xin Code](plan/han-xin.md) and [the method](plan/method.md).
 
 ## 🥂 License
 

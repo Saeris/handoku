@@ -53,7 +53,7 @@ export interface Point {
  * lookup against a product database wants to know it has a GTIN-12 rather than
  * a GTIN-13.
  *
- * The three `databar` names are this package's own, because the BarcodeDetector specification has none for them. There are no others for the stacked kinds: a symbol printed on several rows has the name of the same symbol on one. `micro_qr_code`, `rm_qr_code` and `maxi_code` are not in the specification either, and are what the ZXing-based polyfills of that API use. `micro_pdf417` and `han_xin` are not in it either, and are spelled like those.
+ * The three `databar` names are this package's own, because the BarcodeDetector specification has none for them. There are no others for the stacked kinds: a symbol printed on several rows has the name of the same symbol on one. `micro_qr_code`, `rm_qr_code` and `maxi_code` are not in the specification either, and are what the ZXing-based polyfills of that API use. `micro_pdf417` and `han_xin` are not in it either, and are spelled like those. Nor are `code_11`, `msi`, `telepen`, `code_32` and `pzn`. The last two are numbers printed as a Code 39, and have names because what comes back is the number and not what the Code 39 says.
  */
 export type BarcodeFormat =
   | `qr_code`
@@ -76,7 +76,12 @@ export type BarcodeFormat =
   | `itf`
   | `databar`
   | `databar_expanded`
-  | `databar_limited`;
+  | `databar_limited`
+  | `code_11`
+  | `msi`
+  | `telepen`
+  | `code_32`
+  | `pzn`;
 
 /** The data modes a QR symbol's payload is built from: the four of ISO/IEC 18004, and the Chinese mode of GB/T 18284. */
 export type QrMode = `numeric` | `alphanumeric` | `byte` | `kanji` | `hanzi`;

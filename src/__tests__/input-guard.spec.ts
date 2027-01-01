@@ -26,6 +26,14 @@ const image = (length: number, width: number, height: number): GrayImage => ({
 const ENTRIES: readonly [string, (input: GrayImage) => unknown][] = [
   [`QR decoder`, (input) => createQrDecoder().decode(input)],
   [`linear decoder`, (input) => createLinearDecoder().decode(input)],
+  [
+    `linear decoder asked for other formats`,
+    (input) =>
+      createLinearDecoder({
+        formats: [`code_11`, `msi`, `telepen`, `code_32`, `pzn`],
+        msi: { lengths: [8] }
+      }).decode(input)
+  ],
   [`MicroPDF417 decoder`, (input) => createMicroPdf417Decoder().decode(input)],
   [`Han Xin decoder`, (input) => createHanXinDecoder().decode(input)],
   [`progressive scanner`, (input) => createProgressiveScanner().scan(input)]

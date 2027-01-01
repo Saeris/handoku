@@ -21,9 +21,10 @@
  *   node bench/symbologies.mjs --sample 500          only so many images, the same ones every time
  *   node bench/symbologies.mjs --workers 4           on so many threads, 16 at most
  *
- * `yarn corpus:blackbox` fetches the per-symbology sets. The QR and ArTe-Lab corpora are used as well when they are there.
+ * `yarn corpus:blackbox` fetches the per-symbology sets. The QR and ArTe-Lab corpora are used as well when they are there, and for `msi` what `yarn corpus:dynamsoft` fetches.
  */
 
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readFile, readdir } from "node:fs/promises";
 import { availableParallelism, constants, setPriority } from "node:os";
@@ -57,7 +58,13 @@ const FORMATS = [
   `code_93`,
   `databar`,
   `databar_expanded`,
-  `databar_limited`
+  `databar_limited`,
+  `code_11`,
+  `msi`,
+  `telepen`,
+  `telepen:numeric`,
+  `code_32`,
+  `pzn`
 ];
 
 /** The EAN/UPC names are one symbology, so an image of one legitimately answers a request for another. */
@@ -74,13 +81,16 @@ const VARIANTS = {
   },
   "itf:4": { itf: { lengths: [4], checkDigit: false } },
   "code_39:ascii": { code39: { fullAscii: true } },
-  "code_39:check": { code39: { checkCharacter: true } }
+  "code_39:check": { code39: { checkCharacter: true } },
+  "telepen:numeric": { telepen: { numeric: true } },
+  // It is not read without. Dynamsoft's are of 8 to 11 digits, and a few more lengths are as many more ways to be wrong.
+  msi: { msi: { lengths: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16] } }
 };
 
 /** Images whose recorded value is one reading of a Code 39 among several, scored only under the options that ask for it. */
 const INTERPRETED = [
   [/^zxing(?:-cpp\/code39ext-1|\/code39-2)\//, `code_39:ascii`],
-  // Code 32: a Code 39 whose six characters are a number in base 32.
+  // Code 32: a Code 39 whose six characters are a number in base 32. It is scored under its own name, see MEDICINE.
   [/^zxing-cpp\/code39-1\/code32/, null]
 ];
 
@@ -101,6 +111,7 @@ const FOLDERS = [
   [/^code93-/, `code_93`],
   [/^(?:rss14-|databar(?:Omni|Stk)-)/, `databar`],
   [/^databarltd-/, `databar_limited`],
+  [/^telepen-/, `telepen`],
   [/^(?:rssexpanded(?:stacked)?-|databarExp(?:Stk)?-)/, `databar_expanded`]
 ];
 
@@ -119,8 +130,22 @@ const HELD_OUT = {
     `zxing-cpp/databarExpStk-1`
   ],
   // All there is of it. The reader was written against encoders.
-  databar_limited: [`zxing-cpp/databarltd-1`]
+  databar_limited: [`zxing-cpp/databarltd-1`],
+  // Half of them, by their names. They are drawn and then spoilt, not photographed.
+  msi: [`dynamsoft/msi-held-out`],
+  // All there is of these too. There are no pictures of a Code 11.
+  telepen: [`zxing-cpp/telepen-1`],
+  code_32: [`zxing-cpp/medicine`],
+  pzn: [`zxing-cpp/medicine`]
 };
+
+/** The pictures of a Code 39 that is a medicine number, which are scored under both names: as what it says in the folder it is in, and as the number in a set of their own. */
+const MEDICINE = [
+  [/^zxing-cpp\/code39-1\/code32/, `code_32`],
+  [/^zxing-cpp\/code39-1\/pzn/, `pzn`]
+];
+const medicineIn = (where) =>
+  MEDICINE.find(([pattern]) => pattern.test(where))?.[1];
 
 /**
  * Symbols that are in a picture without its corpus saying so, each checked by eye.
@@ -170,6 +195,8 @@ const normalise = (format, text) => {
   }
   // One project reports the start and stop letters and the other does not.
   if (format === `codabar`) return text.replaceAll(/^[A-D]|[A-D]$/g, ``);
+  // One project leaves the dash on, which is what every one of them starts with.
+  if (format === `pzn`) return text.replace(/^-/, ``);
   if (format === `databar` || format === `databar_limited`) {
     return text.replace(/^01(?=\d{14}$)/, ``);
   }
@@ -208,7 +235,8 @@ const truthFor = async (directory, file) => {
   return null;
 };
 
-const collect = async () => {
+/** Every picture there is. The drawn ones of an MSI only when it is asked for, so that the other formats are run over what they always were. */
+const collect = async (wanted) => {
   const entries = [];
 
   for (const source of [`zxing`, `zxing-cpp`]) {
@@ -225,6 +253,14 @@ const collect = async () => {
           path: join(directory, file),
           format: format ?? null,
           expected: format ? await truthFor(directory, file) : null
+        });
+        const medicine = medicineIn(`${source}/${folder}/${file}`);
+        if (medicine === undefined) continue;
+        entries.push({
+          set: `zxing-cpp/medicine`,
+          path: join(directory, file),
+          format: medicine,
+          expected: await truthFor(directory, file)
         });
       }
     }
@@ -262,6 +298,23 @@ const collect = async () => {
     }
   }
 
+  const drawn = join(CORPUS, `dynamsoft`);
+  if (wanted.includes(`msi`) && existsSync(drawn)) {
+    const manifest = await readFile(join(drawn, `manifest.jsonl`), `utf8`);
+    for (const line of manifest.trim().split(`\n`)) {
+      const { relative_path: file, ground_truth: truth } = JSON.parse(line);
+      if (truth.length !== 1 || truth[0].format !== `MSI_CODE`) continue;
+      const [first] = createHash(`sha256`).update(file).digest();
+      entries.push({
+        set: `dynamsoft/msi-${first % 2 === 0 ? `tune` : `held-out`}`,
+        path: join(drawn, file),
+        format: `msi`,
+        // It records the check digit with the rest, and that is taken off what is read.
+        expected: truth[0].text.slice(0, -1)
+      });
+    }
+  }
+
   return entries;
 };
 
@@ -282,14 +335,14 @@ if (isMainThread) {
   const heldOut = args.includes(`--held-out`);
   const sample = Number(option(`sample`, `0`));
 
-  let entries = await collect();
-  if (args.includes(`--own`)) {
-    const own = new Set(formats.map(baseOf));
-    entries = entries.filter(({ format }) => own.has(format));
-  }
+  let entries = await collect(formats.map(baseOf));
   if (!entries.some(({ set }) => set.startsWith(`zxing`))) {
     console.error(`No black-box sets: run \`yarn corpus:blackbox\` first.`);
     process.exit(1);
+  }
+  if (args.includes(`--own`)) {
+    const own = new Set(formats.map(baseOf));
+    entries = entries.filter(({ format }) => own.has(format));
   }
 
   const runs = together ? [formats] : formats.map((format) => [format]);
@@ -359,6 +412,17 @@ if (isMainThread) {
         run.length === 1 ? run[0] : run.find((name) => baseOf(name) === format);
       const where = relative(CORPUS, entry.path).replaceAll(`\\`, `/`);
 
+      if (entry.format === `msi` && !formatsAsked.includes(`msi`)) continue;
+
+      // Its other name, which is not what this run asks about.
+      const medicine = medicineIn(where);
+      if (
+        medicine !== undefined &&
+        formatsAsked.includes(medicine) !== (entry.format === medicine)
+      ) {
+        continue;
+      }
+
       const present = read !== null && ALSO_PRESENT.get(where) === read.value;
 
       if (!asked(formatsAsked)) {
@@ -373,7 +437,13 @@ if (isMainThread) {
 
       // UPC-A images asked for as EAN-13 only: not this run's to read, but a wrong answer still counts.
       const interpreted = INTERPRETED.find(([pattern]) => pattern.test(where));
-      if (interpreted && !run.includes(interpreted[1])) continue;
+      if (
+        interpreted &&
+        entry.format === `code_39` &&
+        !run.includes(interpreted[1])
+      ) {
+        continue;
+      }
 
       const own = formatsAsked.includes(entry.format);
       const right =

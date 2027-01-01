@@ -29,7 +29,7 @@ export interface SweepOptions {
   /**
    * Milliseconds to spend before giving up, or `0` for no limit.
    *
-   * It is checked after every row read and every eight rows of pixels prepared, so it can only be overrun by one of those, and a budget bounds the time taken, not just the work started. How long one takes depends on how wide the image is. On a desktop, pictures of twelve megapixels made up to be slow ran over by up to 4 milliseconds and lines of 120,000 pixels by up to 16. The first images a program decodes can take longer, by 14 in the worst case seen, and one run in 1,400 ran over by 56 for no reason that was found.
+   * It is checked after every row read and every eight rows of pixels prepared, so it can only be overrun by one of those, and a budget bounds the time taken, not just the work started. How long one takes depends on how wide the image is. On a desktop, pictures of twelve megapixels made up to be slow ran over by up to 4 milliseconds and lines of 120,000 pixels by up to 35. The first images a program decodes can take longer, by 14 in the worst case seen, and one run in 1,400 ran over by 56 for no reason that was found.
    */
   timeBudgetMs?: number;
 

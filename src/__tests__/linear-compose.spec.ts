@@ -22,6 +22,7 @@ import { code128 } from "../linear/symbologies/code-128.js";
 import { eanUpc } from "../linear/symbologies/ean-upc.js";
 import type { Symbology, SymbologyMatch } from "../linear/symbology.js";
 import type { BarcodeFormat, GrayImage } from "../types.js";
+import { encodeLinear } from "./helpers/bwip.js";
 import {
   noise,
   place,
@@ -70,7 +71,15 @@ const SAMPLES: readonly (readonly [BarcodeFormat, readonly number[]])[] = [
   [`code_93`, encodeCode93(`WHERE`)],
   [`databar`, encodeGS1DataBarOmni(`2001234567890`)],
   [`databar_expanded`, encodeGS1DataBarExpanded(`(10)WHERE`)],
-  [`databar_limited`, encodeGS1DataBarLimited(`0950110153000`).slice(0, 45)]
+  [`databar_limited`, encodeGS1DataBarLimited(`0950110153000`).slice(0, 45)],
+  [`code_11`, encodeLinear(`code11`, `12345678901`, { includecheck: true })],
+  [
+    `msi`,
+    encodeLinear(`msi`, `1234567`, { includecheck: true, checktype: `mod10` })
+  ],
+  [`telepen`, encodeLinear(`telepen`, `WHERE`)],
+  [`code_32`, encodeLinear(`code32`, `12345678`)],
+  [`pzn`, encodeLinear(`pzn`, `1234567`, { pzn8: true })]
 ];
 
 /** The fastest of several attempts, so that a machine busy with something else does not fail a timing test. */
@@ -195,7 +204,12 @@ describe(`agreement`, () => {
     [`databar_limited`, 2],
     [`itf`, 4],
     [`code_39`, 4],
-    [`codabar`, 4]
+    [`codabar`, 4],
+    [`code_11`, 4],
+    [`msi`, 4],
+    [`telepen`, 2],
+    [`code_32`, 4],
+    [`pzn`, 4]
   ]);
 
   it.each(SAMPLES)(
@@ -206,7 +220,8 @@ describe(`agreement`, () => {
       const decoder = createLinearDecoder({
         timeBudgetMs: 0,
         agreement: 5,
-        formats: [format]
+        formats: [format],
+        msi: { lengths: [7] }
       });
       expect(decoder.decode(glimpsed(widths, rows))?.format).toBe(format);
       expect(decoder.decode(glimpsed(widths, rows - 1))).toBeNull();
@@ -419,7 +434,8 @@ describe(`where a symbol is`, () => {
       };
       const decoder = createLinearDecoder({
         timeBudgetMs: 0,
-        formats: [format]
+        formats: [format],
+        msi: { lengths: [7] }
       });
 
       for (const turn of [0, 90, 180, 270]) {

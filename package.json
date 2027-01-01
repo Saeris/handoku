@@ -30,6 +30,9 @@
     "codabar",
     "code-93",
     "gs1-databar",
+    "code-11",
+    "msi",
+    "telepen",
     "decoder",
     "zero-dependency"
   ],
