@@ -29,6 +29,7 @@ export const eciCharset = (eci: number): string | undefined => {
     // GB 18030 is a superset of GB 2312 and GBK, so one decoder serves all three.
     29: `gb18030`,
     30: `euc-kr`,
+    31: `gb18030`,
     32: `gb18030`,
     33: `utf-16le`,
     34: `utf-32be`,
@@ -85,7 +86,7 @@ const isC1 = (byte: number): boolean => byte >= 0x80 && byte <= 0x9f;
  *
  * Small-ICU and polyfilled runtimes differ in how they fail: some throw for the label, some accept it and decode as UTF-8 regardless. Both are caught here, and Shift JIS, which Kanji mode depends on, is also made to decode a known character.
  */
-const strictDecoder = (label: string): TextDecoder | null => {
+export const strictDecoder = (label: string): TextDecoder | null => {
   try {
     const decoder = new TextDecoder(label, { fatal: true });
     if (decoder.encoding === `utf-8`) return null;
