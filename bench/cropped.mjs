@@ -7,11 +7,14 @@
  *
  * Last come rows with no symbol in them: runs of any width, runs of two widths, combs, which are what fences and rulers look like, and grain. All have clear space beside them, which is the worst case.
  *
+ * An MSI has to be told its lengths. Here they are 6, 8 and 12 digits, and its symbols are of those, so that a piece of one can be another that was asked for.
+ *
  * Usage:
  *   node bench/cropped.mjs                    200,000 symbols of each format, each way
  *   node bench/cropped.mjs --count 1000000    more of them
  *   node bench/cropped.mjs --dist <path>      another build, to compare
  *   node bench/cropped.mjs --seed 2           others
+ *   node bench/cropped.mjs --only "end covered"   the ways whose name has that in it
  *
  * Symbols are drawn at one to six pixels per module, with bars up to a quarter of a module too wide or too narrow, from a fixed seed.
  */
@@ -40,7 +43,7 @@ import {
   encodeUPCE
 } from "etiket";
 
-import { raw } from "./bwip.mjs";
+import { MSI_LENGTHS, raw } from "./bwip.mjs";
 import { elementsFrom, runTogether, written } from "./gs1.mjs";
 
 const QUIET = 10;
@@ -65,6 +68,9 @@ const CUTS = {
     ...CUTS["both ends out of the frame"](next),
     true
   ],
+  // A finger, a fold of the wrapping or a second label over one end, and the other as it was printed.
+  "first end covered": (next) => [0.05 + 0.75 * next(), null, true],
+  "last end covered": (next) => [null, 0.95 - 0.75 * next(), true],
   whole: () => [null, null],
   "no symbol at all": () => [null, null]
 };
@@ -119,7 +125,7 @@ const sourcesFor = (next, checkDigit) => {
       return [raw(`code11`, text, { includecheck: true }), text];
     },
     msi: () => {
-      const text = digits(4 + below(12));
+      const text = digits(MSI_LENGTHS[below(MSI_LENGTHS.length)]);
       const options = { includecheck: true, checktype: `mod10` };
       return [raw(`msi`, text, options), text];
     },
@@ -258,6 +264,7 @@ if (isMainThread) {
     return index === -1 ? fallback : args[index + 1];
   };
   const count = Number(option(`--count`, `200000`));
+  const only = option(`--only`, null);
   const seed = Number(option(`--seed`, `1`));
   const dist = path.resolve(
     option(`--dist`, fileURLToPath(new URL(`../dist`, import.meta.url)))
@@ -265,6 +272,7 @@ if (isMainThread) {
   const shards = Math.min(availableParallelism(), 16);
 
   for (const cut of Object.keys(CUTS)) {
+    if (only !== null && !cut.includes(only)) continue;
     const parts = await Promise.all(
       Array.from(
         { length: shards },
@@ -330,7 +338,7 @@ if (isMainThread) {
     linear.databarExpanded(),
     linear.databarLimited(),
     linear.code11?.(),
-    linear.msi?.(),
+    linear.msi?.({ lengths: MSI_LENGTHS }),
     linear.telepen?.(),
     ...(linear.msi
       ? [`code_32`, `pzn`].map((format) => linear.code39({ formats: [format] }))

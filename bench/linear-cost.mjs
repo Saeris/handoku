@@ -81,7 +81,11 @@ const scenes = {
 
 console.log(`scene             budget   frames  read   median      max`);
 for (const budget of [0, 120, 30]) {
-  const decoder = createLinearDecoder({ formats, timeBudgetMs: budget });
+  const decoder = createLinearDecoder({
+    formats,
+    msi: { lengths: [6, 8, 12] },
+    timeBudgetMs: budget
+  });
   for (const [name, frames] of Object.entries(scenes)) {
     // Once unmeasured, so the numbers are of compiled code.
     decoder.decode(frames[0]);

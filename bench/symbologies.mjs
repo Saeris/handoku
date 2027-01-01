@@ -82,7 +82,9 @@ const VARIANTS = {
   "itf:4": { itf: { lengths: [4], checkDigit: false } },
   "code_39:ascii": { code39: { fullAscii: true } },
   "code_39:check": { code39: { checkCharacter: true } },
-  "telepen:numeric": { telepen: { numeric: true } }
+  "telepen:numeric": { telepen: { numeric: true } },
+  // It is not read without. Dynamsoft's are of 8 to 11 digits, and a few more lengths are as many more ways to be wrong.
+  msi: { msi: { lengths: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16] } }
 };
 
 /** Images whose recorded value is one reading of a Code 39 among several, scored only under the options that ask for it. */

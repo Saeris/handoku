@@ -17,8 +17,11 @@
  *   node bench/blurred.mjs --newest           the last of the three alone
  *   node bench/blurred.mjs --scale 2,3        other sizes, in pixels per module
  *   node bench/blurred.mjs --held-out         the newest, seen in other ways: for scoring once
+ *   node bench/blurred.mjs --glare            the newest, with a lamp mirrored in one end
  *
- * Symbols are drawn at 1.5 to 5 pixels per module, blurred by a tenth of a module to a whole one, leaning by up to eight degrees, with ink spread, noise, uneven light and a camera's own sharpening. One in four runs off the frame. The newest are drawn with wide elements of two to three modules. Held out, the symbol is turned away from the camera, which is moving, the ink is spread further and there is a reflection across it.
+ * Symbols are drawn at 1.5 to 5 pixels per module, blurred by a tenth of a module to a whole one, leaning by up to eight degrees, with ink spread, noise, uneven light and a camera's own sharpening. One in four runs off the frame. The newest are drawn with wide elements of two to three modules. Held out, the symbol is turned away from the camera, which is moving, the ink is spread further and there is a reflection across it. With `--glare` it is nearly in focus, and a stronger reflection near one end turns what is there white.
+ *
+ * An MSI has to be told its lengths. It is told every one that is drawn, from 4 to 13 digits, and with `--glare` the three that are drawn there.
  */
 // oxlint-disable no-bitwise -- a random number generator IS bitwise arithmetic.
 
@@ -46,7 +49,7 @@ import {
   encodeUPCE
 } from "etiket";
 
-import { raw } from "./bwip.mjs";
+import { MSI_LENGTHS, raw } from "./bwip.mjs";
 import { elementsFrom, runTogether, written } from "./gs1.mjs";
 
 const QUIET = 10;
@@ -107,7 +110,7 @@ const sourcesFor = (next, checkDigit) => {
 };
 
 /** The symbols of the newest formats, by what they say. */
-const newestFor = (next) => {
+const newestFor = (next, lengths) => {
   const below = (count) => Math.floor(next() * count);
   const digits = (length) => Array.from({ length }, () => below(10)).join(``);
   /** Widths whose wide elements are of two to three modules, as the descriptions allow. */
@@ -125,7 +128,7 @@ const newestFor = (next) => {
       return [drawn(`code11`, text, checked), text];
     },
     msi: () => {
-      const text = digits(4 + below(10));
+      const text = digits(lengths[below(lengths.length)]);
       return [drawn(`msi`, text, { ...checked, checktype: `mod10` }), text];
     },
     telepen: () => {
@@ -219,13 +222,13 @@ const disturbed = (line, length, lamp) => {
   return moved;
 };
 
-const photograph = (drawn, next, grain, sizes, heldOut) => {
+const photograph = (drawn, next, grain, sizes, { heldOut, glare }) => {
   const between = (from, to) => from + (to - from) * next();
   const scale = between(...sizes);
   const widths = heldOut ? turned(drawn, between(-0.35, 0.35)) : drawn;
   let line = lineOf(widths, {
     scale,
-    blur: between(0.1, 1),
+    blur: glare ? between(0.05, 0.5) : between(0.1, 1),
     disc: next() < 0.5,
     growth: heldOut ? between(-0.35, 0.35) : between(-0.25, 0.25),
     low: between(0.03, 0.15),
@@ -239,6 +242,13 @@ const photograph = (drawn, next, grain, sizes, heldOut) => {
       width: between(0.03, 0.2)
     };
     line = disturbed(line, length, lamp);
+  }
+  if (glare) {
+    line = disturbed(line, 1, {
+      at: next() < 0.5 ? between(-0.05, 0.35) : between(0.65, 1.05),
+      light: between(0.5, 6),
+      width: between(0.04, 0.2)
+    });
   }
   const lean = Math.tan(between(-8, 8) * (Math.PI / 180));
   const noise = between(0, 3);
@@ -301,7 +311,8 @@ if (isMainThread) {
   const only = option(`--only`, null);
   const sizes = option(`--scale`, `1.5,5`).split(`,`).map(Number);
   const heldOut = args.includes(`--held-out`);
-  const newest = heldOut || args.includes(`--newest`);
+  const glare = args.includes(`--glare`);
+  const newest = heldOut || glare || args.includes(`--newest`);
   const shown = args.includes(`--all`) ? Infinity : 2;
   const dist = path.resolve(
     option(`--dist`, fileURLToPath(new URL(`../dist`, import.meta.url)))
@@ -320,6 +331,7 @@ if (isMainThread) {
               only,
               sizes,
               heldOut,
+              glare,
               newest,
               count: Math.ceil(count / shards)
             }
@@ -346,7 +358,8 @@ if (isMainThread) {
     );
   }
 } else {
-  const { dist, seed, shard, only, sizes, heldOut, newest, count } = workerData;
+  const { dist, seed, shard, only, sizes, heldOut, glare, newest, count } =
+    workerData;
   const {
     checkDigit,
     codabar,
@@ -382,8 +395,16 @@ if (isMainThread) {
     databarLimited()
   ];
 
+  const lengths = glare
+    ? MSI_LENGTHS
+    : Array.from({ length: 10 }, (_, i) => i + 4);
   const batch = code11
-    ? [code11(), msi(), telepen(), code39({ formats: [`code_32`, `pzn`] })]
+    ? [
+        code11(),
+        msi({ lengths }),
+        telepen(),
+        code39({ formats: [`code_32`, `pzn`] })
+      ]
     : [];
   const old = sourcesFor(next, checkDigit);
   const groups = [
@@ -393,7 +414,7 @@ if (isMainThread) {
     {
       name: `the newest`,
       symbologies: [reader, ...others, ...batch],
-      sources: newestFor(next)
+      sources: newestFor(next, lengths)
     }
   ].slice(newest ? 2 : 0);
 
@@ -409,7 +430,10 @@ if (isMainThread) {
       for (let i = 0; i < count; i++) {
         const [encoded, value] = draw();
         const widths = widthsOf(encoded);
-        const image = photograph(widths, next, grain, sizes, heldOut);
+        const image = photograph(widths, next, grain, sizes, {
+          heldOut,
+          glare
+        });
         for (const decoder of alone) {
           const symbol = decoder.decode(image);
           if (symbol === null) continue;
