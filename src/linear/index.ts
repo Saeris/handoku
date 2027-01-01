@@ -41,6 +41,8 @@ export { code93 } from "./symbologies/code-93.js";
 export { databar } from "./symbologies/databar.js";
 export { databarExpanded } from "./symbologies/databar-expanded.js";
 export { databarLimited } from "./symbologies/databar-limited.js";
+export { dxFilmEdge } from "./symbologies/dx-film-edge.js";
+export type { DxFilmEdgeOptions } from "./symbologies/dx-film-edge.js";
 export { eanUpc } from "./symbologies/ean-upc.js";
 export type { EanUpcFormat, EanUpcOptions } from "./symbologies/ean-upc.js";
 export { itf } from "./symbologies/itf.js";
