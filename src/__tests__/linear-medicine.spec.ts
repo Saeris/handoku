@@ -4,7 +4,7 @@ import {
   createLinearDecoder,
   type LinearDecoderOptions
 } from "../linear/decoder.js";
-import type { BarcodeFormat, DecodedSymbol } from "../types.js";
+import type { BarcodeFormat, DecodedSymbol, GrayImage } from "../types.js";
 import { encodeLinear } from "./helpers/bwip.js";
 import { randoms, renderWidths, widthsOf } from "./helpers/linear.js";
 
@@ -131,6 +131,66 @@ describe(`pZN`, () => {
     for (const text of [`12345678`, `91234562`, `-1234567A`, `-123456789`]) {
       expect(read(encodeCode39(text), GERMAN)).toBeNull();
     }
+  });
+});
+
+/** A symbol with one more bar after it, so many modules from its last. */
+const withBarAfter = (
+  bars: readonly number[],
+  distance: number,
+  tone: number
+): GrayImage => {
+  const scale = 4;
+  const image = renderWidths(bars, { scale, quiet: 14 });
+  const end = 14 + bars.reduce((sum, width) => sum + width, 0);
+  for (let y = 0; y < image.height; y++) {
+    const from = y * image.width + (end + distance) * scale;
+    image.data.fill(tone, from, from + scale);
+  }
+  return image;
+};
+const decode = (asked: BarcodeFormat, image: GrayImage): string | undefined =>
+  createLinearDecoder({ timeBudgetMs: 0, formats: [asked] }).decode(image)
+    ?.value;
+
+describe(`what is beside a medicine number`, () => {
+  const SYMBOLS = [
+    [`pzn`, encodeLinear(`pzn`, `1234567`, { pzn8: true }), `12345678`],
+    [`code_32`, encodeCode39(`3PRM8N`), `A123456788`]
+  ] as const;
+
+  it.each(SYMBOLS)(
+    `is paper and not a bar too faint for the threshold, or a %s is a piece of something longer`,
+    (format, bars, value) => {
+      // WHY: 31017247 came back as 3101724, out of focus. Its last digit passed for the asterisk that closes the symbol, and the thin first bar of the asterisk was too faint to be one.
+      for (const distance of [2, 4]) {
+        const faint = withBarAfter(bars, distance, 150);
+        expect(decode(format, faint)).toBeUndefined();
+        // Asked for as what it is printed as, it is what the bars say.
+        expect(decode(`code_39`, faint)).toBeDefined();
+        expect(decode(format, withBarAfter(bars, distance, 230))).toBe(value);
+      }
+      // Other print has to be farther away than from any other Code 39.
+      expect(decode(format, withBarAfter(bars, 8, 0))).toBe(value);
+      expect(decode(format, withBarAfter(bars, 5, 0))).toBeUndefined();
+      expect(decode(`code_39`, withBarAfter(bars, 5, 0))).toBeDefined();
+    }
+  );
+});
+
+describe(`a medicine number near the edge of the frame`, () => {
+  it(`is judged by the paper in the frame, and not by what the line above ends with`, () => {
+    const bars = encodeLinear(`pzn`, `1234567`, { pzn8: true });
+    // Six modules of paper at one end, and something dark far from the other.
+    const symbol = renderWidths([...bars, 12, 6], { scale: 4, quiet: 6 });
+    const width = symbol.width - 6 * 4;
+    const data = new Uint8ClampedArray(width * symbol.height);
+    for (let y = 0; y < symbol.height; y++) {
+      const from = y * symbol.width;
+      data.set(symbol.data.subarray(from, from + width), y * width);
+    }
+    const image = { data, width, height: symbol.height };
+    expect(decode(`pzn`, image)).toBe(`12345678`);
   });
 });
 

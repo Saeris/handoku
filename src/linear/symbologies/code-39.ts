@@ -4,7 +4,9 @@
  * Asset tags, library books, ID cards, automotive and defence labels. Three of a character's nine elements are wide, which makes each one self-checking: no single run misjudged turns one character into another. But there is no check character unless the user of the code added one, no length, and nothing that says whether they did. So a reading is as good as its characters and its quiet zones, and a short one is not very good.
  */
 
+import { lightOf } from "../light.js";
 import type { ScanRow, Symbology, SymbologyMatch } from "../symbology.js";
+import { isOnPaper } from "./framed.js";
 import { expandAscii } from "./full-ascii.js";
 import { bitTable, readDiscrete } from "./narrow-wide.js";
 
@@ -29,6 +31,9 @@ export type Code39Format = "code_39" | "code_32" | "pzn";
 
 /** The 32 characters of Code 32: digits and consonants. */
 const BASE_32 = `0123456789BCDFGHJKLMNPQRSTUVWXYZ`;
+
+/** Narrow elements in a character and the gap after it, where a wide one is two and a half. */
+const CHARACTER = 14.5;
 
 /**
  * The number of an Italian medicine: eight digits and a check digit, written as six characters in base 32.
@@ -126,7 +131,17 @@ export const code39 = ({
     for (const [format, readNumber] of numbers) {
       const number = readNumber(value);
       if (number === null) continue;
-      return { ...found, value: number, format, symbologyIdentifier: `]A0` };
+      // A PZN of eight digits that lost its last one is one of seven about one time in eleven. What is left of its end is either faint or nearer than six narrow elements, which a Code 39 by itself may be to other print.
+      const light = lightOf(row, at, symbol.end);
+      const narrow = (found.end - found.start) / symbol.text.length / CHARACTER;
+      return {
+        ...found,
+        value: number,
+        format,
+        symbologyIdentifier: `]A0`,
+        refused:
+          light !== null && !isOnPaper(row, light, at, symbol.end, narrow)
+      };
     }
     if (!formats.includes(`code_39`)) return null;
 
