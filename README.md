@@ -4,7 +4,7 @@
 
 [![CI status][ci_badge]][ci] [![npm][npm_badge]][npm] [![License][license_badge]][license]
 
-A QR code, Micro QR, rMQR, Data Matrix, Aztec, PDF417, MicroPDF417, MaxiCode, Han Xin Code and product barcode reader with no dependencies: pixels in, string out.
+A QR code, Micro QR, rMQR, Data Matrix, Aztec, PDF417, MicroPDF417, MaxiCode, Han Xin Code, postal and product barcode reader with no dependencies: pixels in, string out.
 
 </div>
 
@@ -24,6 +24,7 @@ A QR code, Micro QR, rMQR, Data Matrix, Aztec, PDF417, MicroPDF417, MaxiCode, Ha
 | `@saeris/handoku/micropdf417` | MicroPDF417: parts, medical devices and small labels     |
 | `@saeris/handoku/maxicode`    | MaxiCode: parcel labels                                  |
 | `@saeris/handoku/hanxin`      | Han Xin Code: text in Chinese, mostly in China           |
+| `@saeris/handoku/postal`      | the rows of tall and short bars on letters               |
 | `@saeris/handoku/worker`      | `serveDecoder`, to run decoding off the main thread      |
 
 ## 📦 Install
@@ -1139,6 +1140,106 @@ yarn bench:hanxin --false-reads --sample 1500  # images without one
 
 How it finds a symbol, and what was tried, is in [plan/han-xin.md](plan/han-xin.md).
 
+## ✉️ Postal barcodes
+
+`@saeris/handoku/postal` reads the rows of tall and short bars that post offices print on letters. It has the same shape as the other decoders and is a separate entry point: 23 kB minified, 10 kB gzipped.
+
+```ts
+import { createPostalDecoder } from "@saeris/handoku/postal";
+import { toGray } from "@saeris/handoku";
+
+const decoder = createPostalDecoder();
+const symbol = decoder.decode(toGray(rgba, width, height));
+
+symbol?.format; // "usps_imb"
+symbol?.value; // "0123456709498765432101234567891"
+symbol?.cornerPoints; // its outer corners, clockwise from its own top left
+```
+
+It is a `SymbolDecoder`, so it runs in the worker scanner alone or beside the others, as [above](#scanning-with-a-camera).
+
+### What it reads
+
+| `format`         | What it is                         | `value`                                                  | By default |
+| ---------------- | ---------------------------------- | -------------------------------------------------------- | ---------- |
+| `usps_imb`       | Intelligent Mail, United States    | 20 digits, and the ZIP code if there is one              | yes        |
+| `rm4scc`         | Royal Mail 4-State, United Kingdom | the postcode and two characters for the door             | yes        |
+| `australia_post` | Australia Post, all three lengths  | the format and the sorting code, ten digits              | yes        |
+| `japan_post`     | Japan Post                         | the postcode and the address                             | no         |
+| `postnet`        | POSTNET, older American mail       | a ZIP code of 5, 9 or 11 digits, without the check digit | no         |
+| `planet`         | PLANET, older American mail        | 11 or 13 digits, without the check digit                 | no         |
+
+Either way up, turned any way, seen from the side, round a bottle, from about three pixels to a bar. KIX and Mailmark are not read, and [the notes](plan/postal.md#bars-to-text-what-was-built) say why.
+
+```ts
+createPostalDecoder({
+  formats: ["usps_imb", "postnet"], // `usps_imb`, `rm4scc` and `australia_post` by default
+  postnet: { lengths: [5, 9] }, // 5, 9 and 11 by default. `planet` has the same, with 11 and 13
+  rm4scc: { anyText: true }, // false by default
+  polarity: "both", // or "light-on-dark". "dark-on-light" by default
+  timeBudgetMs: 1000 // 120 by default, and 0 for no limit
+});
+```
+
+**POSTNET, PLANET and Japan Post have to be asked for by name**, because one digit or character is all that checks them:
+
+- **A mirrored picture of one reads as another number about one time in ten.** The mirror image of such a symbol is a sound symbol, so no reader can tell. If your camera mirrors, turn the picture back first.
+- **One with whole digits covered by something light can read as a sound shorter one**, once in some 700 to 1,000 times. Where what is left has exactly as many digits as another length that is accepted, it is one in 25. Name only the `lengths` in use. If there is just one, it can only happen to a symbol of a length that you did not name.
+- **A Japan Post symbol with spots on two neighbouring characters can read as another address**, because the one check character can fit both. A cell of it has to be clearer than in the other formats. Of 72,589 drawings with two to eight spots of ink, or of something as light as paper, close together, 5,728 were then read right, some of them of the Royal Mail code, and none wrong. That does not show that it cannot happen: the version before read one wrong in 79,460.
+
+**The Royal Mail code has to hold an address of the United Kingdom**: a postcode, and a digit and a letter for the door. The same characters are used for other things too, and the default refuses those. It also refuses GIR 0AA, the postcodes of the overseas territories, and a postcode without the two characters for the door. `anyText` accepts all of them, and with it a symbol of which an end is covered reads as a shorter text about once in 700 times.
+
+**Australia Post** lets customers put something of their own into the longer symbols, in one of two tables or in none, and the symbol does not say which. It is in `customerInformation`, apart from the `value`: as `bars`, and as `digits` and `text` where each table allows it.
+
+`decodePostalBars` is exported as well, for bars you have read yourself: a letter for each, `F` for a full one, `A` for one that goes up, `D` for one that goes down and `T` for one that does neither.
+
+### How well it reads
+
+An image counts as read when the text that comes back is one of those in it, because the decoder returns one. Half of each set was not looked at before the decoder was finished, and was scored then. It has been scored four times in all, because the decoder was changed in between, and nothing was changed for what came of it. All formats were asked for by name, and the Royal Mail code could hold any text, because many of Dynamsoft's hold letters that are no address. The limit of 120 ms was with sixteen decoders at work at once on a desktop, where each is slower than one alone.
+
+| Set                                                        | Images | Read, no limit | Read, 120 ms | Misread |
+| ---------------------------------------------------------- | ------ | -------------- | ------------ | ------- |
+| _Worked on:_ [Dynamsoft][dynamsoft], POSTNET               | 142    | 129            | 113          | 0       |
+| _Worked on:_ [Dynamsoft][dynamsoft], Royal Mail            | 144    | 128            | 114          | 0       |
+| _Worked on:_ [Dynamsoft][dynamsoft], Intelligent Mail      | 155    | 134            | 99           | 0       |
+| _Worked on:_ [Dynamsoft][dynamsoft], beside other barcodes | 32     | 28             | 21           | 0       |
+| _Worked on:_ scans of American mail from Wikimedia Commons | 22     | 18             | 16           | 0       |
+| **Held out:** Dynamsoft, POSTNET                           | 176    | **158**        | **135**      | 0       |
+| **Held out:** Dynamsoft, Royal Mail                        | 174    | **158**        | **153**      | 0       |
+| **Held out:** Dynamsoft, Intelligent Mail                  | 163    | **138**        | **105**      | 0       |
+| **Held out:** Dynamsoft, beside other barcodes             | 26     | **20**         | **16**       | 0       |
+| **Held out:** scans of American mail                       | 19     | **13**         | **10**       | 0       |
+
+**Dynamsoft's images are made up**, from drawn symbols and photographs of parcels and tables. **The mail is real**: postcards and envelopes of about 1999 to 2018 with POSTNET, PLANET and Intelligent Mail barcodes, many of them sprayed on by sorting machines. But it is 41 pieces, scanned and not photographed, and most of them went to one of two places. Only the ZIP code of each could be compared, because that is what is written on it. **We found no pictures of Australia Post or Japan Post, one of PLANET, and none of the Royal Mail code that were not made up**, so how well those read is known from drawings alone.
+
+**Of 36 drawings in every condition, all read** as they are printed, at three pixels to a bar, turned by any angle, seen from the side by 40 degrees, in a shadow with some grain, in grain alone, and with bars that lean by 5 degrees. [The notes](plan/postal.md#how-well-it-reads) have the conditions that are harder.
+
+**No wrong text was seen from the three default formats** on drawings that were blurred, small, grainy, bent, mirrored, cut, spotted or had an end, both ends or a part of the bars under something light or a reflection, nor on those of noise, fences, combs, rulers, rows of random bars, narrow text and the edges of other barcodes. That is 32,312 drawings with an earlier version of the decoder and 8,928 with this one, a part of them of Japan Post. Neither did the earlier version read anything in 1,500 images picked from our other sets, or 319 of KIX, with every format asked for. Zero of some forty thousand says that it is rare, and not that it never happens. What the other formats and `anyText` get wrong is above.
+
+### Limits
+
+- **From three pixels to a bar.** At two and a half, 22 of 36 drawings read.
+- **Blur of 0.3 of the distance between bars is too much**: 2 of 36 read. At a quarter 35 did.
+- **Tight curves are hard for short symbols.** Bent by 30 degrees from the middle to the edge 32 of 36 read, and by 45 degrees 25.
+- **Seen from far to the side** is what most of the made-up images that were missed have in common.
+- **Every bar has to be seen**, except for one group of three in an Australia Post symbol. Ink or a fold over one of them, and writing that touches the bars, lose the whole symbol. That is what lost most of the cards that we looked into.
+- **Bars that touch are not read**.
+- **Bars that lean against the line that they stand on are lost when they lean by much**, because a column is taken to be square to it. At 5 degrees all of 36 drawings read, at 10 degrees 29, at 15 degrees 14 and at 20 three. The ends of a line that is bowed are the same: with its middle four bars higher than its ends 15 of 36 read, and with two all of them.
+- **A bar and a half of clear paper is needed past each end.** An image that ends closer than that gives `null`.
+- **It returns one symbol per image**, the first that reads.
+- **The default 120 ms is enough for most pictures** and not for hard ones: with no limit, the slowest image took two and a half seconds. For still images set a second or two.
+- **The budget was overrun by 4.6 ms at most** at 120 ms, with an earlier version, on images of up to 24 megapixels that were made to be slow. Making an image of that size smaller is one step that nothing interrupts, so a budget of 10 ms was overrun by 27 ms.
+- **Without a budget, an image made to waste time takes long**: 31 seconds at 12 megapixels and 60 at 24 with an earlier version, both of them all bars two pixels wide, one every four.
+
+```bash
+yarn corpus:dynamsoft && yarn corpus:postal  # fetch the images
+yarn bench:postal                            # those worked on
+yarn bench:postal --held-out                 # and those held out
+yarn bench:postal --false-reads --sample 1500 # images without one
+```
+
+How it finds a symbol, and what was tried, is in [plan/postal.md](plan/postal.md).
+
 ## 🤝 Pairing with hanko
 
 [`@saeris/hanko`][hanko] implements the OAuth 2.0 Device Authorization Grant: a device shows a QR, and someone approves it from their phone. handoku can read that QR. hanko's approval client takes any scanner by injection, so neither package depends on the other, and [hanko's README][hanko] covers the adapter between them.
@@ -1178,6 +1279,7 @@ A phone needs the second one: a camera only opens over HTTPS or on `localhost`. 
 | MicroPDF417    | `yarn bench:micropdf417`     | Eleven images, mostly made up; lists every misread.                |
 | MaxiCode       | `yarn bench:maxicode`        | Photographs and made-up images; lists every misread.               |
 | Han Xin        | `yarn bench:hanxin`          | Made-up images, drawn as it goes; lists every misread.             |
+| Postal         | `yarn bench:postal`          | Made-up images and a few scans; lists every misread.               |
 | Decode profile | `yarn bench`                 | Still images, for `deoptkit`.                                      |
 | False reads    | `node bench/false-reads.mjs` | QR symbols read from photographs that have none.                   |
 
@@ -1194,9 +1296,10 @@ yarn corpus:rmqr      # what few rMQR images there are (8 small sets, ~8 MB; mos
 yarn corpus:pdf417    # three small PDF417 sets (19 images, ~37 MB on disk after ~100 MB of downloads, of which 66 MB is the test sheet's archive; CC BY 4.0, CC BY-SA 2.5 and one without a stated licence)
 yarn corpus:maxicode  # photographs of parcel labels (~290 MB, CC BY 4.0)
 yarn corpus:hanxin    # seven drawings of Han Xin symbols (~0.2 MB, MIT)
+yarn corpus:postal    # a few scans of American mail (47 MB, public domain, CC BY and CC BY-SA)
 ```
 
-The design and coverage notes are in [`plan/`](plan): [the QR decoder's design](plan/qr-decoder.md), [QR coverage](plan/qr-coverage.md), [linear coverage](plan/linear-coverage.md), [Code 11, MSI, Telepen and the medicine numbers](plan/linear-older-codes.md), [DX film edge](plan/dx-film-edge.md), [Data Matrix](plan/data-matrix.md), [Aztec](plan/aztec.md), [Micro QR](plan/micro-qr.md), [rMQR](plan/rmqr.md), [PDF417](plan/pdf417.md), [MicroPDF417](plan/micropdf417.md), [MaxiCode](plan/maxicode.md), [Han Xin Code](plan/han-xin.md) and [the method](plan/method.md).
+The design and coverage notes are in [`plan/`](plan): [the QR decoder's design](plan/qr-decoder.md), [QR coverage](plan/qr-coverage.md), [linear coverage](plan/linear-coverage.md), [Code 11, MSI, Telepen and the medicine numbers](plan/linear-older-codes.md), [DX film edge](plan/dx-film-edge.md), [Data Matrix](plan/data-matrix.md), [Aztec](plan/aztec.md), [Micro QR](plan/micro-qr.md), [rMQR](plan/rmqr.md), [PDF417](plan/pdf417.md), [MicroPDF417](plan/micropdf417.md), [MaxiCode](plan/maxicode.md), [Han Xin Code](plan/han-xin.md), [postal barcodes](plan/postal.md) and [the method](plan/method.md).
 
 ## 🥂 License
 
