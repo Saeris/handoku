@@ -18,6 +18,10 @@ import { code93 } from "./symbologies/code-93.js";
 import { databar } from "./symbologies/databar.js";
 import { databarExpanded } from "./symbologies/databar-expanded.js";
 import { databarLimited } from "./symbologies/databar-limited.js";
+import {
+  dxFilmEdge,
+  type DxFilmEdgeOptions
+} from "./symbologies/dx-film-edge.js";
 import { eanUpc, type EanUpcFormat } from "./symbologies/ean-upc.js";
 import { itf, type ItfOptions } from "./symbologies/itf.js";
 import { msi, type MsiOptions } from "./symbologies/msi.js";
@@ -32,6 +36,8 @@ export interface LinearDecoderOptions extends SweepOptions {
    * Defaults to the three printed on nearly everything sold — `ean_13`, `upc_a` and `ean_8`. The rest are asked for by name, because each one added is another way for a picture of something else to be read as a number, and because a caller that looks products up has no use for the text on a shipping label.
    *
    * `plan/linear-coverage.md` has what each one was measured to cost. In short: `code_128`, `code_93`, `databar` and `databar_expanded` carry checks of their own and are safe to add. The two DataBars are also read where they are stacked, that is, printed on several rows. `databar_limited` has less: one check character in 89, paper on its right, and bars that have to fit, because it has no finder to tell it from other barcodes. That has been proven mostly on made-up symbols, so ask for it where it is expected. `code_39` and `codabar` carry none, so ask for them where those codes are expected. `itf` reads only fourteen-digit shipping codes until told otherwise. `telepen` carries a check over everything in it. `code_11` has one or two check characters in 11 and `msi` one check digit in ten, which is not much, and neither has a fixed length, so ask for them where they are expected, say how they are checked and name their lengths, without which `msi` is not read at all. `code_32` and `pzn` are the medicine numbers of Italy and Germany, printed as a Code 39 with a check digit in it. None of those five has been tried on photographs to speak of. `upc_e` is six digits and a parity pattern, thin enough evidence to be worth asking for only where the packaging warrants it: a bottle neck, a small carton, anywhere a full UPC-A does not fit.
+   *
+   * `dx_film_edge` is the code along the edge of 35 mm film. It has one parity bit, so a symbol is returned only when another one on the same strip confirms it, unless `dxFilmEdge` says otherwise.
    */
   formats?: readonly BarcodeFormat[];
   /** How to read `itf`: which lengths, and whether the check digit is required. */
@@ -46,6 +52,8 @@ export interface LinearDecoderOptions extends SweepOptions {
   msi?: MsiOptions;
   /** How to read `telepen`: whether it holds text or numbers. */
   telepen?: TelepenOptions;
+  /** How to read `dx_film_edge`: whether to return a symbol that stands alone. */
+  dxFilmEdge?: DxFilmEdgeOptions;
 }
 
 const EAN_UPC: ReadonlySet<BarcodeFormat> = /* @__PURE__ */ new Set([
@@ -74,6 +82,7 @@ export const createLinearDecoder = ({
   code11: code11Options,
   msi: msiOptions,
   telepen: telepenOptions,
+  dxFilmEdge: dxFilmEdgeOptions,
   ...sweep
 }: LinearDecoderOptions = {}): {
   decode(image: GrayImage): DecodedSymbol | null;
@@ -90,6 +99,7 @@ export const createLinearDecoder = ({
     [`databar`, databar],
     [`databar_expanded`, databarExpanded],
     [`databar_limited`, databarLimited],
+    [`dx_film_edge`, () => dxFilmEdge(dxFilmEdgeOptions)],
     [`code_93`, code93],
     [`itf`, () => itf(itfOptions)],
     // One reader under three names, so it goes by whichever of them was given.

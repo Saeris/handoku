@@ -28,7 +28,7 @@ One difference from QR matters more than any other here, and most of the design 
 | PZN              | `pzn`              | opt in   | seven or eight digits, from a Code 39; without the name, the Code 39 as it is                  |
 | EAN supplements  | none               | not read | the main symbol beside them is                                                                 |
 | Pharmacode       | none               | not read | it has no start, no stop and no check                                                          |
-| DX film edge     | none               | not read | there is no reader for it                                                                      |
+| DX film edge     | `dx_film_edge`     | opt in   | film, and the picture beside it, `115-10/11A`; [notes](dx-film-edge.md)                        |
 
 The names are the W3C `BarcodeDetector` ones. That specification has none for the DataBars, and these three are our own. A symbol on several rows is reported under the name of the same symbol on one, so there are no names for the stacked kinds. It has none for the last five that are read either. [`linear-older-codes.md`](linear-older-codes.md) is about those five, and about why Pharmacode is not one of them.
 

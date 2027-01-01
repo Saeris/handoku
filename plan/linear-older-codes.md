@@ -20,7 +20,7 @@ Rows are how many have to agree, with `agreement` at its default of two. None of
 
 **Pharmacode is not read.** It has no start, no stop and no check, so any few bars are one. Read from the other end it is a different valid number, and a camera does not know which end is which.
 
-DX film edge, the code beside the pictures on 35 mm film, is not read either.
+DX film edge, the code beside the pictures on 35 mm film, came later and has [notes of its own](dx-film-edge.md).
 
 ## How they are read
 

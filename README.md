@@ -263,6 +263,7 @@ Three formats are on by default. The rest are asked for by name, because each on
 | `code_93`          | logistics, electronics                                                            | opt in  | two check characters, one in 47 each                                                     |
 | `code_39`          | asset tags, automotive, defence                                                   | opt in  | nothing, unless you say there is a check character                                       |
 | `codabar`          | libraries, blood banks, airbills                                                  | opt in  | nothing                                                                                  |
+| `dx_film_edge`     | the edge of 35 mm film                                                            | opt in  | one parity bit, a clock track beside it, and the next symbol on the strip                |
 | `telepen`          | libraries, mostly in the United Kingdom                                           | opt in  | a check character, one in 127; tried on made-up symbols and four pictures only           |
 | `code_11`          | telephone equipment                                                               | opt in  | one or two check characters, one in 11 each; tried on made-up symbols only               |
 | `msi`              | shelf labels, stock boxes                                                         | opt in  | a check digit, one in ten; tried on made-up symbols only                                 |
@@ -355,9 +356,49 @@ createLinearDecoder({ formats: ["code_39", "code_32", "pzn"] });
 
 With `code_39` beside them every other Code 39 is returned as well, under that name. Without it nothing else is. Only the check digit tells these from any other Code 39 written the same way, so about one in ten of those with six digits and consonants, or a dash and seven or eight digits, is taken for a medicine. Ask for them where medicine is expected. They need clear space of six times the narrowest bar at both ends, which is more than a plain `code_39` does.
 
+### The edge of 35 mm film
+
+```ts
+createLinearDecoder({ formats: ["dx_film_edge"] });
+// { format: "dx_film_edge", value: "115-10/11A" }
+
+// For a picture that shows one symbol, if a wrong answer does no harm:
+createLinearDecoder({
+  formats: ["dx_film_edge"],
+  dxFilmEdge: { alone: true }
+});
+```
+
+The bars below the holes of a 35 mm film say which film it is and, on most film since about 1990, which picture they are beside. `value` is the two numbers of the film, a stroke, and the number of the picture with an `A` for its second half. It is `115-10` where there is no picture number. The pictures before the first are printed as X and 00 and come back as 62 and 63. The W3C API has no name for this code.
+
+It is read from either end, from either side of the film, and as a negative or a positive. That is safe because of the second track, a clock that runs beside the data. It shows which end is the first and which colour the bars are, so **both tracks have to be in the picture**, with some clear film at both ends.
+
+**At least two symbols have to be in the picture.** The data has one parity bit and no other check, so where dust or a scratch hides a part of it, what is left is often a right symbol of another film or picture. But the code is printed again beside every half picture. A symbol is returned only when another one on the same strip, seen in the same pass over the image, is of the same film and has the picture number that belongs at that distance. What you get is the one that was found first, which need not be the first on the strip, with its own outline. The other was only used to confirm it.
+
+With `alone: true` a symbol is returned without that, and then **damage to its data comes back as a wrong answer**. This is what that did to made-up film, 4,200 pictures of one symbol for each row, and beside it what the default did with 3,200 strips of two or three symbols, half with the damage on one of them and half on all:
+
+| over the data                     | `alone`: right | wrong | default: right | wrong |
+| --------------------------------- | -------------- | ----- | -------------- | ----- |
+| nothing                           | 3,515          | 0     | 2,711          | 0     |
+| a band as light as the film       | 430            | 350   | 802            | 5     |
+| a band as dark as the bars        | 225            | 241   | 728            | 1     |
+| a band of any other grey          | 238            | 136   | 715            | 1     |
+| two specks as dark as the bars    | 186            | 231   | 707            | 0     |
+| scratches across it               | 369            | 43    | 805            | 0     |
+| one large speck                   | 843            | 54    | 951            | 0     |
+| see-through tape                  | 1,599          | 9     | 1,405          | 0     |
+| fine dust, over the clock as well | 1,032          | 2     | 1,090          | 0     |
+| a band over the clock as well     | 119            | 0     | 714            | 0     |
+
+- **The default can still be wrong** where every symbol is damaged and two of them by chance still agree, which is every wrong answer in the table, and where the same part of every symbol is hidden. Two strips seen through each other do that: of 8,000 drawn, 670 were right and 7 wrong, all seven of film without picture numbers. With `alone` it was 1,110 and 28. Look at the number printed beside the bars if it matters.
+- **It wants a scan or a close photograph**, of about four pixels to a module or more, in focus, with the film straight to within a degree or two. A symbol is 31 modules long, or 23 without the picture number.
+- **Make a large scan smaller first.** Above about eight pixels to a module, which is 250 along a symbol with a picture number, the grain of the film breaks up the bars and fewer are read the larger it is. One photograph was read at just under eight and not at ten.
+
+Ten photographs of film by other people were used to work on the reader, so they are no score. At up to 1,600 pixels wide five of them are read by default. With `alone` it is eight, and ten once two are made smaller, all as what is printed on the film. Four others with a symbol in them are not read. Of three test images of another project, which were kept apart, one is read by default and two with `alone`. [plan/dx-film-edge.md](plan/dx-film-edge.md) has the measurements.
+
 ### Shipping only what you use
 
-`createLinearDecoder` takes names, so every symbology comes with it: 46 kB minified, 19 kB gzipped. If you know the formats when you build, pass the symbologies themselves and a bundler leaves out the others:
+`createLinearDecoder` takes names, so every symbology comes with it: 51 kB minified, 22 kB gzipped. If you know the formats when you build, pass the symbologies themselves and a bundler leaves out the others:
 
 ```ts
 import { code128, composeLinearDecoder, eanUpc } from "@saeris/handoku/linear";
@@ -454,7 +495,7 @@ It is two and not more because each row now has to vouch for itself first: every
 
 ### Time
 
-`timeBudgetMs` is 120 by default and is a limit: the decoder checks it on every row and while it prepares a pass. On a desktop it stopped within 4 ms of it on pictures of twelve megapixels made up to be slow. Very long lines take longer, because a row is read to its end: on lines of 120,000 pixels it ran over by up to 35 ms with the three default formats and by up to 40 with all of them, and on lines of a million by up to 9 and 191. The first pictures a program decodes can take longer, by 14 ms at the most that was seen, and one run in 1,400 ran over by 56. `0` means no limit. A frame with no barcode in it takes about 40 ms on a desktop with three formats and about 60 with all of them.
+`timeBudgetMs` is 120 by default and is a limit: the decoder checks it on every row and while it prepares a pass. On a desktop it stopped within 4 ms of it on pictures of twelve megapixels made up to be slow. Very long lines take longer, because a row is read to its end: on lines of 120,000 pixels it ran over by up to 35 ms with the three default formats and by up to 43 with all of them, and on lines of a million by up to 9 and 191. The first pictures a program decodes can take longer, by 14 ms at the most that was seen, and one run in 1,400 ran over by 56. `0` means no limit. A frame with no barcode in it takes about 40 ms on a desktop with three formats and about 60 with all of them.
 
 At 120 ms on that desktop nothing is lost from the table above with eight photographs decoding at once, and two of ArTe-Lab are with sixteen. A phone is several times slower, so in a worker, where a slow frame does not stall the preview, give it 500.
 
@@ -467,6 +508,7 @@ yarn bench:linear-cost # time per frame
 yarn bench:cropped     # cut, covered and very small symbols, made up
 yarn bench:blurred     # small symbols out of focus, made up
 yarn bench:stacked     # sheets of stacked DataBars, made up
+yarn bench:film        # the edge of 35 mm film, made up
 yarn corpus:dynamsoft  # fetch drawn symbols, for the MSI in bench:linear
 yarn corpus:deal       # fetch the DEAL photographs, for a check nothing is tuned on
 yarn bench:deal        # score them
@@ -1154,7 +1196,7 @@ yarn corpus:maxicode  # photographs of parcel labels (~290 MB, CC BY 4.0)
 yarn corpus:hanxin    # seven drawings of Han Xin symbols (~0.2 MB, MIT)
 ```
 
-The design and coverage notes are in [`plan/`](plan): [the QR decoder's design](plan/qr-decoder.md), [QR coverage](plan/qr-coverage.md), [linear coverage](plan/linear-coverage.md), [Code 11, MSI, Telepen and the medicine numbers](plan/linear-older-codes.md), [Data Matrix](plan/data-matrix.md), [Aztec](plan/aztec.md), [Micro QR](plan/micro-qr.md), [rMQR](plan/rmqr.md), [PDF417](plan/pdf417.md), [MicroPDF417](plan/micropdf417.md), [MaxiCode](plan/maxicode.md), [Han Xin Code](plan/han-xin.md) and [the method](plan/method.md).
+The design and coverage notes are in [`plan/`](plan): [the QR decoder's design](plan/qr-decoder.md), [QR coverage](plan/qr-coverage.md), [linear coverage](plan/linear-coverage.md), [Code 11, MSI, Telepen and the medicine numbers](plan/linear-older-codes.md), [DX film edge](plan/dx-film-edge.md), [Data Matrix](plan/data-matrix.md), [Aztec](plan/aztec.md), [Micro QR](plan/micro-qr.md), [rMQR](plan/rmqr.md), [PDF417](plan/pdf417.md), [MicroPDF417](plan/micropdf417.md), [MaxiCode](plan/maxicode.md), [Han Xin Code](plan/han-xin.md) and [the method](plan/method.md).
 
 ## 🥂 License
 
