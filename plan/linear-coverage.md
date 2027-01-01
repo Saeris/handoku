@@ -170,7 +170,7 @@ Two rules did it.
 
 **Digits are as wide as their neighbours**, within a fifth and a pixel. A product code was never checked for this, so four runs of anything were a digit, and a whole ITF or Code 128 passed for an EAN-13. It costs 3 of the 894 EAN-13 and UPC-A photographs, one of them in ArTe-Lab.
 
-**What is covered and not cut** cannot be settled here. If something light lies over both ends of a symbol, the piece between has clear space like any other, and nothing in the row says otherwise: a UPC-A comes back as an `ean_8` once in 7,500 of those, where it was once in 2,800, and with `upc_e` asked for an EAN-13 does once in 12,400. A Code 39 comes back as part of itself once in 200,000 and an ITF as a Code 39 once in 330,000. In a later run of 600,000 of each of the twelve formats, with `databar_limited` asked for, one EAN-13 and two UPC-As came back as that.
+**What is covered and not cut** cannot be settled here. If something light lies over both ends of a symbol, the piece between has clear space like any other, and nothing in the row says otherwise: a UPC-A comes back as an `ean_8` once in 7,500 of those, where it was once in 2,800, and with `upc_e` asked for an EAN-13 does once in 12,400. A Code 39 comes back as part of itself once in 200,000 and an ITF as a Code 39 once in 330,000. In a later run of 600,000 of each of the twelve formats, with `databar_limited` asked for, one EAN-13 and two UPC-As came back as that. With the last end alone covered and `upc_e` asked for, one EAN-13 in 280 came back as a UPC-E, in 200,000; the other end gave none.
 
 These are not near misses that a stricter limit would catch. Drawn at 40 to 60 pixels per module, where rounding is nothing, the same pieces read at the same rate, and nearly all fit to a hundredth of a module: the bars between the strips _are_ that other symbol. Refusing a `code_39` of one character would remove half of its share and every real one. What could tell is other rows, if the strip does not cover the whole height, or the digits printed underneath, and neither is in a row of widths. What did not fit exactly, some 40 in 20 million as `codabar` and `code_39`, went with the rules for small symbols.
 
@@ -396,7 +396,7 @@ The test pictures of ZXing and zxing-cpp. Some folders were chosen by name and k
 - `quiet-zone.ts` is the one rule for clear space.
 - `stack.ts` puts the rows of a stacked symbol together. A symbology brings it along, so a reader without DataBar does not carry it.
 - `rows.ts` turns pixels into rows of widths, one row at a time.
-- `light.ts` holds a symbol that has been read against the pixels of its row, and says whether they agree. Product codes ask it, and so do Code 11, MSI and Telepen.
+- `light.ts` holds a symbol that has been read against the pixels of its row, and says whether they agree. Product codes ask it, and so do Code 11, MSI, Telepen and the medicine numbers.
 - `compose.ts` is the sweep: which rows, in which order, how much agreement, the budget, the corners. It knows no symbology.
 - `decoder.ts` maps format names to symbologies.
 
@@ -424,15 +424,15 @@ That was before the rest of the DataBar family, which was measured apart. The sw
 
 Weighing the ink of soft symbols came last. `eanUpc` with the sweep is now 14,153 bytes (6,483 gzipped), from 10,987 (5,052) just before, and `createLinearDecoder` 39,093 (16,998), from 35,871 (15,460). It is asked only once a row has been read, so a frame without a barcode takes what it did: medians of 39, 16, 47, 95 and 370 ms for the frames of the table below with three formats, to 38, 14, 49, 96 and 374 just before, and the one that takes longer is of a barcode that is read. Where a barcode fills the frame every row is asked, twice, to find how tall it is. At 3 to 10 pixels to a module that took 8 to 23 ms with edges of 0.4 of a module, to 7 to 25 before, which is a fifth more at the most, and 12 to 33 ms with edges of a whole module, to 5 to 21, which is 1.6 to 2.4 times as long.
 
-Code 11, MSI, Telepen and the medicine numbers came after that. `createLinearDecoder` is now 45,211 bytes (19,263 gzipped), from 39,093 (16,981). `eanUpc` with the sweep stays what it was, at 14,157 (6,481), and `code39` with the sweep is 9,673 (4,612), from 8,963 (4,312):
+Code 11, MSI, Telepen and the medicine numbers came after that. `createLinearDecoder` is now 45,807 bytes (19,481 gzipped), from 39,093 (16,981). `eanUpc` with the sweep stays what it was, at 14,157 (6,479), and `code39` with the sweep is 11,170 (5,312), from 8,963 (4,312), because the medicine numbers ask `light.ts` about their clear space:
 
 | symbology | with the sweep, bytes | with the sweep, gzipped | added to the rest, bytes | added to the rest, gzipped |
 | --------- | --------------------- | ----------------------- | ------------------------ | -------------------------- |
-| `code11`  | 11,148                | 5,292                   | 2,035                    | 766                        |
-| `msi`     | 11,613                | 5,443                   | 2,507                    | 928                        |
-| `telepen` | 11,560                | 5,456                   | 2,448                    | 928                        |
+| `code11`  | 11,519                | 5,425                   | 2,255                    | 829                        |
+| `msi`     | 11,786                | 5,520                   | 2,530                    | 949                        |
+| `telepen` | 11,666                | 5,505                   | 2,404                    | 919                        |
 
-The three share most of their code, and together add 5,234 bytes (1,889 gzipped).
+The three share most of their code, and together add 5,557 bytes (2,012 gzipped).
 
 ## The time budget
 
@@ -496,7 +496,7 @@ With all formats in one decoder, 120 ms loses one `ean_13` of the 651 and nothin
 - **Photographs of a DataBar Limited.** There are two, and they have been used. Everything else known about that reader comes from made-up symbols.
 - **The finders of a one-row `databar`.** Its characters have to be clear of their neighbours and its finders do not, and in 11 of 28 wrong reads with uneven edges a finder was wrong. Counting them among the characters took those from 22.7 to 6.4 in a million read, and lost no photograph, but it lost 64 of 21,234 reads of blurred made-up symbols, none of which was wrong. Weighed a quarter as much, it was 9.6 in a million, for 7 reads. It was left out for that.
 - **2D components above a DataBar.** The bars say that there is one, and nothing reads it or reports it.
-- **A piece of a `code_39` or a `codabar` that is out of focus.** They come back as a shorter one about once in 1,500 and once in 7,700 in `bench/blurred.mjs`, and a `code_128` came back wrong twice in 108,885. A bar too faint to count, taken for clear space, may be the reason for the first two as it was for UPC-E, and then `isPaper` in `light.ts` would be the answer. It was not looked into, but the same thing in Code 11, MSI and Telepen went away with it. No photograph shows it. Of soft made-up PZNs and Code 32s, which are Code 39s, 46 of some 75,500 that were read came back as a shorter `code_39` when that was asked for.
+- **A piece of a `code_39` or a `codabar` that is out of focus.** They come back as a shorter one about once in 1,500 and once in 7,700 in `bench/blurred.mjs`, and a `code_128` came back wrong twice in 108,885. A bar too faint to count, taken for clear space, may be the reason for the first two as it was for UPC-E, and then `isPaper` in `light.ts` would be the answer. It was not looked into, but the same thing in Code 11, MSI, Telepen, Code 32 and PZN went away with it. No photograph shows it. Of soft made-up PZNs and Code 32s, which are Code 39s, 46 of some 75,500 that were read came back as a shorter `code_39` when that was asked for.
 - **Gloss over one end of a product code.** See [the part on soft edges](#when-the-edges-are-soft). The light of the symbol is taken for a smooth curve, and what a lamp mirrored in the packet adds is not one. More than half of such symbols are refused, and nearly all of the wrong numbers that are left are among the others. The edge of a shadow does the same.
 - **A barcode above or below a refused one.** The sweep keeps where along the line a refused reading was and not its row, so another symbol that overlaps it there is not accepted either. Drawn 300 times, two EAN-13 one above the other and nearly as wide, the upper one twice as tall: with a reflection over it, the upper one came back 169 times and the lower one 131 times before, and now it is 73 and 137 and nothing 90 times. In focus at one end only it was 96 and 204, and is 85 and 211 and nothing 4 times. With an even blur over it none is lost. By itself the lower one is read in all 300. Keeping the row and letting a refused reading count only near it returns the lower one in all of those under a reflection or in focus at one end only, and let two more wrong numbers through under a reflection, in a build with slightly other limits. So it was left out.
 - **A barcode beside a refused one.** A row gives one reading of a product code, the one whose widths fit best. If that is refused the row says nothing of another on the same line. Of 150 drawings of two EAN-13 side by side, with a faint reflection over the larger, 3 came back as nothing though the smaller one is read by itself, and before one of the two always came back. With a stronger reflection, in 300 more, that happened in none.

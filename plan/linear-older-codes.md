@@ -27,16 +27,18 @@ DX film edge, the code beside the pictures on 35 mm film, is not read either.
 Code 11, MSI and Telepen share `framed.ts`. A character of theirs says too little to be sorted into narrow and wide by itself: two digits of an MSI can differ in where one edge lies, and a character of a Telepen can be narrow all through. A whole symbol always has both sizes in both colours. So the clear space is looked for first, and everything between is sorted at once, by the rule that `code_39` and `codabar` have already: two sizes over the whole symbol, each run nearer to its own than to the other.
 
 - **Six narrow elements of clear space at both ends**, where the descriptions ask for ten or twelve. The edge of the picture does not count, as everywhere in this decoder.
-- **The clear space has to be as light as the paper.** A last bar too faint to cross the threshold is taken for clear space, and a blurred `2924580` came back as `29245`. `isPaper` in `light.ts` settles it: it keeps the reading or drops it.
+- **The clear space has to be as light as the paper.** A last bar too faint to cross the threshold is taken for clear space, and a blurred `2924580` came back as `29245`. `isPaper` in `light.ts` settles it: it keeps the reading or drops it. It is asked about what lies between one and a half and six narrow elements from each end.
+- **No walk is longer than the longest symbol asked for.** Without that, a line made up of clear spaces and bars that never end a symbol was walked to its end from each of them.
 - **In a Code 11 and an MSI every bar has to hold the ink it should, with the space beside it.** A soft picture can turn two runs around, and one digit into another with the check digit still right: `4279055` as `427905-`, `11204879` as `9120-879`. `isInked` adds up how dark a bar and the space after it are and compares that with what their widths say, and more than 0.3 of a narrow element apart drops the reading. Every wrong reading looked at was that far out, and so is one right one in fifteen of a very soft symbol. It costs 2.8% and 3.2% of what was read. A Telepen does not need it, and is not asked.
 
-Code 32 and PZN are read by `code39`, which was there. They are formats of their own, and not an option that changes what `code_39` says, because a caller has to know which it was: `12345678` off a medicine is looked up in another place than `12345678` off a shelf. `code39({ formats: ["code_39", "pzn"] })` is the shape `eanUpc` has.
+Code 32 and PZN are read by `code39`, which was there. Their clear space has to be as light as the paper too, over the same six narrow elements, so they need more of it than a plain `code_39`, which is not asked: what that returns is what it was. A PZN of eight digits whose last one is too faint is otherwise a PZN of seven one time in eleven, `3101724` for `31017247`. They are formats of their own, and not an option that changes what `code_39` says, because a caller has to know which it was: `12345678` off a medicine is looked up in another place than `12345678` off a shelf. `code39({ formats: ["code_39", "pzn"] })` is the shape `eanUpc` has.
 
 ## What was chosen
 
-- **Code 11: how many check characters.** The symbol does not say. bwip-js adds the second from ten characters of data on, other descriptions say from eleven, and zint prints two unless it is told otherwise. So up to eleven characters in all are taken to have one and more than that two, and a short symbol that is also right with two is refused. By chance that is one in eleven of the short ones with one. `checkCharacters` says which it is and turns the guess off. Four characters at least, checks included.
-- **MSI: a check digit is required, and there is no option to go without.** The default is one, modulo 10. A label made with two modulo 10 reads as one whose last digit is the first check digit, always, because that is what it is. In the modulo 11 schemes a check of ten is printed as two digits; where a symbol is right both with one and with two it is refused.
-- **MSI: `lengths`, and four digits at least without it.** Nearly half of the wrong numbers from a piece of a longer one have three.
+- **Code 11: how many check characters.** The symbol does not say. bwip-js adds the second from ten characters of data on, other descriptions say from eleven, and zint prints two unless it is told otherwise. So up to eleven characters in all are taken to have one and more than that two, and a short symbol that is also right with two is refused. By chance that is one in eleven of the short ones with one. `checkCharacters` says which it is and turns the guess off. A long symbol that was printed with one is refused, or comes back without its last character when the last two happen to be right as a pair: 180 of 20,000, about one in 110. Four characters at least, checks included.
+- **Code 11: `lengths` can be left out.** A part of one is a shorter one as well, and with up to ten characters nothing but one check character stands against it. It is rare enough to leave to the caller: see [what was measured](#wrong-text).
+- **MSI: a check digit is required, and there is no option to go without.** The default is one, modulo 10. That does not keep other labels out, because a label does not say which scheme it has. See [below](#an-msi-read-by-the-wrong-rule). In the modulo 11 schemes a check of ten is printed as two digits; where a symbol is right both with one and with two it is refused.
+- **MSI: `lengths` has to be given.** An MSI has no way to notice that it read a part of a longer one, as an ITF has none, and one part in ten has a right check digit. With no lengths named, one end covered by something light gave a wrong number for 59 labels of 10,000, and a reflection at one end gave 50 wrong beside 1,958 right. An ITF has a length to fall back on, 14, because that is what is printed on cartons. An MSI has none, so asking for one without `lengths` throws. Where the options are written out the type says it as well; `formats: ["msi"]` with no `msi` beside it is only found when the decoder is made.
 - **Telepen: text by default, and `numeric` for numbers**, like `fullAscii` of `code39`. Two digits to a character look just like text. The two newer start characters say what they hold and are read as they say.
 - **Code 32 with the `A`.** It is printed below the bars and is not in them. zxing-cpp, zint and bwip-js all show it. The PZN comes without its dash, as it is printed after `PZN`.
 - **Medicine numbers before plain Code 39** when both are asked for. Of six-digit Code 39s, about one in ten is a right Code 32 as well. Nothing in the bars tells.
@@ -45,17 +47,17 @@ Code 32 and PZN are read by `code39`, which was there. They are formats of their
 
 ### Wrong text
 
-Pictures of made-up symbols through the whole decoder (`yarn bench:blurred`), with wide elements of two to three narrow ones and one picture in four cut by the frame. "Soft" is one and a half to five pixels to the narrow element and blurred by a tenth of one to a whole one, "small" the same at two to three pixels. "Kept apart" adds what was not looked at while the readers were written: turned away from the camera, moving, more spread of the ink, and a lamp mirrored in it. It was settled before the limits were, and scored once.
+Pictures of made-up symbols through the whole decoder (`yarn bench:blurred`), with wide elements of two to three narrow ones and one picture in four cut by the frame. "Soft" is one and a half to five pixels to the narrow element and blurred by a tenth of one to a whole one, "small" the same at two to three pixels. "Kept apart" adds what was not looked at while the readers were written: turned away from the camera, moving, more spread of the ink, and a lamp mirrored in it. It was settled before the limits were, and scored once, and again when `lengths` and the clear space of a medicine number were. The second time differs for `code_32` and `pzn` only, which read 14 and 7 fewer.
 
 | format    | soft, read of 48,000 | small, read of 24,000 | kept apart, read of 52,800 | wrong |
 | --------- | -------------------- | --------------------- | -------------------------- | ----- |
 | `code_11` | 14,867               | 7,762                 | 4,195                      | 0     |
 | `msi`     | 15,647               | 8,266                 | 3,974                      | 0     |
 | `telepen` | 16,423               | 8,354                 | 13,336                     | 0     |
-| `code_32` | 16,149               | 8,203                 | 13,485                     | 0     |
-| `pzn`     | 15,875               | 8,269                 | 13,513                     | 0     |
+| `code_32` | 16,149               | 8,203                 | 13,471                     | 0     |
+| `pzn`     | 15,875               | 8,269                 | 13,506                     | 0     |
 
-Each of these symbols went to the readers that were there as well. None returned anything wrong but `code_39`, which took 46 of the 75,494 medicine numbers that were read for a shorter Code 39, as `-4628` for `-46287768`. That is [a known fault](linear-coverage.md#what-to-do-next) of it and not one of the new readers'. It was asked for apart from them here, and a caller who asks for `pzn` alone is not given it.
+Each of these symbols went to the readers that were there as well. None returned anything wrong but `code_39`, which took 46 of the 75,473 medicine numbers that were read for a shorter Code 39, as `-4628` for `-46287768`. That is [a known fault](linear-coverage.md#what-to-do-next) of it and not one of the new readers'. It was asked for apart from them here, and a caller who asks for `pzn` alone is not given one of those. They could be given another, until the clear space of a medicine number had to be as light as the paper: `3101724` for the PZN `31017247`, whose last digit was too faint. In 100,000 soft pictures of that one number it came back 4 times beside 13,123 right ones, and since then not once beside 13,105. Under a reflection that costs 3% of the PZNs and 4% of the Code 32s that were read, and in the pictures of the table next to none.
 
 The five were also given 8,000 soft symbols of each of the formats that were there, and 4,800 as in the last column. They took none of them for theirs, except that 42 and 11 six-digit Code 39s are right Code 32s, sharp or not.
 
@@ -63,15 +65,46 @@ The five were also given 8,000 soft symbols of each of the formats that were the
 
 **Cut and covered, and no symbol at all** (`yarn bench:cropped`), 200,000 of every kind of symbol and every way, as rows of widths:
 
-| what was seen                                        | wrong                                                                                                                                    |
-| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| one end or both out of the frame                     | none                                                                                                                                     |
-| the whole symbol                                     | none                                                                                                                                     |
-| both ends covered by something light                 | `msi` as a shorter `msi` 161 times, 1 in 1,242; `telepen` as `code_11` once; `code_32` and `pzn` as a shorter `code_39` 4 times and once |
-| runs of any width, runs of two widths, grain         | none as any of the five                                                                                                                  |
-| combs: one narrow and one wide, now and then swapped | `msi` 259 times, 1 in 772                                                                                                                |
+| what was seen                                        | wrong                                                                                                                                                          |
+| ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| one end or both out of the frame                     | none                                                                                                                                                           |
+| the whole symbol                                     | none                                                                                                                                                           |
+| the first end covered by something light             | `msi` as a shorter `msi` 181 times, 1 in 1,105; `telepen` as a shorter `telepen` once                                                                          |
+| the last end covered                                 | `msi` as a shorter `msi` 267 times, 1 in 749; `telepen` as a shorter `telepen` 3 times and as a `databar_limited` once                                         |
+| both ends covered                                    | `msi` as a shorter `msi` 35 times, 1 in 5,714, and as a `codabar` once; `telepen` as `code_11` once; `code_32` and `pzn` as a shorter `code_39` once and twice |
+| runs of any width, runs of two widths, grain         | none as any of the five                                                                                                                                        |
+| combs: one narrow and one wide, now and then swapped | `msi` 69 times, 1 in 2,899                                                                                                                                     |
 
-Both of the large figures are of an MSI. A covered MSI is a shorter MSI to the last bar, and a comb with some teeth the other way round is one from end to end, so one in ten of them passes the check digit and nothing in the bars tells. Naming `lengths` is what helps.
+All of the large figures are of an MSI, drawn with 6, 8 or 12 digits and read with those three lengths named. A covered MSI is a shorter MSI to the last bar, and a comb with some teeth the other way round is one from end to end, so one in ten of them passes the check digit and nothing in the bars tells. Before `lengths` had to be given, both ends covered gave 161 and the combs 259. In sharp pictures through the whole decoder, 10,000 with one end covered gave 59 wrong numbers without lengths, 8 and 13 in two runs with these three, and none with one length.
+
+**A reflection at one end** (`yarn bench:blurred --glare`), which turns what is under it white, on 48,000 symbols of each that are nearly in focus:
+
+| format    | read  | wrong | as                               |
+| --------- | ----- | ----- | -------------------------------- |
+| `code_11` | 1,147 | 1     | `787` for `78704`                |
+| `msi`     | 548   | 10    | `219665` for `21966571`, for one |
+| `telepen` | 2,575 | 0     |                                  |
+| `code_32` | 2,295 | 0     |                                  |
+| `pzn`     | 1,797 | 0     |                                  |
+
+The plain `code_39` beside them took 2 of the `code_32` and 11 of the `pzn` for a shorter Code 39.
+
+Another set of 100,000 pictures of each, drawn apart from the bench, gave for an MSI 50 wrong beside 1,958 right without lengths, 7 beside 1,708 with 6, 8 and 12 named, and none with one length. For a Code 11 without lengths it was 3 beside 3,395 and 3 beside 3,424, all of them shorter. With 6, 8 and 12 named it was 2 beside 3,195: `007122` for `0071224-1785`, and `01565017` for `71565717`, which is as long as it should be. A Telepen came back short once beside 13,440, `Uxifn+` for `Uxifn+Fz&?`, which its check lets through once in 127.
+
+### An MSI read by the wrong rule
+
+5,000 perfect rows of each, of 4 to 17 digits, read with the default `mod_10` and with every length allowed. A wrong one here has a digit too many, or for the last row one too few:
+
+| what the label has | read right | wrong | refused |
+| ------------------ | ---------- | ----- | ------- |
+| `mod_10_10`        | 0          | 5,000 | 0       |
+| `mod_11`           | 475        | 41    | 4,484   |
+| `mod_11_10`        | 0          | 4,974 | 26      |
+| `ncr_mod_11`       | 470        | 48    | 4,482   |
+| `ncr_mod_11_10`    | 0          | 4,975 | 25      |
+| no check digit     | 0          | 483   | 4,517   |
+
+So the check digit does not tell one kind of label from another. `lengths` does where only one is named, because none of these wrong values has as many digits as the label. Read by the rule they were made with, of the six kinds 29,737 in 30,000 were read and none wrongly; the rest are right both with one check digit and with two, and refused.
 
 ### Time
 
@@ -87,11 +120,22 @@ Milliseconds a frame without a limit, median and worst, on one desktop (`yarn be
 
 With the default formats the build before took 37 / 68, 16 / 116, 47 / 60, 94 / 98 and 360 / 366 on the same day.
 
-With a budget of 120 ms, pictures made to keep the five busy, among them 12 megapixels and lines of 120,000 pixels, ran over by 4.7 ms at the most. With every format asked for it was 25.5 ms, and with the three default ones, whose code is as it was, 25.1.
+With a budget of 120 ms, this is the most that pictures made to be slow ran over by. They are long lines with a clear space and a start every few pixels and no end, combs, grain, and symbols that fail at their last character:
+
+| formats           | 120,000 pixels | 1,000,000 pixels |
+| ----------------- | -------------- | ---------------- |
+| the three default | 34.5 ms        | 8.5 ms           |
+| the five alone    | 12.6 ms        | 29.3 ms          |
+| `msi` alone       | 2.6 ms         | 14.8 ms          |
+| `telepen` alone   | 2.7 ms         | 6.7 ms           |
+| all before        | 20.0 ms        | 130.4 ms         |
+| all now           | 39.8 ms        | 191.1 ms         |
+
+A million pixels, and the twelve formats there were before, were given the lines without an end and the combs only, so those figures do not compare with the rest. Made for an MSI, the lines took 21 ms more than the budget with `msi` alone at 120,000 pixels and 416 at a million before a walk had a limit, and 1.0 and 8.6 since. What is left with every format is a comb of one narrow bar after another, in the readers that were there. A picture of twelve megapixels ran over by 1.7 ms at the most, in the last of four rounds.
 
 ### Pictures of other people
 
-`node bench/symbologies.mjs --formats telepen,telepen:numeric,msi,code_32,pzn`, and the same with `--held-out` for those kept apart. They were kept apart while the readers were written and scored once:
+`node bench/symbologies.mjs --formats telepen,telepen:numeric,msi,code_32,pzn`, and the same with `--held-out` for those kept apart. They were kept apart while the readers were written, and scored then and once more after the last changes, with the same result:
 
 | format    | pictures                                             | worked on | kept apart | misread |
 | --------- | ---------------------------------------------------- | --------- | ---------- | ------- |
@@ -121,7 +165,7 @@ The identifiers of a Telepen are from a public table, not from a document of AIM
 
 - **A limit on how soft the edges may be**, for Code 11 and MSI. It cost between 14% and 60% of what was read, and the right readings were as soft as the wrong ones.
 - **A gap between the widest narrow run and the narrowest wide one.** It had to be so wide that half of the readings went before the wrong ones did.
-- **Three digits for an MSI.** See above.
+- **A least number of digits for an MSI, in place of `lengths`.** It was four. Nearly half of the wrong numbers from a part of a longer one have three, and the other half still came back.
 
 ## What to do next
 

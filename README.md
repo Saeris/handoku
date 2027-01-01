@@ -324,20 +324,22 @@ ITF has no way to notice that it read half of a longer code, which is why it tak
 
 ### Code 11, MSI and Telepen
 
-Three older codes whose labels do not say how they were made, so say it if you know:
+Three older codes whose labels do not say how they were made, so say it. For an MSI you have to:
 
 ```ts
 createLinearDecoder({
   formats: ["code_11", "msi", "telepen"],
-  code11: { checkCharacters: 2 }, // 1 or 2; left out, it goes by length
-  msi: { checkDigits: "mod_10", lengths: [8] }, // one check digit, modulo 10, is the default
+  code11: { checkCharacters: 2, lengths: [6, 10] }, // both can be left out
+  msi: { lengths: [8], checkDigits: "mod_10" }, // one check digit, modulo 10, is the default
   telepen: { numeric: true } // two digits to a character; text by default
 });
 ```
 
-**`code_11`** holds digits and dashes, and its `value` leaves the check characters out. Left to itself the reader takes one for a symbol with up to ten characters of data and two for a longer one, as most printers do. Some print two on every symbol, and a short one of those is also a right symbol with one. So a short symbol that could be either is not read until `checkCharacters` says which, and by chance that is also one in eleven of the short ones with one.
+**`code_11`** holds digits and dashes, and its `value` leaves the check characters out. Left to itself the reader takes one for a symbol with up to ten characters of data and two for a longer one, as most printers do. Some print two on every symbol, and a short one of those is also a right symbol with one. So a short symbol that could be either is not read until `checkCharacters` says which, and by chance that is also one in eleven of the short ones with one. A long one that was printed with a single check character is refused, or about one time in a hundred comes back without its last character: `checkCharacters: 1` is what those need. In made-up pictures with a reflection at one end, three readings were wrong beside 3,395 right ones, as `979` for `9796`. So name `lengths`, in characters without the checks, where you know them: a part of a label is then only taken for one of those. It does not help where a digit itself is misread, as happened once in 3,197 readings of that kind.
 
-**`msi`** holds digits, four or more unless `lengths` says otherwise, and its `value` leaves the check digits out. They are `mod_10` unless you name `mod_10_10`, `mod_11`, `mod_11_10`, `ncr_mod_11` or `ncr_mod_11_10`. A label made by another rule than the one named is refused or, about one time in ten, comes back wrong; one made with `mod_10_10` and read as `mod_10` always comes back with a check digit on its end. An MSI without a check digit is not read, because nothing would tell a right number from a wrong one. Name `lengths` where you can: a label whose end is covered is a shorter number, which passes its check digit one time in ten.
+**`msi`** holds digits, and its `value` leaves the check digits out. `lengths` says how many digits a value may have, and asking for `msi` without it throws. An MSI has no way to notice that it read a part of a longer one: where a label is covered or washed out at one end, what is left is a shorter MSI, and one in ten of those has a right check digit. With one length named that cannot happen. With several, one of them can still be a part of another. With 6, 8 and 12 named, about one label in 900 that had one end covered came back as a shorter one, and with a reflection at one end about one reading in 56 was wrong. So name as few as you can.
+
+Its check digits are `mod_10` unless you name `mod_10_10`, `mod_11`, `mod_11_10`, `ncr_mod_11` or `ncr_mod_11_10`, and a label does not say which it has. What comes of naming the wrong one depends on it. `mod_10_10`, `mod_11_10` and `ncr_mod_11_10` end in a digit modulo 10 as well, so read as `mod_10` they nearly always come back, with their other check digit on the end. Of labels with `mod_11` or `ncr_mod_11` about one in a hundred does, and of labels with no check digit at all about one in ten, without its last digit. All of those values are a digit longer or shorter than they should be, so a single length in `lengths` stops them too. There is no option to read labels without a check digit, because nothing would tell a right number from a wrong one.
 
 **`telepen`** holds any ASCII text. A number packed two digits to a character looks the same as text, so without `numeric` the number 1234 comes back as `'=`. The newer start characters that do say which it is are read as they say. `symbologyIdentifier` is `]B0` for text, `]B1` for numbers, and `]B2` or `]B4` for a symbol with both.
 
@@ -351,11 +353,11 @@ createLinearDecoder({ formats: ["code_39", "code_32", "pzn"] });
 // { format: "pzn", value: "12345678" }, where the Code 39 says -12345678
 ```
 
-With `code_39` beside them every other Code 39 is returned as well, under that name. Without it nothing else is. Only the check digit tells these from any other Code 39 written the same way, so about one in ten of those with six digits and consonants, or a dash and seven or eight digits, is taken for a medicine. Ask for them where medicine is expected.
+With `code_39` beside them every other Code 39 is returned as well, under that name. Without it nothing else is. Only the check digit tells these from any other Code 39 written the same way, so about one in ten of those with six digits and consonants, or a dash and seven or eight digits, is taken for a medicine. Ask for them where medicine is expected. They need clear space of six times the narrowest bar at both ends, which is more than a plain `code_39` does.
 
 ### Shipping only what you use
 
-`createLinearDecoder` takes names, so every symbology comes with it: 45 kB minified, 19 kB gzipped. If you know the formats when you build, pass the symbologies themselves and a bundler leaves out the others:
+`createLinearDecoder` takes names, so every symbology comes with it: 46 kB minified, 19 kB gzipped. If you know the formats when you build, pass the symbologies themselves and a bundler leaves out the others:
 
 ```ts
 import { code128, composeLinearDecoder, eanUpc } from "@saeris/handoku/linear";
@@ -452,7 +454,7 @@ It is two and not more because each row now has to vouch for itself first: every
 
 ### Time
 
-`timeBudgetMs` is 120 by default and is a limit: the decoder checks it on every row and while it prepares a pass. On a desktop it stopped within 4 ms of it on pictures of twelve megapixels made up to be slow, and within 16 ms on lines of 120,000 pixels. The first pictures a program decodes can take longer, by 14 ms at the most that was seen, and one run in 1,400 ran over by 56. `0` means no limit. A frame with no barcode in it takes about 40 ms on a desktop with three formats and about 60 with all of them.
+`timeBudgetMs` is 120 by default and is a limit: the decoder checks it on every row and while it prepares a pass. On a desktop it stopped within 4 ms of it on pictures of twelve megapixels made up to be slow. Very long lines take longer, because a row is read to its end: on lines of 120,000 pixels it ran over by up to 35 ms with the three default formats and by up to 40 with all of them, and on lines of a million by up to 9 and 191. The first pictures a program decodes can take longer, by 14 ms at the most that was seen, and one run in 1,400 ran over by 56. `0` means no limit. A frame with no barcode in it takes about 40 ms on a desktop with three formats and about 60 with all of them.
 
 At 120 ms on that desktop nothing is lost from the table above with eight photographs decoding at once, and two of ArTe-Lab are with sixteen. A phone is several times slower, so in a worker, where a slow frame does not stall the preview, give it 500.
 
