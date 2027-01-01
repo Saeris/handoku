@@ -14,6 +14,7 @@ import {
 import { createHanXinDecoder } from "../hanxin/index.js";
 import { createLinearDecoder } from "../linear/index.js";
 import { createMicroPdf417Decoder } from "../micropdf417/index.js";
+import { createPostalDecoder, decodePostalBars } from "../postal/index.js";
 import type { GrayImage } from "../types.js";
 
 const image = (length: number, width: number, height: number): GrayImage => ({
@@ -36,6 +37,7 @@ const ENTRIES: readonly [string, (input: GrayImage) => unknown][] = [
   ],
   [`MicroPDF417 decoder`, (input) => createMicroPdf417Decoder().decode(input)],
   [`Han Xin decoder`, (input) => createHanXinDecoder().decode(input)],
+  [`postal decoder`, (input) => createPostalDecoder().decode(input)],
   [`progressive scanner`, (input) => createProgressiveScanner().scan(input)]
 ];
 
@@ -203,6 +205,45 @@ describe(`images that are a programmer mistake`, () => {
     expect(() =>
       createMicroPdf417Decoder({ timeBudgetMs: Number.NaN })
     ).toThrow(/^handoku:/u);
+    expect(() => createPostalDecoder({ timeBudgetMs: Number.NaN })).toThrow(
+      /^handoku:/u
+    );
+  });
+});
+
+describe(`postal options that are a programmer mistake`, () => {
+  it.each<[string, object]>([
+    [`a format it does not read`, { formats: [`kix`] }],
+    [`no formats, which would never find anything`, { formats: [] }],
+    [`a string for the formats`, { formats: `usps_imb` }],
+    [`a length that POSTNET does not have`, { postnet: { lengths: [5, 6] } }],
+    [`a length of PLANET that only POSTNET has`, { planet: { lengths: [9] } }],
+    [`no lengths`, { postnet: { lengths: [] } }],
+    [`a number for the lengths`, { planet: { lengths: 11 } }],
+    [`an unknown polarity`, { polarity: `dark` }]
+  ])(
+    `throws on %s, because it would fail to read and not say why`,
+    (_, options) => {
+      expect(() => createPostalDecoder(options)).toThrow(/^handoku:/u);
+      expect(() => decodePostalBars(`FDA`, options)).toThrow(/^handoku:/u);
+    }
+  );
+
+  it(`takes every format and length there is`, () => {
+    expect(() =>
+      createPostalDecoder({
+        formats: [
+          `usps_imb`,
+          `postnet`,
+          `planet`,
+          `rm4scc`,
+          `australia_post`,
+          `japan_post`
+        ],
+        postnet: { lengths: [5, 9, 11] },
+        planet: { lengths: [11, 13] }
+      })
+    ).not.toThrow();
   });
 });
 

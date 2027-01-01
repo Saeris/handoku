@@ -19,6 +19,7 @@ import {
   checkDigit,
   expandUpcE
 } from "../linear/patterns.js";
+import type { PostalFormat } from "../postal/decode-bars.js";
 import type { BarcodeFormat, GrayImage } from "../types.js";
 import { encodeLinear } from "./helpers/bwip.js";
 import { randoms, renderWidths, widthsOf } from "./helpers/linear.js";
@@ -87,6 +88,7 @@ const SOURCES: Readonly<
       | "micro_pdf417"
       | "han_xin"
       | "dx_film_edge"
+      | PostalFormat
     >,
     (next: () => number) => readonly [readonly number[], string]
   >
