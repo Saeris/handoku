@@ -88,7 +88,7 @@ const VARIANTS = {
 /** Images whose recorded value is one reading of a Code 39 among several, scored only under the options that ask for it. */
 const INTERPRETED = [
   [/^zxing(?:-cpp\/code39ext-1|\/code39-2)\//, `code_39:ascii`],
-  // Code 32: a Code 39 whose six characters are a number in base 32.
+  // Code 32: a Code 39 whose six characters are a number in base 32. It is scored under its own name, see MEDICINE.
   [/^zxing-cpp\/code39-1\/code32/, null]
 ];
 
@@ -435,7 +435,13 @@ if (isMainThread) {
 
       // UPC-A images asked for as EAN-13 only: not this run's to read, but a wrong answer still counts.
       const interpreted = INTERPRETED.find(([pattern]) => pattern.test(where));
-      if (interpreted && !run.includes(interpreted[1])) continue;
+      if (
+        interpreted &&
+        entry.format === `code_39` &&
+        !run.includes(interpreted[1])
+      ) {
+        continue;
+      }
 
       const own = formatsAsked.includes(entry.format);
       const right =

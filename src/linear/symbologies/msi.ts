@@ -64,11 +64,11 @@ const both =
 /** IBM weighs by 2 to 7, NCR by 2 to 9. */
 const SCHEMES = {
   mod_10: mod10,
-  mod_10_10: both(mod10, mod10),
-  mod_11: mod11(7),
-  mod_11_10: both(mod10, mod11(7)),
-  ncr_mod_11: mod11(9),
-  ncr_mod_11_10: both(mod10, mod11(9))
+  mod_10_10: /* @__PURE__ */ both(mod10, mod10),
+  mod_11: /* @__PURE__ */ mod11(7),
+  mod_11_10: /* @__PURE__ */ both(mod10, /* @__PURE__ */ mod11(7)),
+  ncr_mod_11: /* @__PURE__ */ mod11(9),
+  ncr_mod_11_10: /* @__PURE__ */ both(mod10, /* @__PURE__ */ mod11(9))
 } as const satisfies Record<string, Strip>;
 
 /** How the check digits of an MSI symbol are worked out. */

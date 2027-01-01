@@ -30,6 +30,7 @@ Not fetched:
 - An image with no recorded text is counted only as decoded or not.
 - `qr-deb-trl` is divided into a `tune` and a `held-out` half; see its section for the rule and what each half may be used for.
 - 0.1.0 reads QR and EAN/UPC only, so it has no figure for the other symbologies.
+- The MSI symbols of `dynamsoft`, which nothing here read, have since been divided into a half the MSI reader was worked on with and a half kept apart. See [`linear-older-codes.md`](linear-older-codes.md). The set is as independent as it was for every other symbology.
 - A run with a time budget decodes the `opencv-qr` top-level images with no budget first, in every worker, so that the budget is not spent compiling. This rule was added after the first run; see below.
 
 ## What the figures say

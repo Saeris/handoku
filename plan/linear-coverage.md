@@ -6,25 +6,31 @@ One difference from QR matters more than any other here, and most of the design 
 
 ## Symbology coverage
 
-| family           | format             | default     | what is reported                                                                               |
-| ---------------- | ------------------ | ----------- | ---------------------------------------------------------------------------------------------- |
-| EAN-13           | `ean_13`           | **on**      | 13 digits; includes JAN, ISBN (978/979), ISSN (977)                                            |
-| UPC-A            | `upc_a`            | **on**      | 12 digits, as printed                                                                          |
-| EAN-8            | `ean_8`            | **on**      | 8 digits                                                                                       |
-| UPC-E            | `upc_e`            | opt in      | expanded to the GTIN-12 it means                                                               |
-| Code 128         | `code_128`         | opt in      | text, all three code sets, shifts and FNC4 Latin-1; `]C0`                                      |
-| GS1-128          | `code_128`         | opt in      | as Code 128, `]C1`, leading FNC1 left out and later ones as `\u001d`                           |
-| ITF, ITF-14      | `itf`              | opt in      | digits; fourteen of them unless other lengths are named                                        |
-| Code 39          | `code_39`          | opt in      | text; check character and full ASCII by option                                                 |
-| Codabar          | `codabar`          | opt in      | digits and punctuation, start and stop letters by option                                       |
-| Code 93          | `code_93`          | opt in      | text, full ASCII always                                                                        |
-| GS1 DataBar      | `databar`          | opt in      | 14-digit GTIN, from Omnidirectional, Truncated, Stacked and Stacked Omnidirectional; `]e0`     |
-| DataBar Expanded | `databar_expanded` | opt in      | element strings run together, `\u001d` between them, from Expanded and Expanded Stacked; `]e0` |
-| DataBar Limited  | `databar_limited`  | opt in      | 14-digit GTIN; `]e0`                                                                           |
-| EAN supplements  | none               | not read    | the main symbol beside them is                                                                 |
-| Code 32, PZN     | `code_39`          | not decoded | the Code 39 they are made of comes back as it is                                               |
+| family           | format             | default  | what is reported                                                                               |
+| ---------------- | ------------------ | -------- | ---------------------------------------------------------------------------------------------- |
+| EAN-13           | `ean_13`           | **on**   | 13 digits; includes JAN, ISBN (978/979), ISSN (977)                                            |
+| UPC-A            | `upc_a`            | **on**   | 12 digits, as printed                                                                          |
+| EAN-8            | `ean_8`            | **on**   | 8 digits                                                                                       |
+| UPC-E            | `upc_e`            | opt in   | expanded to the GTIN-12 it means                                                               |
+| Code 128         | `code_128`         | opt in   | text, all three code sets, shifts and FNC4 Latin-1; `]C0`                                      |
+| GS1-128          | `code_128`         | opt in   | as Code 128, `]C1`, leading FNC1 left out and later ones as `\u001d`                           |
+| ITF, ITF-14      | `itf`              | opt in   | digits; fourteen of them unless other lengths are named                                        |
+| Code 39          | `code_39`          | opt in   | text; check character and full ASCII by option                                                 |
+| Codabar          | `codabar`          | opt in   | digits and punctuation, start and stop letters by option                                       |
+| Code 93          | `code_93`          | opt in   | text, full ASCII always                                                                        |
+| GS1 DataBar      | `databar`          | opt in   | 14-digit GTIN, from Omnidirectional, Truncated, Stacked and Stacked Omnidirectional; `]e0`     |
+| DataBar Expanded | `databar_expanded` | opt in   | element strings run together, `\u001d` between them, from Expanded and Expanded Stacked; `]e0` |
+| DataBar Limited  | `databar_limited`  | opt in   | 14-digit GTIN; `]e0`                                                                           |
+| Telepen          | `telepen`          | opt in   | ASCII text, or digits by option; `]B0`, `]B1`, `]B2`, `]B4`                                    |
+| Code 11          | `code_11`          | opt in   | digits and dashes, without one or two check characters                                         |
+| MSI              | `msi`              | opt in   | digits, without the check digits; which ones by option; `]M1`                                  |
+| Code 32          | `code_32`          | opt in   | `A` and nine digits, from a Code 39; without the name, the Code 39 as it is                    |
+| PZN              | `pzn`              | opt in   | seven or eight digits, from a Code 39; without the name, the Code 39 as it is                  |
+| EAN supplements  | none               | not read | the main symbol beside them is                                                                 |
+| Pharmacode       | none               | not read | it has no start, no stop and no check                                                          |
+| DX film edge     | none               | not read | there is no reader for it                                                                      |
 
-The names are the W3C `BarcodeDetector` ones. That specification has none for the DataBars, and these three are our own. A symbol on several rows is reported under the name of the same symbol on one, so there are no names for the stacked kinds.
+The names are the W3C `BarcodeDetector` ones. That specification has none for the DataBars, and these three are our own. A symbol on several rows is reported under the name of the same symbol on one, so there are no names for the stacked kinds. It has none for the last five that are read either. [`linear-older-codes.md`](linear-older-codes.md) is about those five, and about why Pharmacode is not one of them.
 
 ### What is on by default, and why
 
@@ -43,6 +49,10 @@ The default is still `ean_13`, `upc_a` and `ean_8`. Two questions decided it for
 | `upc_e`            | six digits and a parity pattern                                         | mod 10, spelt by the parity                    | 4                    | no                                                                          |
 | `code_39`          | three wide in nine, self-checking                                       | none unless asked for                          | 8                    | no                                                                          |
 | `codabar`          | two or three wide in seven, self-checking                               | none                                           | 8                    | no; three characters at least, because one or two are what artwork spells   |
+| `telepen`          | two sizes over the whole symbol, one start and stop of three            | mod 127, and a parity bit to a character       | 4                    | perhaps; no photographs to say so                                           |
+| `code_11`          | one or two wide in five, two sizes over the whole symbol                | one or two of mod 11                           | 8                    | no                                                                          |
+| `msi`              | pairs of narrow and wide, any row of which is a number                  | mod 10, or another that is named               | 8                    | no                                                                          |
+| `code_32`, `pzn`   | a Code 39 of one length                                                 | mod 10; mod 11                                 | 8                    | no; one in ten or eleven of such Code 39s is right by chance                |
 
 **Would a caller of today want it?** No. A default reader is a product lookup, and it would start receiving parcel tracking numbers from a frame that has both. Changing the default would change what existing code returns, so all of them are asked for by name, including the five strong ones. If a "read anything" preset is ever wanted, `code_128`, `code_93` and the three DataBars are the ones to put in it.
 
@@ -386,7 +396,7 @@ The test pictures of ZXing and zxing-cpp. Some folders were chosen by name and k
 - `quiet-zone.ts` is the one rule for clear space.
 - `stack.ts` puts the rows of a stacked symbol together. A symbology brings it along, so a reader without DataBar does not carry it.
 - `rows.ts` turns pixels into rows of widths, one row at a time.
-- `light.ts` holds a symbol that has been read against the pixels of its row, and says whether they agree. Only product codes ask it.
+- `light.ts` holds a symbol that has been read against the pixels of its row, and says whether they agree. Product codes ask it, and so do Code 11, MSI and Telepen.
 - `compose.ts` is the sweep: which rows, in which order, how much agreement, the budget, the corners. It knows no symbology.
 - `decoder.ts` maps format names to symbologies.
 
@@ -413,6 +423,16 @@ That was before the rest of the DataBar family, which was measured apart. The sw
 | `databarLimited`  | 9,734                 | 4,605                   | 2,493                    | 1,040                      |
 
 Weighing the ink of soft symbols came last. `eanUpc` with the sweep is now 14,153 bytes (6,483 gzipped), from 10,987 (5,052) just before, and `createLinearDecoder` 39,093 (16,998), from 35,871 (15,460). It is asked only once a row has been read, so a frame without a barcode takes what it did: medians of 39, 16, 47, 95 and 370 ms for the frames of the table below with three formats, to 38, 14, 49, 96 and 374 just before, and the one that takes longer is of a barcode that is read. Where a barcode fills the frame every row is asked, twice, to find how tall it is. At 3 to 10 pixels to a module that took 8 to 23 ms with edges of 0.4 of a module, to 7 to 25 before, which is a fifth more at the most, and 12 to 33 ms with edges of a whole module, to 5 to 21, which is 1.6 to 2.4 times as long.
+
+Code 11, MSI, Telepen and the medicine numbers came after that. `createLinearDecoder` is now 45,211 bytes (19,263 gzipped), from 39,093 (16,981). `eanUpc` with the sweep stays what it was, at 14,157 (6,481), and `code39` with the sweep is 9,673 (4,612), from 8,963 (4,312):
+
+| symbology | with the sweep, bytes | with the sweep, gzipped | added to the rest, bytes | added to the rest, gzipped |
+| --------- | --------------------- | ----------------------- | ------------------------ | -------------------------- |
+| `code11`  | 11,148                | 5,292                   | 2,035                    | 766                        |
+| `msi`     | 11,613                | 5,443                   | 2,507                    | 928                        |
+| `telepen` | 11,560                | 5,456                   | 2,448                    | 928                        |
+
+The three share most of their code, and together add 5,234 bytes (1,889 gzipped).
 
 ## The time budget
 
@@ -476,7 +496,7 @@ With all formats in one decoder, 120 ms loses one `ean_13` of the 651 and nothin
 - **Photographs of a DataBar Limited.** There are two, and they have been used. Everything else known about that reader comes from made-up symbols.
 - **The finders of a one-row `databar`.** Its characters have to be clear of their neighbours and its finders do not, and in 11 of 28 wrong reads with uneven edges a finder was wrong. Counting them among the characters took those from 22.7 to 6.4 in a million read, and lost no photograph, but it lost 64 of 21,234 reads of blurred made-up symbols, none of which was wrong. Weighed a quarter as much, it was 9.6 in a million, for 7 reads. It was left out for that.
 - **2D components above a DataBar.** The bars say that there is one, and nothing reads it or reports it.
-- **A piece of a `code_39` or a `codabar` that is out of focus.** They come back as a shorter one about once in 1,500 and once in 7,700 in `bench/blurred.mjs`, and a `code_128` came back wrong twice in 108,885. A bar too faint to count, taken for clear space, may be the reason for the first two as it was for UPC-E, and then `isPaper` in `light.ts` would be the answer. It was not looked into. No photograph shows it.
+- **A piece of a `code_39` or a `codabar` that is out of focus.** They come back as a shorter one about once in 1,500 and once in 7,700 in `bench/blurred.mjs`, and a `code_128` came back wrong twice in 108,885. A bar too faint to count, taken for clear space, may be the reason for the first two as it was for UPC-E, and then `isPaper` in `light.ts` would be the answer. It was not looked into, but the same thing in Code 11, MSI and Telepen went away with it. No photograph shows it. Of soft made-up PZNs and Code 32s, which are Code 39s, 46 of some 75,500 that were read came back as a shorter `code_39` when that was asked for.
 - **Gloss over one end of a product code.** See [the part on soft edges](#when-the-edges-are-soft). The light of the symbol is taken for a smooth curve, and what a lamp mirrored in the packet adds is not one. More than half of such symbols are refused, and nearly all of the wrong numbers that are left are among the others. The edge of a shadow does the same.
 - **A barcode above or below a refused one.** The sweep keeps where along the line a refused reading was and not its row, so another symbol that overlaps it there is not accepted either. Drawn 300 times, two EAN-13 one above the other and nearly as wide, the upper one twice as tall: with a reflection over it, the upper one came back 169 times and the lower one 131 times before, and now it is 73 and 137 and nothing 90 times. In focus at one end only it was 96 and 204, and is 85 and 211 and nothing 4 times. With an even blur over it none is lost. By itself the lower one is read in all 300. Keeping the row and letting a refused reading count only near it returns the lower one in all of those under a reflection or in focus at one end only, and let two more wrong numbers through under a reflection, in a build with slightly other limits. So it was left out.
 - **A barcode beside a refused one.** A row gives one reading of a product code, the one whose widths fit best. If that is refused the row says nothing of another on the same line. Of 150 drawings of two EAN-13 side by side, with a faint reflection over the larger, 3 came back as nothing though the smaller one is read by itself, and before one of the two always came back. With a stronger reflection, in 300 more, that happened in none.
