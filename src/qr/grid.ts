@@ -180,6 +180,9 @@ export const printOn = (image: GrayImage, trio: Trio, size: number): Print => ({
   contrast: contrastOf(image, trio)
 });
 
+/** How much less the patterns may show through a grid once it was moved to their edges. Where modules are narrower than half a module of error, as at the sides of a bottle, the nearest edge is often the next one. */
+const MOST_LOST = 0.1;
+
 /** The symbol's four outer corners as seen through a grid that it was read through, from its own top left clockwise. */
 export const outlineOn = (
   image: GrayImage,
@@ -188,7 +191,12 @@ export const outlineOn = (
 ): [Point, Point, Point, Point] => {
   const { columns: size } = grid;
   const contrast = contrastOf(image, trio);
-  const settled = settleOnEdges(image, grid, pairsFor(size), contrast);
+  const pairs = pairsFor(size);
+  const onEdges = settleOnEdges(image, grid, pairs, contrast);
+  // A single round looks at where a grid is and does not move it.
+  const shown = (one: Grid): number =>
+    settle(image, one, pairs, contrast, 1).score;
+  const settled = shown(onEdges) < shown(grid) - MOST_LOST ? grid : onEdges;
   return [
     placeOn(settled, 0, 0),
     placeOn(settled, size, 0),

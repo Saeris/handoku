@@ -95,6 +95,12 @@ export const lightOf = (
   };
 };
 
+/** Pixels beside the symbol that are left out for blur, at the least. Twice as many after them are looked at as paper. */
+const HALO = 2;
+
+/** What the light of the paper becomes in a row that is evened out. Less than white, so that the paper beside a space that is darker than it is not cut off. */
+const EVENED = 200;
+
 /** How much darker clear space may be in one place than in another, as a share of the way from the light of the symbol beside it to its dark. */
 const FAINT = 0.4;
 
@@ -118,6 +124,79 @@ export const isPaper = (
   return darkest - lightest <= FAINT;
 };
 
+/** How much lighter paper has to be in one place than in another, next to what {@link lightOf} takes it for, for the edge of a shadow to lie between them. A share of the way from light to dark. */
+const SHADOW = 0.25;
+
+/**
+ * Whether the light along the symbol from `at` up to `end`, where a module is `unit` pixels, is not the smooth curve that {@link lightOf} takes it for.
+ *
+ * Only spaces that the blur leaves as light as paper are asked, and only how they differ from each other. A narrow one is darker by its blur alone, and to take that for a shadow would bear out widths that the blur got wrong.
+ */
+export const isShadowed = (
+  { edges }: ScanRow,
+  { shade, softness }: Light,
+  at: number,
+  end: number,
+  unit: number
+): boolean => {
+  let least = Infinity;
+  let most = -Infinity;
+  for (let run = at - 1; run <= end; run += 2) {
+    const from = Math.max(edges[run], edges[at] - 3 * unit);
+    const to = Math.min(edges[run + 1], edges[end] + 3 * unit);
+    if (to - from < unit + 1.5 * softness) continue;
+    let lightest = Infinity;
+    for (let x = Math.ceil(from); x < to; x++) {
+      lightest = Math.min(lightest, shade(x));
+    }
+    least = Math.min(least, lightest);
+    most = Math.max(most, lightest);
+  }
+  return most - least >= SHADOW;
+};
+
+/**
+ * The row with the light along it evened out, going by how light the spaces of the symbol from `at` up to `end` get, where a module is `unit` pixels.
+ *
+ * {@link lightOf} takes the light for a smooth curve, and the edge of a shadow is not one. Ink gives back the same share of whatever light falls on it, so dividing by the light of the paper there takes a shadow out. It does not take out a reflection, which is added to paper and ink alike.
+ */
+export const evened = (
+  row: ScanRow,
+  at: number,
+  end: number,
+  unit: number
+): ScanRow => {
+  const { count, edges, line } = row;
+  if (line === undefined) return row;
+  const { data, offset, stride } = line;
+
+  // Of the paper beside the symbol, as much as is weighed with it.
+  const reach = Math.ceil(3 * Math.max(HALO, unit / 2));
+  const places: number[] = [];
+  const levels: number[] = [];
+  for (let run = at - 1; run <= end; run += 2) {
+    const from = Math.max(edges[run], edges[at] - reach);
+    const to = Math.min(edges[run + 1], edges[end] + reach);
+    let level = 1;
+    for (let x = from; x < to; x++) {
+      level = Math.max(level, data[offset + x * stride]);
+    }
+    places.push((from + to) / 2);
+    levels.push(level);
+  }
+
+  const even = new Uint8ClampedArray(edges[count]);
+  let next = 1;
+  for (let x = 0; x < even.length; x++) {
+    while (next < places.length - 1 && places[next] < x + 0.5) next++;
+    const [from, to] = [places[next - 1], places[next]];
+    const along = Math.max(0, Math.min(1, (x + 0.5 - from) / (to - from)));
+    const level = levels[next - 1] + (levels[next] - levels[next - 1]) * along;
+    even[x] = (EVENED * data[offset + x * stride]) / level;
+  }
+  return { ...row, line: { data: even, offset: 0, stride: 1 } };
+};
+
 /** What the widths say of the runs from one edge to a later one of the same kind. */
 export interface Stretch {
   readonly from: number;
@@ -131,9 +210,6 @@ export interface Stretch {
   /** How far the ink in it may be from that, in modules. */
   readonly limit: number;
 }
-
-/** Pixels beside the symbol that are left out for blur, at the least. Twice as many after them are looked at as paper. */
-const HALO = 2;
 
 /**
  * Whether every stretch holds as much ink as the widths say, as nearly as it has to.
