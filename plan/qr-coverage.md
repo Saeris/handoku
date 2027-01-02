@@ -138,6 +138,8 @@ The lesson from the first line to the second: thresholding pixels before the gri
 
 They are the corners of the grid through which the symbol read, after it was lined up with the edges of the finders, the timing patterns and the alignment patterns. What was read has no say in them.
 
+Lining up moves each pattern to the nearest edge. On a symbol that goes far round something the modules at its sides are seen narrower than the grid is out by, and then the nearest edge is the next module's. So where lining up makes the patterns show worse by more than a tenth, the grid that was read through keeps its corners. Of 400 symbols drawn on tight curves, turned by 70 to 90 degrees from the middle of the label to its edge, 295 read. Four of those have better corners for it and none has worse, and the worst corner is off by 9% of a side where it was 43%. On 568 gentler ones and 336 photographs with hand-marked corners nothing changed.
+
 A symbol can read correctly through a grid that is wrong at a corner, for two reasons:
 
 - **A false finder.** A piece of data that resembles one, posed at a correlation of about 0.46 where a real one scores 0.98, takes the place of the top-right or bottom-left finder. A finder holds no data, so few enough modules are lost for Reed-Solomon to repair. From version 7 on there are alignment patterns all over the symbol, and a finder that does not fit in with them is left out, like an alignment pattern that does not.
