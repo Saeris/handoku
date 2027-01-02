@@ -2,7 +2,7 @@ import { encodeEAN13, encodeEAN8 } from "etiket";
 import { describe, expect, it } from "vite-plus/test";
 import { createLinearDecoder } from "../linear/decoder.js";
 import { checkDigit } from "../linear/patterns.js";
-import { lightOf } from "../linear/light.js";
+import { isShadowed, lightOf } from "../linear/light.js";
 import {
   createRowBuffer,
   fixedRows,
@@ -389,6 +389,25 @@ describe(`a product code with the edge of a shadow across it`, () => {
       expect(decoder.decode(image)?.value).toBe(code);
     }
   );
+
+  it(`is told from one that is only blurred, whose narrow spaces are dark as well`, () => {
+    // WHY: dividing by spaces that are dark from blur makes every digit weigh what its widths say, right or wrong, and then the light no longer checks anything.
+    const scale = 4;
+    const bars = barsOf(`7228771728708`);
+    const isShaded = (keep: number): boolean => {
+      const image = photograph(bars, { scale, soft: 1.4 * scale });
+      const row = fixedRows(image, 128).read(0, createRowBuffer(image.width));
+      // Every bar and space, and the paper on both sides.
+      expect(row.count).toBe(bars.length + 2);
+      // Once the edges are known, so that they are the same in both.
+      for (let x = image.width / 2; x < image.width; x++) image.data[x] *= keep;
+      const [at, end] = [1, row.count - 1];
+      const light = lightOf(row, at, end);
+      return light !== null && isShadowed(row, light, at, end, scale);
+    };
+    expect(isShaded(1)).toBe(false);
+    expect(isShaded(0.5)).toBe(true);
+  });
 });
 
 describe(`the light of a product code`, () => {
