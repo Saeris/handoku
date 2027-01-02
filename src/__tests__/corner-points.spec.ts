@@ -328,7 +328,12 @@ describe(`corner points`, () => {
     `stays on a symbol that goes so far round a bottle that the nearest edge to a corner is the next module's`,
     () => {
       // WHY: the modules at the sides are seen so narrow there that moving the grid to the edges it is nearest to took it a module off and a corner two, and the box round a symbol that read was drawn beside it.
-      const matrix = encodeQR(`HANDOKU 7`, { version: 2, ecLevel: `Q` });
+      // The mask is set because encoders do not all choose the same one, and which edges are near depends on it.
+      const matrix = encodeQR(`HANDOKU 7`, {
+        version: 2,
+        ecLevel: `Q`,
+        mask: 3
+      });
       const wrapping = { module: 6, way: 1.57, turn: 1.3, distance: 8 };
       const image = photographWrapped(matrix, wrapping);
       const found = createQrDecoder({ timeBudgetMs: 0 }).decode(image);
