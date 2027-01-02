@@ -16,7 +16,14 @@ import {
   expandUpcE,
   isValid
 } from "../patterns.js";
-import { isInked, isPaper, lightOf, type Stretch } from "../light.js";
+import {
+  evened,
+  isInked,
+  isPaper,
+  isShadowed,
+  lightOf,
+  type Stretch
+} from "../light.js";
 import { isApart } from "../quiet-zone.js";
 import type { ScanRow, Symbology } from "../symbology.js";
 
@@ -334,6 +341,9 @@ const INK_MISFIT = 1;
 /** The same for a bar and the space beside it, where less can go wrong unseen. */
 const PAIR_MISFIT = 0.6;
 
+/** What is left of both where a shadow was taken out first, because the light is known less well then. With all of it 4 of 238,800 drawings came back as another number, each of them out by more than nine tenths of what is allowed. */
+const SHADED = 0.75;
+
 /** Pixels an edge can be out by however sharp it is, because it is found at a whole one. Added to how soft the edges are, so that a small symbol has to be sharper than a large one. */
 const ROUNDED = 0.5;
 
@@ -378,6 +388,22 @@ const isBorneOut = (row: ScanRow, reading: Reading): boolean => {
   const spread = (light.softness + ROUNDED) / unit;
   if (spread < SHARP) return true;
 
+  /** As the light is, and if that does not bear it out, without the shadows in it. */
+  const holds = (stretches: readonly Stretch[]): boolean => {
+    if (isInked(row, light, at, end, unit, stretches)) return true;
+    // Not for a UPC-E. It is short, and its check digit is only in the parity of the others, so wrong ones came through.
+    if (match.compressed || !isShadowed(row, light, at, end, unit)) {
+      return false;
+    }
+    const even = evened(row, at, end, unit);
+    const evenly = lightOf(even, at, end);
+    const closer = stretches.map((stretch) => ({
+      ...stretch,
+      limit: stretch.limit * SHADED
+    }));
+    return evenly !== null && isInked(even, evenly, at, end, unit, closer);
+  };
+
   const perSide = entries.length === 8 ? 4 : 6;
   const last = digitAt(at, entries.length - 1, perSide);
   const digits = entries.map((entry, i): Stretch => {
@@ -405,7 +431,7 @@ const isBorneOut = (row: ScanRow, reading: Reading): boolean => {
     }))
   );
   if (spread < NEARLY_SHARP) {
-    return isInked(row, light, at, end, unit, [...digits, ...pairs]);
+    return holds([...digits, ...pairs]);
   }
 
   // One edge that is a module out leaves the ink of a digit as it was, or nearly, but not that of the bar it belongs to.
@@ -424,7 +450,7 @@ const isBorneOut = (row: ScanRow, reading: Reading): boolean => {
       };
     })
   );
-  return isInked(row, light, at, end, unit, [...digits, ...pairs, ...inside]);
+  return holds([...digits, ...pairs, ...inside]);
 };
 
 /** Which alphabet each digit of the left half was in, 1 for G. */
